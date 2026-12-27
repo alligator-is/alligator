@@ -5,7 +5,7 @@ use crate::access::Access;
 use crate::callstate::{CallEvent, call_active};
 use crate::cbor::Value;
 use crate::describe_text::STANDARD_LANG;
-use crate::frames::{Frame, encode_frames};
+use crate::frames::{Frame, MAX_FRAME_UINT, call_with_id};
 use crate::goaway::going_away;
 use crate::identity::PeerId;
 use crate::lanes::{end_lane, lane_for_call, own_lanes, start_call};
@@ -13,7 +13,7 @@ use crate::manifest::{
     KIND_CALL, METHOD_DESCRIBE, METHOD_MANIFEST, Method, cache_get, cache_put, find_method,
     verify_manifest,
 };
-use crate::outbox::{queue_failed, queue_frame, room_to_send, send_frame};
+use crate::outbox::{encode_fitting, queue_encoded, queue_failed, queue_frame, room_to_send};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_CONNECTION_LOST, CODE_GOING_AWAY, CODE_NOT_FOUND,
     EntryRef, RpcConn, close_rpc, rpc_closed, step_entry,
@@ -21,7 +21,6 @@ use crate::rpc::{
 use crate::rpc_inbound::new_entry;
 use crate::rpc_service::{CallError, call_error};
 use crate::stream::described_schema;
-use crate::transport::MAX_PLAINTEXT;
 use std::sync::Arc;
 
 /// Why a CALL or NOTIFY cannot go out on a closed connection: 421 if it ended with `$goaway`, since
@@ -47,16 +46,18 @@ pub(crate) async fn wait_live(c: &RpcConn) -> Result<(), CallError> {
 /// For applications: `notify` (name or ID).
 pub async fn notify_id(c: &RpcConn, method: u64, args: Vec<Value>) -> Result<(), CallError> {
     let f = Frame::Notify { method, args };
-    let fits = encode_frames(std::slice::from_ref(&f)).is_ok_and(|b| b.len() <= MAX_PLAINTEXT);
-    if !fits {
+    let Some(b) = encode_fitting(&f) else {
         return Err(call_error(CODE_BAD_REQUEST, Some("NOTIFY not encodable")));
-    }
+    };
     wait_live(c).await?;
     room_to_send(c, &c.lane).await; // not more than the peer takes (6.5)
     if going_away(c) || rpc_closed(c) {
         return Err(not_sent(c));
     }
-    send_frame(c, &c.lane, &f);
+    let sent = queue_encoded(c, &mut c.state.lock().unwrap(), &c.lane, &f, b);
+    if !sent {
+        queue_failed(c);
+    }
     Ok(())
 }
 
@@ -82,19 +83,14 @@ pub(crate) async fn open_call_with(
     quiet: bool,
 ) -> Result<EntryRef, CallError> {
     wait_live(c).await?;
-    let probe = Frame::Call {
-        id: crate::frames::MAX_FRAME_UINT,
+    // encoded once, with the longest ID; the real one follows below
+    let f = Frame::Call {
+        id: MAX_FRAME_UINT,
         method,
         args,
     };
-    if encode_frames(std::slice::from_ref(&probe))
-        .map(|b| b.len() > MAX_PLAINTEXT)
-        .unwrap_or(true)
-    {
+    let Some(b) = encode_fitting(&f) else {
         return Err(call_error(CODE_BAD_REQUEST, Some("call not encodable")));
-    }
-    let Frame::Call { args, .. } = probe else {
-        unreachable!()
     };
     let slot = if slot {
         let mut done = c.done.subscribe();
@@ -133,7 +129,7 @@ pub(crate) async fn open_call_with(
             // the other side takes streams only after a message on the first one (5.6)
             queue_frame(c, &mut st, &c.lane, &Frame::Pad(Vec::new()));
         }
-        let sent = queue_frame(c, &mut st, &lane, &Frame::Call { id, method, args });
+        let sent = queue_encoded(c, &mut st, &lane, &f, call_with_id(&b, id));
         (e, sent)
     };
     if !sent {

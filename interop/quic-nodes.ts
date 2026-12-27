@@ -24,8 +24,6 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-// quic-go tells on stderr that Linux gives a socket less memory than it wants; that is no result.
-process.env.QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING = "true";
 const exe = process.platform === "win32" ? ".exe" : "";
 type Lang = "go" | "rust" | "ts";
 const LANGS: Lang[] = ["go", "rust", "ts"];

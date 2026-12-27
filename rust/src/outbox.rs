@@ -99,10 +99,24 @@ pub(crate) fn send_frame(c: &RpcConn, l: &LaneRef, f: &Frame) {
 /// `send_frame` with the state of the connection locked; `queue_failed` follows after unlocking if
 /// it gives false.
 pub(crate) fn queue_frame(c: &RpcConn, st: &mut State, l: &LaneRef, f: &Frame) -> bool {
-    let b = match encode_frames(std::slice::from_ref(f)) {
-        Ok(b) if b.len() <= MAX_PLAINTEXT => b,
-        _ => return false,
-    };
+    encode_fitting(f).is_some_and(|b| queue_encoded(c, st, l, f, b))
+}
+
+/// The bytes of a frame if it can be encoded and fits into one message.
+pub(crate) fn encode_fitting(f: &Frame) -> Option<Vec<u8>> {
+    let b = encode_frames(std::slice::from_ref(f)).ok()?;
+    (b.len() <= MAX_PLAINTEXT).then_some(b)
+}
+
+/// `queue_frame` with the bytes of the frame, for those who have encoded it already to see whether it
+/// fits.
+pub(crate) fn queue_encoded(
+    c: &RpcConn,
+    st: &mut State,
+    l: &LaneRef,
+    f: &Frame,
+    b: Vec<u8>,
+) -> bool {
     let last = match f {
         Frame::Done { id, .. } | Frame::Error { id, .. } => l.single && !own_id(c, *id),
         _ => false,

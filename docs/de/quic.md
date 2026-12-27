@@ -232,7 +232,7 @@ peer-id         <peer-id>
 
 ### 5. Auf einem Server
 
-Mit `0.0.0.0` nimmt der Knoten Verbindungen aus dem Netz an. Die Firewall muss Port 4100 dann für TCP und für UDP durchlassen, bei Docker gibst du beide frei: `-p 4100:4100 -p 4100:4100/udp`. Meldet ein Knoten in Go unter Linux beim Start einen kleinen Empfangspuffer, läuft er trotzdem; die Adresse in der Meldung sagt, wie du ihn vergrößerst. Soll ein Knoten sich nie über QUIC mit anderen verbinden, steht in seiner node.json `"connect": { "quic": false }`.
+Mit `0.0.0.0` nimmt der Knoten Verbindungen aus dem Netz an. Die Firewall muss Port 4100 dann für TCP und für UDP durchlassen, bei Docker gibst du beide frei: `-p 4100:4100 -p 4100:4100/udp`. Meldet `alligator run`, dass Linux dem QUIC-Port wenig Platz gibt, läuft der Knoten trotzdem; die Meldung nennt die Einstellung für mehr. Soll ein Knoten sich nie über QUIC mit anderen verbinden, steht in seiner node.json `"connect": { "quic": false }`.
 
 `first-node/node.json`:
 

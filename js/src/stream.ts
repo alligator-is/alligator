@@ -53,7 +53,8 @@ export async function streamSend(s: Stream, value: Value, signal?: AbortSignal):
 		const bad = checkSchema(e.itemSchema, value);
 		if (bad) throw (e.outFault = alligatorError("schema", schemaMessage(bad, "item")));
 	}
-	if (encodeFrames([{ type: "item", id: s.entry.id, value }]).length > MAX_PLAINTEXT) throw alligatorError("value", "item larger than 65519 bytes");
+	const b = encodeFrames([{ type: "item", id: s.entry.id, value }]);
+	if (b.length > MAX_PLAINTEXT) throw alligatorError("value", "item larger than 65519 bytes");
 	// callee: waiting for credits longer than the maximum duration ends the call (LB4)
 	const until = e.callee && e.sendTimeoutMs ? Date.now() + e.sendTimeoutMs : undefined;
 	for (;;) {
@@ -61,7 +62,7 @@ export async function streamSend(s: Stream, value: Value, signal?: AbortSignal):
 		// The peer may give credits and still not take what waits already (6.5)
 		const full = s.conn.outbox.waiting > SEND_HIGH && !s.conn.closed;
 		if (!full) {
-			const r = stepEntry(s.conn, s.entry, { type: "send_item", value });
+			const r = stepEntry(s.conn, s.entry, { type: "send_item", value }, undefined, b);
 			if (!r.local) return;
 			if (r.local === "invalid") throw endError(s.entry);
 		}

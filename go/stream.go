@@ -85,7 +85,8 @@ func StreamSend(ctx context.Context, s *Stream, v any) error {
 	if fault != nil {
 		return fault
 	}
-	if b, err := EncodeFrames(Frame{Type: FrameItem, ID: s.e.id, Value: v}); err != nil || len(b) > MaxPlaintext {
+	b, err := EncodeFrames(Frame{Type: FrameItem, ID: s.e.id, Value: v})
+	if err != nil || len(b) > MaxPlaintext {
 		return ErrValue
 	}
 	var expired <-chan time.Time // callee: waiting for credits too long ends the call (LB4)
@@ -106,7 +107,9 @@ func StreamSend(ctx context.Context, s *Stream, v any) error {
 			switch r.Local {
 			case nil:
 				s.c.mu.Unlock()
-				sendAll(s.c, s.e.lane, r.Send)
+				if len(r.Send) == 1 {
+					sendEncoded(s.c, s.e.lane, r.Send[0], b, true)
+				}
 				return nil
 			case ErrInvalid:
 				err := endErr(s)

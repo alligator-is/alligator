@@ -7799,3 +7799,38 @@ Bewusst offen:
 - **RA17**: Der Seed der App bleibt, wo er ist: Ein Umzug hieße für manche eine neue Peer-ID.
 
 Alte und neue Knoten verstehen sich; am Protokoll hat sich nichts geändert.
+
+### TE Tempo: was mit den Durchsichten langsamer wurde (HL21, umgesetzt 2026-12-27, SPEC unverändert)
+
+Nach den Durchsichten (HS, IN, TK …) waren Aufrufe in Go und neue Verbindungen in TypeScript langsamer als vorher. Gesucht mit CPU-Profilen
+(`pprof`, `node --cpu-prof`) und indem die Stände abwechselnd gegeneinander liefen. Kein Schutz ist dabei weggefallen.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| TE1 | **Neue Verbindungen in TypeScript, seit HS1 (0.165).** Der Angewählte prüft Tokens erst, wenn die erste Nachricht da ist. Der Wählende sandte sie aber erst, nachdem er selbst die Tokens der Gegenseite geprüft hatte: Beide arbeiteten nacheinander statt zugleich. | Wer wählt, sendet zuerst und prüft dann. Go und Rust prüfen in eigenen Threads und waren nicht betroffen. |
+| TE2 | TypeScript und Rust wählten die eigenen Tokens für einen Peer bei jeder angenommenen Verbindung zweimal, für das Hello und für `$token`. | Einmal, wie in Go. |
+| TE3 | **Aufrufe in Go, seit IN2 bis IN4 (0.170).** Was hinausgeht, wird seither gezählt. Dabei legte jede Nachricht eine neue Liste an, und in eine Nachricht passten weniger Frames zusammen. Dazu kam Älteres: Jeder Aufruf, jedes Ergebnis und jedes Item wurde zweimal kodiert, einmal für die Größe und einmal zum Senden, und Go startete je Aufruf eine zweite Goroutine nur für die Zeitgrenze. | Einmal kodieren (in allen drei Sprachen), keine zweite Goroutine, Platz vorab, die Liste wird wieder verwendet. |
+| TE4 | Eine wieder verwendete Liste darf nur nehmen, wer sie ganz geleert hat: Sonst überschreiben neue Frames solche, die noch warten. Beim Umbau gefunden, bevor es in einen Commit kam. | Test `TestTakeMessageKeepsWaitingFrames`. |
+
+Dieselbe Messung vorher und nachher, `node interop/load.ts`, abwechselnd, Median aus 7 bis 9 Runden, Profil `pq`, wo nichts anderes steht. „Vor den
+Durchsichten“ ist der QUIC-Zweig ohne sie (`edde81b`). Absolute Zahlen nur innerhalb einer Zeile vergleichen.
+
+| Messung | vor den Durchsichten | SPEC 0.175 | jetzt |
+|---|---|---|---|
+| Go, 64 Aufrufe zugleich, je Sekunde | 111 800 | 104 700 | 121 200 |
+| Go, 64 zugleich von je 4 Peers | 208 300 | 182 200 | 236 900 |
+| Go, 64 zugleich, Linux im Container | 87 000 | 74 300 | 88 600 |
+| Go, 64 zugleich, QUIC | 34 600 | 35 000 | 36 900 |
+| TypeScript, neue Verbindung, ms | 17,4 | 19,7 | 18,3 |
+| TypeScript, neue Verbindung `classic`, ms | 15,2 | 17,0 | 16,2 |
+| TypeScript, neue Verbindung, Linux, ms | 25,1 | 26,3 | 24,8 |
+| TypeScript, neue Verbindung `classic`, Linux, ms | 22,6 | 23,1 | 21,8 |
+| TypeScript, 64 Aufrufe zugleich, je Sekunde | 40 200 (`7de0789`) | 37 000 | 40 700 |
+| Rust, 64 Aufrufe zugleich, je Sekunde | nicht gemessen | 112 400 | 114 200 |
+
+In Rust ist der Unterschied nicht größer als der zwischen zwei Läufen. Der Rückgang in Go vor 0.170 war klein (bei einem Peer rund 4 %) und zeigte keine einzelne Ursache.
+
+**Bewusst so gelassen:** Die übrigen rund 1 ms bei neuen Verbindungen in TypeScript unter Windows gehören zu HS1. Der Angewählte darf mit seiner Prüfung nicht
+vor der ersten gültigen Nachricht beginnen, sonst ließe er sich mit einer wiederholten Nachricht 1 beschäftigen.
+
+Alte und neue Knoten verstehen sich; auf der Leitung hat sich nichts geändert.

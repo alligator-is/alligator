@@ -22,6 +22,7 @@ over_quic![
     open_mode,
     only_who_may_be_admitted_sees_the_tokens,
     a_node_shows_its_tokens_to_whom_it_has_dialed,
+    own_tokens_are_chosen_once_for_each_accepted_connection,
     revocation_takes_effect_immediately,
 ];
 
@@ -122,6 +123,19 @@ async fn start_inviting(
     invite: Option<InviteHook>,
     tokens: Vec<TokenBundle>,
 ) -> (String, mpsc::UnboundedReceiver<RpcConn>) {
+    let rpc = move || RpcConfig {
+        access: Some(a.clone()),
+        invite: invite.clone(),
+        tokens: tokens.clone(),
+        ..RpcConfig::default()
+    };
+    start_rpc(svc, rpc).await
+}
+
+async fn start_rpc(
+    svc: Arc<Service>,
+    rpc: impl Fn() -> RpcConfig + Send + Sync + 'static,
+) -> (String, mpsc::UnboundedReceiver<RpcConn>) {
     let (tx, rx) = mpsc::unbounded_channel::<RpcConn>();
     let cfg = NodeConfig {
         handshake: HandshakeConfig {
@@ -140,12 +154,7 @@ async fn start_inviting(
         },
         hello: Hello::default(),
         limits: DEFAULT_LIMITS,
-        rpc: Arc::new(move || RpcConfig {
-            access: Some(a.clone()),
-            invite: invite.clone(),
-            tokens: tokens.clone(),
-            ..RpcConfig::default()
-        }),
+        rpc: Arc::new(rpc),
         on_conn: Some(Arc::new(move |c| {
             let _ = tx.send(c);
         })),
@@ -699,6 +708,31 @@ async fn a_node_shows_its_tokens_to_whom_it_has_dialed() {
         Ok(Value::Text("hi".into()))
     );
     assert_eq!(ask(&rx.recv().await.unwrap(), &tok).await, 0);
+}
+
+#[tokio::test]
+async fn own_tokens_are_chosen_once_for_each_accepted_connection() {
+    // (PLANUNG TE2)
+    let svc = service();
+    let tok = token(&id(&S2), &["echo"]);
+    let asked = Arc::new(AtomicU32::new(0));
+    let choose: TokensFor = {
+        let (asked, tok) = (asked.clone(), tok.clone());
+        Arc::new(move |_: &PeerId| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            vec![tok.clone()]
+        })
+    };
+    let rpc = move || RpcConfig {
+        access: Some(access(true, None, DEFAULT_ADMISSION)),
+        tokens_for: Some(choose.clone()),
+        ..RpcConfig::default()
+    };
+    let (addr, mut rx) = start_rpc(svc.clone(), rpc).await;
+    let c = dial(&addr, &svc, vec![], vec![]).await;
+    assert_ne!(ask(&c, &tok).await, 0, "only to whom may be admitted");
+    rx.recv().await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

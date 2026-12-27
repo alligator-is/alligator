@@ -243,8 +243,8 @@ func HeldFor(n *NodeSetup, peer PeerID) []TokenBundle {
 // heldFor is HeldFor under n.mu.
 func heldFor(n *NodeSetup, peer PeerID) []TokenBundle {
 	dir := HeldDir(n.Path)
-	own := ownDevices(filepath.Dir(n.Path), nil)
-	isOwn := func(p PeerID) bool {
+	isOwn := func(p PeerID) bool { // only for a counter-token, as every connection comes here
+		own := ownDevices(filepath.Dir(n.Path), nil)
 		return slices.ContainsFunc(own, func(x any) bool { return bytes.Equal(x.([]byte), []byte(p)) })
 	}
 	var mine, open []TokenBundle

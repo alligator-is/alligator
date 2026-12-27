@@ -294,6 +294,11 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 	if !own {
 		limit = c.cfg.HandlerTimeout
 	}
+	if limit > 0 && (own || m.Stream == nil) {
+		// c.mu is still locked, so it cannot end the call before it is there
+		t := time.AfterFunc(limit, func() { failEntry(c, e, CodeTimeout) })
+		e.cancel = func() { t.Stop(); cancel() }
+	}
 	c.in[f.ID], l.call = e, e
 	var answer []Frame
 	for _, x := range held {
@@ -302,10 +307,6 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 	c.mu.Unlock()
 	auditCall(c, m.Name)
 	sendAll(c, l, answer)
-	if limit > 0 && (own || m.Stream == nil) {
-		t := time.AfterFunc(limit, func() { failEntry(c, e, CodeTimeout) })
-		go func() { <-ctx.Done(); t.Stop() }()
-	}
 	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c, guest: guest})
 	return true
 }
@@ -370,7 +371,9 @@ func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, 
 			c.mu.Lock()
 			r := stepEntry(c, e, CallEvent{Type: EvFinish, Value: res})
 			c.mu.Unlock()
-			sendAll(c, e.lane, r.Send) // empty after cancellation: discard result
+			for _, f := range r.Send { // the DONE encoded above; none after cancellation: discard result
+				sendEncoded(c, e.lane, f, b, true)
+			}
 			return
 		}
 		err = errors.New("result not encodable")

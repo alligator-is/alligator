@@ -26,8 +26,6 @@ import { fileURLToPath } from "node:url";
 import { createIdentity, peerIdText } from "../js/src/identity.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-// quic-go tells on stderr that Linux gives a socket less memory than it wants; that is no result.
-process.env.QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING = "true";
 const exe = process.platform === "win32" ? ".exe" : "";
 type Lang = "go" | "rust";
 type Profile = "classic" | "pq";

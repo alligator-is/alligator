@@ -39,7 +39,7 @@ impl std::error::Error for CborError {}
 
 // --- Encoding ---
 
-fn push_head(out: &mut Vec<u8>, major: u8, n: u64) {
+pub(crate) fn push_head(out: &mut Vec<u8>, major: u8, n: u64) {
     let m = major << 5;
     if n < 24 {
         out.push(m | n as u8);

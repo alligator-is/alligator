@@ -218,15 +218,18 @@ pub fn held_for(setup: &NodeSetup, peer: &PeerId) -> Vec<TokenBundle> {
 pub fn held_for_in(path: &Path, held: &[TokenBundle], peer: &PeerId) -> Vec<TokenBundle> {
     let mut mine = Vec::new();
     let mut open = Vec::new();
-    let own = path.parent().map(|d| own_devices(d, None));
-    let own = own.unwrap_or_default();
+    // only for a counter-token, as every connection comes here
+    let is_own = |p: &PeerId| {
+        let own = path.parent().map(|d| own_devices(d, None));
+        own.unwrap_or_default().contains(&p.0)
+    };
     for b in held {
         let Some(f) = load_held_from(path, &token_ref(&b.token)) else {
             open.push(b.clone());
             continue;
         };
         let to_peer = match f.back {
-            Some(_) if own.contains(&f.peer.0) => {
+            Some(_) if is_own(&f.peer) => {
                 open.push(b.clone());
                 continue;
             }

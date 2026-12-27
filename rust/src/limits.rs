@@ -12,7 +12,7 @@ use crate::transport::{
 };
 use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
@@ -566,8 +566,14 @@ pub(crate) fn serve_incoming(
             failure_delay: cfg.accept.failure_delay,
         };
         let end = Instant::now() + opts.timeout;
-        let refs_for = tokens_for
-            .map(|f| move |p: &PeerId| -> Vec<Vec<u8>> { crate::access::token_refs_of(&f(p)) });
+        // chosen once: $token and $present use the same choice
+        let chosen = Arc::new(OnceLock::new());
+        let refs_for = tokens_for.map(|f| {
+            let chosen = chosen.clone();
+            move |p: &PeerId| -> Vec<Vec<u8>> {
+                crate::access::token_refs_of(chosen.get_or_init(|| f(p)))
+            }
+        });
         let check = |h: &Hello| {
             let peer = h.peer_id.as_ref().ok_or(())?;
             if let Some(f) = &rpc.heard {
@@ -624,6 +630,10 @@ pub(crate) fn serve_incoming(
         }
         if let Some(sc) = ready {
             rpc.invite_from = invite_from;
+            if let Some(tokens) = chosen.get() {
+                rpc.tokens.clone_from(tokens);
+                rpc.tokens_for = None;
+            }
             let c = serve_rpc(sc, Some(service), rpc);
             if let Some(f) = &cfg.on_conn {
                 f(c.clone());

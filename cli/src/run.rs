@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use alligator::engine::{Started, end_with_this_process, parse_started, resolve_node_engine};
 use alligator::run::{RunOptions, run_node};
+use alligator::small_quic_buffer;
 
 use crate::Io;
 use crate::app_key::{ready_app_key, warn_weak_with_dht};
@@ -66,6 +67,10 @@ fn report(io: &mut Io, s: &Started, from: Source) {
     }
     if quic_only(s) {
         io.err(&msg(io.lang, "runQuicOnly", &p!()));
+    }
+    if let Some(bytes) = small_quic_buffer().filter(|_| !s.quic.is_empty()) {
+        let kb = bytes / 1024;
+        io.err(&msg(io.lang, "runQuicBuffer", &p!("kb" => kb)));
     }
     if let Some(l) = &s.local {
         io.out(&msg(io.lang, "runLocal", &p!("path" => l)));

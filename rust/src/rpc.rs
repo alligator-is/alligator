@@ -15,7 +15,8 @@ use crate::manifest::METHOD_PING;
 use crate::manifest::{KIND_CALL, ManifestCache, create_manifest_cache};
 use crate::noise::Transport;
 use crate::outbox::{
-    DEFAULT_WRITE_TIMEOUT, Outbox, drop_outbox, new_outbox, send_frame, write_loop,
+    DEFAULT_WRITE_TIMEOUT, Outbox, drop_outbox, new_outbox, queue_encoded, queue_failed,
+    send_frame, write_loop,
 };
 use crate::quic::{QuicStreams, quic_remote};
 use crate::revocations::RevocationStore;
@@ -623,6 +624,30 @@ pub(crate) fn step_entry(
     let fail = matches!(ev, CallEvent::Fail(_));
     let r = step_locked(c, &mut c.state.lock().unwrap(), e, ev, &message);
     step_done(c, e, &r, if fail { message } else { None });
+    r
+}
+
+/// `step_entry` for an event that sends one frame, with the bytes of this frame.
+pub(crate) fn step_encoded(c: &RpcConn, e: &EntryRef, ev: CallEvent, b: Vec<u8>) -> CallStep {
+    let (mut r, sent) = {
+        let mut st = c.state.lock().unwrap();
+        let r = step_locked(c, &mut st, e, ev, &None);
+        let sent = match r.send.as_slice() {
+            [f] if !st.closed => {
+                st.unsent -= 1;
+                Some(queue_encoded(c, &mut st, &e.lane, f, b))
+            }
+            _ => None,
+        };
+        (r, sent)
+    };
+    if sent.is_some() {
+        r.send.clear();
+    }
+    if sent == Some(false) {
+        queue_failed(c);
+    }
+    step_done(c, e, &r, None);
     r
 }
 

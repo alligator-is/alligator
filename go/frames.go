@@ -79,7 +79,7 @@ func FrameValue(f Frame) []any {
 
 // EncodeFrames encodes frames as a CBOR sequence (plaintext of a transport message).
 func EncodeFrames(frames ...Frame) ([]byte, error) {
-	var b []byte
+	b := make([]byte, 0, 64) // enough for most, so that it does not grow with every value
 	for _, f := range frames {
 		var err error
 		if b, err = appendValue(b, FrameValue(f), 1); err != nil {
@@ -87,6 +87,16 @@ func EncodeFrames(frames ...Frame) ([]byte, error) {
 		}
 	}
 	return b, nil
+}
+
+// callWithID gives an encoded CALL whose ID is MaxFrameUint another one, without encoding it again: head
+// and type have one byte each, the ID nine, and any other ID needs at most as many. b is used up.
+func callWithID(b []byte, id uint64) []byte {
+	var short [9]byte
+	n := copy(short[:], appendHead(short[:0], 0, id))
+	b[10-n], b[9-n] = b[1], b[0]
+	copy(b[11-n:11], short[:n])
+	return b[9-n:]
 }
 
 // DecodeFrames reads a CBOR sequence of frames and checks them according to Appendix C. Every

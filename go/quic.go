@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,7 +35,9 @@ const (
 	QUICKeepAlive = 20 * time.Second
 	// QUICIdle: without a packet for this long the connection has ended.
 	QUICIdle = 60 * time.Second
-	// quicFirstWindow: before the handshake nobody gets more room than this; it grows as we read.
+	// quicFirstWindow: before the handshake nobody gets more room than this on a stream, and twice as much
+	// on the connection; both grow as we read. With the same for both, one stream that nobody reads would
+	// stop all others.
 	quicFirstWindow = 512 << 10
 	// quicLinger is how long a connection waits at its end until the other side has the last bytes.
 	quicLinger = time.Second
@@ -104,12 +107,22 @@ func quicConfig() *quic.Config {
 		KeepAlivePeriod:                QUICKeepAlive,
 		InitialStreamReceiveWindow:     quicFirstWindow,
 		MaxStreamReceiveWindow:         QUICStreamWindow,
-		InitialConnectionReceiveWindow: quicFirstWindow,
+		InitialConnectionReceiveWindow: 2 * quicFirstWindow,
 		MaxConnectionReceiveWindow:     QUICWindow,
 		MaxIncomingStreams:             QUICStreams,
 		MaxIncomingUniStreams:          -1,
 	}
 }
+
+// noBufferLine: where the system gives the port less room than quic-go asks for, as Linux usually does, it
+// writes a line into the log of the program. That is not the place of a library; `alligator run` says it for
+// every engine alike (PLANUNG QU4zzb). Whoever has set the variable has decided already.
+var noBufferLine = sync.OnceFunc(func() {
+	const name = "QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING"
+	if _, set := os.LookupEnv(name); !set {
+		os.Setenv(name, "true")
+	}
+})
 
 // OpenQUIC opens the port. Packets that begin with two zero bits are not QUIC and belong to the own DHT
 // (ReadDHTPacket).
@@ -130,6 +143,7 @@ func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
 	if err != nil {
 		return nil, err
 	}
+	noBufferLine()
 	socket := quicSocket{udp}
 	t := &quic.Transport{Conn: socket, ConnectionIDLength: 16, StatelessResetKey: quicResetKey(o.Seed)}
 	retryFrom, max := o.RetryFrom, o.HalfOpen

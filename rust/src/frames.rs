@@ -1,6 +1,6 @@
 //! Frames of the data phase (SPEC 6.1, Appendix C) as a CBOR sequence.
 
-use crate::cbor::{CborError, Value, decode_sequence, encode_value_into};
+use crate::cbor::{CborError, Value, decode_sequence, encode_value_into, push_head};
 
 /// Largest value of id, method, code and n (2^53 − 1, so that JS represents it exactly).
 pub const MAX_FRAME_UINT: u64 = (1 << 53) - 1;
@@ -91,6 +91,17 @@ pub fn encode_frames(frames: &[Frame]) -> Result<Vec<u8>, CborError> {
     Ok(out)
 }
 
+/// Puts another ID into a CALL that was encoded alone with [`MAX_FRAME_UINT`] as its ID, without
+/// encoding the arguments again.
+pub(crate) fn call_with_id(b: &[u8], id: u64) -> Vec<u8> {
+    // array of 4, type 1, then the ID: one byte of head and eight of the number
+    let mut out = Vec::with_capacity(b.len());
+    out.extend_from_slice(&b[..2]);
+    push_head(&mut out, 0, id);
+    out.extend_from_slice(&b[11..]);
+    out
+}
+
 fn uint(v: &Value) -> Result<u64, CborError> {
     match v {
         Value::Int(i) if (0..=MAX_FRAME_UINT as i128).contains(i) => Ok(*i as u64),
@@ -163,4 +174,35 @@ fn parse_frame(v: Value) -> Result<Frame, CborError> {
 /// Reads frames and checks them per Appendix C; every error is a connection error (SPEC 5.1).
 pub fn decode_frames(b: &[u8]) -> Result<Vec<Frame>, CborError> {
     decode_sequence(b)?.into_iter().map(parse_frame).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A CALL encoded with the largest ID and given another one is what encoding it with that ID yields.
+    #[test]
+    fn call_with_another_id() {
+        let call = |id| {
+            let args = vec![Value::Text("a".into()), Value::Bytes(vec![1, 2])];
+            let method = 300;
+            encode_frames(&[Frame::Call { id, method, args }]).unwrap()
+        };
+        let b = call(MAX_FRAME_UINT);
+        for id in [
+            0,
+            1,
+            23,
+            24,
+            255,
+            256,
+            65535,
+            65536,
+            (1 << 32) - 1,
+            1 << 32,
+            MAX_FRAME_UINT,
+        ] {
+            assert_eq!(call_with_id(&b, id), call(id), "id {id}");
+        }
+    }
 }

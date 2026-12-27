@@ -164,7 +164,9 @@ type RPCConn struct {
 	called, arrived uint64
 	announced       uint64
 	endingSoon      bool
-	greeted         bool // something went out on the lane of the connection, which comes first (5.6)
+	// settled: our $goaway is on its way, all before it has had the time to arrive, and nothing came after it.
+	settled bool
+	greeted bool // something went out on the lane of the connection, which comes first (5.6)
 	// lookupConn is the registration with cfg.Lookup for the single hop (lookup.go)
 	lookupConn  *LookupConn
 	out         map[uint64]*callEntry // own calls, until the ID is free
@@ -394,6 +396,12 @@ func closeWrite(c *RPCConn) {
 
 func shutdown(c *RPCConn) {
 	c.once.Do(func() {
+		c.mu.Lock()
+		over := ownLanes(c) && c.endingSoon && c.settled
+		c.mu.Unlock()
+		if over {
+			CloseQUIC(c.SC.Streams) // nobody waits for a last byte
+		}
 		c.SC.Conn.Close()
 		if c.admitTimer != nil {
 			c.admitTimer.Stop()
@@ -523,15 +531,14 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 
 // sendAll sends the frames of steps of one call (without c.mu locked).
 func sendAll(c *RPCConn, l *lane, fs []Frame) {
-	if len(fs) == 0 {
-		return
-	}
 	for _, f := range fs {
-		send(c, l, f)
+		b, err := EncodeFrames(f)
+		if err != nil || len(b) > MaxPlaintext {
+			shutdown(c)
+			return
+		}
+		sendEncoded(c, l, f, b, true)
 	}
-	c.mu.Lock()
-	c.unsent -= len(fs)
-	c.mu.Unlock()
 }
 
 // ownID says whether an ID belongs to the own calls (initiator odd, SPEC 6.1).

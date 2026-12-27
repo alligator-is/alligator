@@ -53,8 +53,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | SA1 bis SA5 | PN1 | Den laufenden Knoten mit dem Aufruf übergeben; `held/` im Betrieb neu lesen; klarer Grund ohne Token; `dev` für mehrere Entwickler; ein Name für mehrere Instanzen. |
 | Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |
-| HL21 | – | **Langsamer seit den Prüfungen:** Go schafft über TCP rund 10 % weniger Aufrufe (Linux 14 bis 17 %), eine neue Verbindung dauert in TypeScript gut 2 ms länger. Vier Stände abwechselnd gemessen: TypeScript zwischen SPEC 0.157 und 0.166, Go zum Teil dort, zum Teil mit 0.170. Rust und QUIC sind nicht betroffen. In Arbeit. |
-| QU4zzh | – | Ein Go-Knoten mit QUIC schreibt unter Linux einen Hinweis von `quic-go` zur Größe des Puffers neben das eigene Log. Harmlos; im `interop/` abgeschaltet. In Arbeit. |
 | – | – | **Tests mit engen Zeiten** in TypeScript: Läuft die ganze Suite in mehreren Teilen zugleich, scheitert ab und zu einer, einzeln nie: `mdns` (falsche Antwort zuerst; fünf Antworten je Sekunde), `mainline-run` („not in time: tomorrow“), `websocket` („only after the second period“). |
 
 **Bewusst so gelassen** (Gründe im Archiv)
@@ -615,8 +613,11 @@ einer solchen Adresse (QU4r).
   gewesen, bei WebSocket war es das schon. Jetzt nennt sie den Transport; bei WebSocket schreibt sie keine Adresse, weil der Pfad fehlt.
   Dafür gibt es `transport` in `admin.peers`.
 - **QU4zp, Warnung „nur QUIC“:** Sie kommt vom Befehl `alligator run`, für jede Engine gleich, nicht aus den Bibliotheken.
-- **QU4zq, Schließen dauert in Go länger:** Ein Knoten mit offenen Verbindungen über QUIC braucht zum Schließen 1,5 s, über TCP 0,5 s. `quic-go` sagt
-  nicht, ob die letzten Bytes angekommen sind, darum wartet es immer die volle Sekunde (QU4z). Verloren geht nichts; noch nicht verbessert.
+- **QU4zq, Schließen dauert in Go länger** (verbessert 2026-12-27): Ein Knoten mit offenen Verbindungen über QUIC brauchte zum Schließen immer
+  1,5 s, über TCP 0,5 s. `quic-go` sagt nicht, ob die letzten Bytes angekommen sind, darum wartet es eine volle Sekunde (QU4z). Das fällt jetzt weg,
+  wenn die Gegenseite schon fertig ist und vor dem eigenen `$goaway` eine Sekunde lang nichts hinausging: Dann hatte alles Frühere seine Sekunde schon,
+  und auf das letzte `$goaway` wartet dort niemand mehr. Gemessen: ein Knoten mit einer ruhigen Verbindung 1,0 s vorher, 0,0 s jetzt. Ging kurz davor
+  noch etwas hinaus, bleibt die Sekunde.
 - **QU4zr, zwei Hänger ohne bewiesene Ursache:** Einmal war in `TestDHTDiscovery` nach 20 s nichts veröffentlicht, einmal kam die Startzeile von
   `alligator-node` in 6 s nicht. Beide Male liefen daneben große Bauten. Rund 1470 Läufe des Tests und 450 Starte brachten es nicht wieder. Eine
   mögliche Erklärung beim ersten: Geht beim Veröffentlichen die einzige Antwort verloren, versucht es der Knoten erst nach 1 min wieder. Der
@@ -742,7 +743,7 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   | Speicher je offener Verbindung `pq`, KiB | 118 / 189 | 34 / 74 | 71 / 132 | 50 / 82 |
 
   Mit Verzögerung und Verlust sind die Werte wie oben. Überlast und hundert Knoten (`interop/load-nodes.ts`) bestehen unter Windows und Linux.
-  Go ist über TCP langsamer geworden, siehe HL21.
+  Go war über TCP langsamer geworden, behoben 2026-12-27 (TE im Archiv).
 - **QU4zg beantwortet:** Bei 64 Aufrufen zugleich schafft ein Knoten ohne Verzögerung über TCP 2,5- bis 4,2-mal so viele Aufrufe wie über QUIC, bei einem nach
   dem anderen 1,8- bis 2,6-mal. Dazu tragen bei: ein Stream je Aufruf, zweimal
   Verschlüsseln und bei vielen zugleich das fehlende Bündeln. Die Anteile sind nicht getrennt gemessen. Sobald Laufzeit dazukommt, ist davon
@@ -753,8 +754,11 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
 - **QU4zza, die App verabschiedet sich:** Endet sie, schloss bisher das Betriebssystem ihre Verbindungen. Über QUIC erfährt der Knoten davon
   nichts und zählte die App noch bis zu einer Minute mit. Jetzt schließt sie beim Beenden alle selbst und wartet höchstens 3 s.
 - **QU4zzb, kleiner Puffer unter Linux:** Üblich sind dort 208 KiB Empfangspuffer für UDP, mehr bekommt ein Programm ohne Rechte des Systems nicht.
-  `quic-go` schreibt das beim Start mit einem Link in die Ausgabe des Knotens, `s2n-quic` nicht. Die Messungen laufen mit diesem
-  Puffer. Ob ein größerer den Durchsatz ändert, ist nicht gemessen: Der Wert gilt für den ganzen Rechner.
+  `quic-go` schrieb das beim Start mit einem Link in die Ausgabe des Programms (QU4zzh), `s2n-quic` nichts. Seit 2026-12-27 schreiben die Bibliotheken
+  beide nichts, und `alligator run` sagt es für jede Engine gleich, wie bei QU4zp: wie viel Platz der Port bekommt, dass der Knoten trotzdem
+  läuft, und die Einstellung `net.core.rmem_max`. Der Befehl probiert es an einem eigenen Socket (`small_quic_buffer` in Rust), denn in einem
+  Container ist die Einstellung nicht lesbar. Wer `QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING` selbst setzt, behält seinen Wert. Die Messungen laufen
+  mit dem kleinen Puffer. Ob ein größerer den Durchsatz ändert, ist nicht gemessen: Der Wert gilt für den ganzen Rechner.
 - **QU4zzc, die App hat keinen Schalter für `connect.quic`:** Er steht nur in node.json, wie die anderen in `connect`. Ebenso beachtet
   `alligator node … --as <node.json>` ihn nicht. Beides nur auf Wunsch.
 - **QU4zzd, zwei alte Go-Tests vertrugen keine Last** (behoben 2026-12-26): `TestHolePunchGivesADirectConnection` stieß an die Grenze der Versuche je IP,
@@ -783,12 +787,15 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
 - **IN17, abgebrochene Aufrufe:** Über TCP geben sie ihren Platz sofort frei, weil der Aufgerufene den Abbruch vor dem nächsten `CALL` liest. Streams überholen
   einander, darum gibt hier erst die Antwort den Platz frei, oder 10 s.
 - **DS, erreichbar von außen:** Ein Handshake über QUIC beweist nur eine Adresse für QUIC, einer über TCP oder WebSocket nur eine für TCP.
-- **QU4zzf, das Fenster der ganzen Verbindung ist knapp** (noch offen): Es ist 8 MB groß, das eines Streams 4 MB (9.2). Zwei Streams, die eine Anwendung mit eigenem
-  QUIC-Stapel gar nicht liest, füllen es und halten dann doch alle anderen an. In Go beginnen beide Fenster mit 512 KB und wachsen erst beim Lesen; dort
-  genügt am Anfang ein Stream. Unsere Knoten trifft es kaum: Ein Stream hat höchstens 16 Items ohne Credits, knapp 1 MB.
-- **QU4zzg, halb offene Verbindungen machen keinen Platz** (noch offen): Solange der QUIC-Handshake läuft, sieht der Knoten die Verbindung nicht. Von denen gibt es höchstens
-  64, ab 16 nur mit bewiesener Adresse (3.2). Sind sie voll, weist der Knoten neue ab, statt die älteste zu schließen, und die Grenzen je IP gelten dort noch
-  nicht. Weder `quic-go` noch `s2n-quic` lässt den Knoten dort eingreifen. Nach 10 s sind solche Plätze wieder frei, und TCP ist nicht betroffen.
+- **QU4zzf, das Fenster der ganzen Verbindung ist knapp:** Es ist 8 MB groß, das eines Streams 4 MB (9.2). Zwei Streams, die eine Anwendung mit eigenem
+  QUIC-Stapel gar nicht liest, füllen es und halten dann alle anderen an. Das bleibt so: Die 8 MB sind der Speicher, den eine fremde Seite höchstens
+  belegt, und jede Grenze lässt sich mit genug ungelesenen Streams füllen. Unsere Knoten trifft es kaum: Ein Stream hat höchstens 16 Items ohne
+  Credits, knapp 1 MB. Behoben ist der Anfang in Go (2026-12-27): Dort begannen beide Fenster mit 512 KB, also genügte ein Stream. Jetzt beginnt das der
+  Verbindung mit dem Doppelten; in Rust sind es von Anfang an 8 MB.
+- **QU4zzg, halb offene Verbindungen machen keinen Platz:** Solange der QUIC-Handshake läuft, sieht der Knoten die Verbindung nicht. Von denen gibt es höchstens
+  64, ab 16 nur mit bewiesener Adresse (3.2). Sind sie voll, weist der Knoten neue ab, statt die älteste zu schließen. Das bleibt so (2026-12-27 noch
+  einmal nachgesehen): `quic-go` und `s2n-quic` fragen den Knoten nur, ob eine neue herein darf; eine laufende beenden kann er bei beiden nicht. Nach 10 s
+  sind solche Plätze wieder frei, und TCP ist nicht betroffen.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 

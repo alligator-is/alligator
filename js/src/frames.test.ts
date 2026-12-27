@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, isInt, isUint, MAX_DEPTH, type MapKey, type Value } from "./cbor.ts";
 import { isAlligatorError } from "./errors.ts";
-import { decodeFrames, encodeFrames, frameValue } from "./frames.ts";
+import { callWithId, decodeFrames, encodeFrames, frameValue } from "./frames.ts";
 
 type Typed = { t: string; v?: unknown };
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/frames.json", import.meta.url), "utf8"));
@@ -71,6 +71,12 @@ test("invalid frames are rejected", () => {
 test("echo(\"hi\") costs 8 + 6 bytes", () => {
 	assert.equal(encodeFrames([{ type: "call", id: 5, method: 8, args: ["hi"] }]).length, 8);
 	assert.equal(encodeFrames([{ type: "done", id: 5, result: "hi" }]).length, 6);
+});
+
+test("a CALL encoded with the largest ID and given another one is what encoding it with that ID yields", () => {
+	const call = (id: number) => encodeFrames([{ type: "call", id, method: 300, args: ["a", Uint8Array.of(1, 2)] }]);
+	for (const id of [0, 1, 23, 24, 255, 256, 65535, 65536, 2 ** 32 - 1, 2 ** 32, Number.MAX_SAFE_INTEGER])
+		assert.equal(toHex(callWithId(call(Number.MAX_SAFE_INTEGER), id)), toHex(call(id)), `${id}`);
 });
 
 test("objects and maps", () => {

@@ -17,19 +17,20 @@ func notSent(c *RPCConn) error {
 	return NewCallError(CodeConnectionLost, "")
 }
 
-// waitLive waits until the responder may send (B7) and checks the size of the frame.
-func waitLive(ctx context.Context, c *RPCConn, f Frame) error {
+// waitLive waits until the responder may send (B7), encodes the frame and checks its size.
+func waitLive(ctx context.Context, c *RPCConn, f Frame) ([]byte, error) {
 	select {
 	case <-c.live:
 	case <-c.done:
-		return notSent(c)
+		return nil, notSent(c)
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
-	if b, err := EncodeFrames(f); err != nil || len(b) > MaxPlaintext {
-		return ErrValue
+	b, err := EncodeFrames(f)
+	if err != nil || len(b) > MaxPlaintext {
+		return nil, ErrValue
 	}
-	return nil
+	return b, nil
 }
 
 // notifyID sends a NOTIFY to a method with kind 4: no response, no ID (SPEC 6).
@@ -39,7 +40,8 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 		args = []any{}
 	}
 	f := Frame{Type: FrameNotify, Method: method, Args: args}
-	if err := waitLive(ctx, c, f); err != nil {
+	b, err := waitLive(ctx, c, f)
+	if err != nil {
 		return err
 	}
 	// not more than the peer takes (6.5)
@@ -53,7 +55,7 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 	if GoingAway(c) {
 		return NewCallError(CodeGoingAway, "connection going away")
 	}
-	send(c, c.lane, f)
+	sendEncoded(c, c.lane, f, b, false)
 	return nil
 }
 
@@ -68,7 +70,10 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 	if args == nil {
 		args = []any{}
 	}
-	if err := waitLive(ctx, c, Frame{Type: FrameCall, ID: MaxFrameUint, Method: method, Args: args}); err != nil {
+	// with the largest ID, as the own one is only known once there is a slot
+	call := Frame{Type: FrameCall, ID: MaxFrameUint, Method: method, Args: args}
+	b, err := waitLive(ctx, c, call)
+	if err != nil {
 		return nil, err
 	}
 	if slot {
@@ -128,7 +133,8 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 	if first { // the other side takes streams only after a message on the first one (5.6)
 		send(c, c.lane, Frame{Type: FramePad})
 	}
-	send(c, l, Frame{Type: FrameCall, ID: id, Method: method, Args: args})
+	call.ID = id
+	sendEncoded(c, l, call, callWithID(b, id), false)
 	return e, nil
 }
 

@@ -3,17 +3,16 @@
 
 use crate::callstate::{CallEvent, CallPhase, LocalError, call_active};
 use crate::cbor::Value;
-use crate::frames::{Frame, encode_frames};
+use crate::frames::Frame;
 use crate::goaway::release_bytes;
 use crate::manifest::{KIND_DUPLEX, KIND_INPUT, find_method};
-use crate::outbox::{has_room, room_to_send};
+use crate::outbox::{encode_fitting, has_room, room_to_send};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_NOT_FOUND, CODE_SCHEMA, CODE_TIMEOUT, Entry, EntryData,
-    EntryRef, RpcConn, step_entry,
+    EntryRef, RpcConn, step_encoded, step_entry,
 };
 use crate::rpc_outbound::{cancel_entry, open_call, remote_manifest, result_of};
 use crate::rpc_service::{CallError, call_error};
-use crate::transport::MAX_PLAINTEXT;
 
 /// A running call with a stream, the same structure on both sides. On the caller,
 /// `stream_send` writes the input and `stream_recv` reads the output; on the
@@ -86,12 +85,9 @@ pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
         }
     }
     let item = Frame::Item { id: s.e.id, value };
-    if encode_frames(std::slice::from_ref(&item))
-        .map(|b| b.len() > MAX_PLAINTEXT)
-        .unwrap_or(true)
-    {
+    let Some(b) = encode_fitting(&item) else {
         return Err(call_error(CODE_BAD_REQUEST, Some("item not encodable")));
-    }
+    };
     let Frame::Item { value, .. } = item else {
         unreachable!()
     };
@@ -110,7 +106,7 @@ pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
         // the peer may give credits and still not take what waits already (6.5)
         let full = !has_room(&s.c, &s.e.lane);
         if !full {
-            let r = step_entry(&s.c, &s.e, CallEvent::SendItem(value.clone()), None);
+            let r = step_encoded(&s.c, &s.e, CallEvent::SendItem(value.clone()), b.clone());
             match r.local {
                 None => return Ok(()),
                 Some(LocalError::Invalid) => {

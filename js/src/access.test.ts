@@ -15,6 +15,7 @@ import { KIND, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRoot, inspectToken, issueToken } from "./roots.ts";
 import { bufferedBytes, closeRpc, CODE, createService, describe, GOAWAY, goawayRpc, invoke, invokeName, openCalls, isCallError, openStream, presentTokens, serveRpc, streamCancel, streamCloseSend, streamResult, streamSend, type InviteHook, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { sendFrame } from "./outbox.ts";
 import { bundleValue } from "./token.ts";
 import { connectHello, recv, send, type AcceptOptions } from "./transport.ts";
 
@@ -303,6 +304,47 @@ test("access: a node shows its tokens to whom it has dialed, admitted or not (8.
 	assert.equal(await invokeName(c, "echo", ["hi"]), "hi");
 	assert.equal(peerTokenCount(az, server), 0);
 	assert.deepEqual(await invoke(conns[0]!, METHOD.token, [tokenRef(tok.token)]), bundleValue(tok));
+});
+
+test("access: who dials sends its first message before it checks the tokens of the other side (PLANUNG TE1)", async (t) => {
+	const tok = (await issueToken(root, { holder: server, rights: ["echo"], expires: EXP })) as TokenBundle;
+	const port = await start(t, await access({ mode: "open" }), [], service, undefined, [tok]);
+	const own = createAccess(await createAuthorizer({ profile: "classic", node: client, roots: [root.rootId] }), { mode: "open" });
+	storePut(own.store, tok);
+	let c: RpcConn | undefined;
+	const sentAtCheck: number[] = [];
+	const has = own.store.entries.has.bind(own.store.entries);
+	own.store.entries.has = (k) => {
+		sentAtCheck.push(c?.sentMessages ?? 0);
+		return has(k);
+	};
+	const sc = await connectHello({ host: "127.0.0.1", port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] });
+	c = serveRpc(sc, service, { access: own });
+	t.after(() => closeRpc(c!));
+	sendFrame(c, { type: "pad", bytes: new Uint8Array(0) }); // as a pool does with the connection it keeps
+	await c.helloTokens;
+	assert.deepEqual(sentAtCheck, [1]);
+	assert.equal(peerTokenCount(own.authorizer, server), 1);
+});
+
+test("access: the own tokens for a peer are chosen once for each accepted connection (PLANUNG TE2)", async (t) => {
+	const tok = (await issueToken(root, { holder: server, rights: ["echo"], expires: EXP })) as TokenBundle;
+	const asked: string[] = [];
+	const tokensFor = (p: Uint8Array) => {
+		asked.push(toHex(p));
+		return [tok];
+	};
+	const conns: RpcConn[] = [];
+	const node = serveNode(service, { accept: acceptOpts, rpc: { access: await access({ mode: "open" }), tokensFor }, onConn: (c) => conns.push(c) });
+	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
+	t.after(() => {
+		for (const c of conns) closeRpc(c);
+		node.close();
+	});
+	const c = await dial(t, (node.address() as AddressInfo).port, []);
+	assert.deepEqual(c.sc.remoteHello?.tokenRefs.map(toHex), [toHex(tokenRef(tok.token))]);
+	assert.ok(await describe(c));
+	assert.deepEqual([asked, [...conns[0]!.own.values()]], [[toHex(client)], [tok]]);
 });
 
 test("access: revocation takes effect immediately", async (t) => {

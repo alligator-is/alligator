@@ -564,6 +564,26 @@ func TestAccessRevoke(t *testing.T) {
 	}
 }
 
+// The own tokens for a peer are chosen once for each accepted connection (PLANUNG TE2).
+func TestOwnTokensChosenOnce(t *testing.T) {
+	server, _ := NewIdentity(seedOf(2), ProfileClassic)
+	tok := accessToken(t, []byte(server.PeerID), "echo")
+	var asked atomic.Int32
+	svc := accessService(t)
+	n := startNode(t, svc, RPCConfig{Access: newAccess(t, true, "", 2*time.Second), TokensFor: func(PeerID) []TokenBundle {
+		asked.Add(1)
+		return []TokenBundle{tok}
+	}}, Limits{})
+	c := dialAccess(t, n, svc, nil, nil)
+	if _, err := InvokeName(context.Background(), c, "echo", []any{"a"}); code(err) != CodeForbidden {
+		t.Fatal(err)
+	}
+	<-n.conns
+	if got := asked.Load(); got != 1 {
+		t.Fatalf("chosen %d times", got)
+	}
+}
+
 func TestTokenStoreLimit(t *testing.T) {
 	s, _ := NewTokenStore("", 2)
 	id := clientID(t)

@@ -970,3 +970,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Tokens nicht mehr für Fremde (2026-12-26): Wer nur den Netzschlüssel (`appKey`) kennt, kann nicht mehr lesen, welche Rechte und Gruppen ein
   Knoten hat. Er zeigt seine Tokens nur noch, wen er selbst anruft und wer bei ihm zugelassen ist. Alte und neue Knoten verstehen sich.
   SPEC 0.175.
+- Tempo (2026-12-27): Die Durchsichten hatten Aufrufe in Go und neue Verbindungen in TypeScript langsamer gemacht. Go schafft jetzt mehr Aufrufe als
+  davor, TypeScript holt rund die Hälfte wieder auf; der Rest gehört zum Schutz vor wiederholten Anmeldungen. Kein Schutz ist weggefallen. Alte und neue
+  Knoten verstehen sich, die SPEC ist unverändert.

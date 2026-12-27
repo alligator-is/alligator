@@ -2,7 +2,7 @@
  * Own calls (SPEC 6, 7.1): NOTIFY, CALL and its result, slots under maxOutbound, and the
  * manifest and descriptions of the remote side.
  */
-import { encodeFrames } from "./frames.ts";
+import { callWithId, encodeFrames } from "./frames.ts";
 import { encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { EMPTY_MANIFEST_HASH } from "./hello.ts";
@@ -12,7 +12,7 @@ import { callActive, CODE, newCallState } from "./callstate.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError } from "./rpc-service.ts";
 import { lowerLang, STANDARD_LANG } from "./describe-text.ts";
-import { roomToSend, sendFrame } from "./outbox.ts";
+import { roomToSend, sendEncoded } from "./outbox.ts";
 import { type CallEntry, stepEntry } from "./rpc-calls.ts";
 import { isDescription } from "./stream.ts";
 import { slotsUsed, goingAway } from "./goaway.ts";
@@ -42,11 +42,12 @@ async function waitLive(c: RpcConn, signal?: AbortSignal): Promise<void> {
 
 /** Sends a NOTIFY to a method with kind 4: no answer, no ID (SPEC 6). */
 export async function notifyId(c: RpcConn, method: number, args: Value[] = [], signal?: AbortSignal): Promise<void> {
-	if (encodeFrames([{ type: "notify", method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "NOTIFY larger than 65519 bytes");
+	const b = encodeFrames([{ type: "notify", method, args }]);
+	if (b.length > MAX_PLAINTEXT) throw alligatorError("value", "NOTIFY larger than 65519 bytes");
 	await waitLive(c, signal);
 	if (!(await roomToSend(c, signal))) throw abortReason(signal);
 	checkOpen(c);
-	sendFrame(c, { type: "notify", method, args });
+	sendEncoded(c, b);
 }
 
 /** Sends a NOTIFY by the method's name. */
@@ -89,14 +90,15 @@ export const abortReason = (signal?: AbortSignal) => signal?.reason ?? alligator
 export async function openCall(c: RpcConn, method: number, kind: number, args: Value[], signal?: AbortSignal): Promise<CallEntry> {
 	const aborted = () => abortReason(signal);
 	await waitLive(c, signal);
-	if (encodeFrames([{ type: "call", id: Number.MAX_SAFE_INTEGER, method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "call larger than 65519 bytes");
+	const b = encodeFrames([{ type: "call", id: Number.MAX_SAFE_INTEGER, method, args }]); // once, with the longest ID
+	if (b.length > MAX_PLAINTEXT) throw alligatorError("value", "call larger than 65519 bytes");
 	while (slotsUsed(c) >= c.maxOutbound && !c.closed && !goingAway(c)) await waitSlot(c, signal, aborted);
 	checkOpen(c);
 	let id = c.sc.initiator ? 1 : 0;
 	while (c.out.has(id)) id += 2; // smallest free ID (SPEC 6.1)
 	const e: CallEntry = { id, callee: false, st: newCallState(false, kind, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
 	c.out.set(id, e);
-	sendFrame(c, { type: "call", id, method, args });
+	sendEncoded(c, callWithId(b, id));
 	return e;
 }
 

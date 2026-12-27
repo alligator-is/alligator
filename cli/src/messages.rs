@@ -1427,6 +1427,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "  Mainline DHT on: strangers all over the world see the IP of this node. More: alligator node status",
     ),
     (
+        "runQuicBuffer",
+        "  Linux gibt dem QUIC-Port nur {kb} KB für ankommende Pakete. Der Knoten läuft trotzdem; bei vielen schnellen Gegenstellen gehen Pakete verloren und kommen dann noch einmal. Mehr Platz, für den ganzen Rechner: sysctl -w net.core.rmem_max=8388608",
+        "  Linux gives the QUIC port only {kb} KB for arriving packets. The node runs all the same; with many fast peers packets get lost and are then sent again. More room, for the whole computer: sysctl -w net.core.rmem_max=8388608",
+    ),
+    (
         "runDhtPort",
         "  DHT: UDP-Port {taken} ist nicht frei, sie läuft auf {port}. Für Knoten außerhalb: diesen Port freigeben oder \"dht.port\" setzen.",
         "  DHT: UDP port {taken} is not available, it runs on {port}. For nodes outside: open this port or set \"dht.port\".",

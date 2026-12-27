@@ -17,7 +17,7 @@ import type * as AuditFns from "./audit.ts";
 import type * as LookupFns from "./lookup.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type ServiceMethod } from "./rpc-service.ts";
-import { sendFrame } from "./outbox.ts";
+import { afterSending, sendFrame } from "./outbox.ts";
 import { refuseHopeless, refuseWaiting, releaseBytes } from "./goaway.ts";
 import { handleCall, handleFrame } from "./rpc-inbound.ts";
 import { invoke } from "./rpc-outbound.ts";
@@ -165,6 +165,9 @@ export function startAccess(c: RpcConn): void {
 		c.admitTimer.unref?.();
 	}
 	c.helloTokens = whileAdmitting(c, async () => {
+		// The other side begins its part only with the first message (SPEC 4). It goes out before the tokens are
+		// checked here, so that both sides work at the same time and not one after the other.
+		if (c.sc.initiator && refs.length > 0) await afterSending(c);
 		await loadTokens(c, refs);
 		c.helloLoading = false;
 		if (admissible(a, c.peer!)) admit(c);

@@ -1,6 +1,7 @@
 package alligator
 
 import (
+	"bytes"
 	"encoding/hex"
 	"math"
 	"strconv"
@@ -179,5 +180,24 @@ func TestEchoSizes(t *testing.T) {
 	d, _ := EncodeFrames(Frame{Type: FrameDone, ID: 5, Value: "hi", HasValue: true})
 	if len(c) != 8 || len(d) != 6 {
 		t.Fatalf("CALL %d bytes, DONE %d bytes", len(c), len(d))
+	}
+}
+
+// A CALL encoded with the largest ID and given another one is what encoding it with that ID yields.
+func TestCallWithID(t *testing.T) {
+	for _, id := range []uint64{0, 1, 23, 24, 255, 256, 65535, 65536, 1<<32 - 1, 1 << 32, MaxFrameUint} {
+		f := Frame{Type: FrameCall, ID: MaxFrameUint, Method: 300, Args: []any{"a", []byte{1, 2}}}
+		b, err := EncodeFrames(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.ID = id
+		want, err := EncodeFrames(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := callWithID(b, id); !bytes.Equal(got, want) {
+			t.Errorf("id %d: %x, want %x", id, got, want)
+		}
 	}
 }
