@@ -1,8 +1,9 @@
 FROM rust:1-alpine AS build
 WORKDIR /src
 COPY . .
-# not static, so that mimalloc below can take the place of the allocator in Alpine's C library
-RUN RUSTFLAGS="-C target-feature=-crt-static" cargo build --release --locked
+# not static, so that mimalloc below can take the place of the allocator in Alpine's C library; this image is
+# a few days behind a new Rust, which the library may already ask for
+RUN RUSTFLAGS="-C target-feature=-crt-static" cargo build --release --locked --ignore-rust-version
 
 FROM alpine:3
 # with several threads, the allocator of Alpine makes Rust two to four times slower
