@@ -483,12 +483,67 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 	}
 }
 
-// managerCall calls name at peer over the preferred connection (VM16), after 421 again over
+// managerCall calls name at peer (VM16): after 421 again and again, see callRepeating. If the
+// connection was lost (502), the handler may have run; then once more if $describe says that this
+// does no harm ("idempotent": true).
+func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args []any, o ConnectOptions) (any, error) {
+	v, c, err := callRepeating(ctx, m, peer, name, args, o)
+	var ce *CallError
+	if c == nil || !errors.As(err, &ce) || ce.Code != CodeConnectionLost {
+		return v, err
+	}
+	if !mayRunTwice(ctx, m, peer, name, o, c) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return v, err
+	}
+	v, _, err = callRepeating(ctx, m, peer, name, args, o)
+	return v, err
+}
+
+// mayRunTwice: does no harm come from running name twice? $describe says so: that of the lost
+// connection if it is known, otherwise asked over the next one, within the deadline for a setup.
+// Not if no answer ever came over the lost one: then the peer probably never let this side in
+// (8.10), and it would only wait for the same end again.
+func mayRunTwice(ctx context.Context, m *manager, peer PeerID, name string, o ConnectOptions, lost *RPCConn) bool {
+	lost.mu.Lock()
+	answered := lost.answered
+	lost.mu.Unlock()
+	if !answered {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, setupTimeout(o))
+	defer cancel()
+	d, err := remoteDescription(ctx, lost, name)
+	if err != nil {
+		var c *RPCConn
+		if c, err = managerConnect(ctx, m, peer, o); err == nil {
+			d, err = remoteDescription(ctx, c, name)
+		}
+	}
+	if err != nil {
+		return false
+	}
+	v, _ := schemaGet(d, "idempotent")
+	return v == true
+}
+
+// setupTimeout is the deadline for a setup.
+func setupTimeout(o ConnectOptions) time.Duration {
+	if o.Timeout > 0 {
+		return o.Timeout
+	}
+	return ConnectTimeout
+}
+
+// callRepeating calls name at peer over the preferred connection (VM16), after 421 again over
 // another one: the handler surely did not run. At once the first time, then with growing pauses,
 // until the deadline for a setup has passed since the first 421 (QU4zzj): with several connections
 // at the same time the next one may be closing too. Those that are closing still count for
-// connectionsPerPeer (9.2), so the own ErrLimit ends the repeating only at the deadline.
-func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args []any, o ConnectOptions) (any, error) {
+// connectionsPerPeer (9.2), so the own ErrLimit ends the repeating only at the deadline. It returns
+// the last connection too, nil without one.
+func callRepeating(ctx context.Context, m *manager, peer PeerID, name string, args []any, o ConnectOptions) (any, *RPCConn, error) {
 	var end time.Time
 	for n := 1; ; n++ {
 		var v any
@@ -499,21 +554,17 @@ func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args
 		var ce *CallError
 		away := errors.As(err, &ce) && ce.Code == CodeGoingAway
 		if !away && !(n > 1 && errors.Is(err, ErrLimit)) {
-			return v, err
+			return v, c, err
 		}
 		if n == 1 {
-			timeout := o.Timeout
-			if timeout <= 0 {
-				timeout = ConnectTimeout
-			}
-			end = time.Now().Add(timeout)
+			end = time.Now().Add(setupTimeout(o))
 		} else if !time.Now().Before(end) {
-			return v, err
+			return v, c, err
 		}
 		select {
 		case <-time.After(min(RepeatPause(n, m.random), time.Until(end))):
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 	}
 }
@@ -640,7 +691,9 @@ func NodeConnect(ctx context.Context, n *RunningNode, peer PeerID, o ConnectOpti
 }
 
 // NodeCall is NodeConnect and a call by name. After 421 (the handler did not run) it repeats the
-// call over another connection, for at most o.Timeout since the first 421 (VM16).
+// call over another connection, for at most o.Timeout since the first 421 (VM16). After 502 (the
+// connection was lost, the handler may have run) it repeats once, only if the method is described as
+// "idempotent": true.
 func NodeCall(ctx context.Context, n *RunningNode, peer PeerID, name string, args []any, o ConnectOptions) (any, error) {
 	return managerCall(ctx, n.mgr, peer, name, args, o)
 }

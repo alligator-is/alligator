@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.180)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.181)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -4571,7 +4571,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   (seit 0.109). Auch jede Verbindung zu diesem Peer beendet sie, gleich welche Seite gewählt
   hat. Kein gescheiterter Aufbau sind ein Abbruch durch die Anwendung, das Beenden des Knotens
   und `limit`.
-- **Aufrufe wiederholen**: `nodeCall` wiederholt nur nach `421` (6.4), denn dann lief der Handler
+- **Aufrufe wiederholen**: `nodeCall` wiederholt nach `421` (6.4), denn dann lief der Handler
   sicher nicht; die Wiederholung geht über eine andere Verbindung. Auch die kann gerade schließen,
   etwa wenn beide Seiten zugleich gewählt haben. Darum wiederholt es (seit 0.179, vorher genau
   einmal), bis seit dem ersten `421` die Frist für den Aufbau einer Verbindung (Standard 15 s) vorbei
@@ -4579,9 +4579,13 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   der Aufruf mit `421`. Bricht der Aufrufer ab oder scheitert ein Aufbau, endet er sofort; nur die
   eigene Grenze (`limit`, 9.2) zählt beim Wiederholen wie `421`, denn eine Verbindung, die gerade
   schließt, belegt noch kurz einen Platz. Offene
-  Aufrufe einer abgebrochenen Verbindung enden lokal mit `502` (5.1) und werden nicht
-  wiederholt: Der Manager weiß nicht, ob der Handler lief. Das entscheidet die Anwendung, z. B.
-  nach `"idempotent": true` in `$describe` (7.2).
+  Aufrufe einer abgebrochenen Verbindung enden lokal mit `502` (5.1). Ob der Handler lief, weiß der
+  Manager dann nicht. Darum wiederholt er (seit 0.181) nur Methoden mit `"idempotent": true` in
+  `$describe` (7.2), und nur einmal: Bricht auch die zweite Verbindung ab, liegt es vielleicht am
+  Aufruf selbst. Kennt er die Beschreibung noch nicht, fragt er sie über die neue Verbindung; so
+  lange, höchstens die Frist für den Aufbau, wartet auch der Aufruf einer anderen Methode auf sein
+  `502`. Kam über die abgebrochene Verbindung nie eine Antwort, endet er sofort: Dann hat die
+  Gegenseite den Aufrufer wohl nie zugelassen (8.10). Streams wiederholt der Manager nie.
 - **Dauerhafte Peers** (seit 0.102): Die Peers aus `connect.keep` (11.4, Peer-ID oder
   Ticket, dessen Adressen Hinweise sind) baut der Manager beim Start auf und hält sie. Endet
   die Verbindung und gibt es keine andere, baut er sie nach 1 s ±20 % neu auf, nur nach dem Ende

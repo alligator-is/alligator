@@ -27,7 +27,7 @@ import { createPool, poolAdd, poolAll, poolConns, poolPeek, probeConn, relayedCo
 import { monotonicNow } from "./clock.ts";
 import { PUNCH_WAIT_CHANGED_MS, punchFailed, punchNetChanged, punchRetryIn, punchSucceeded, type PunchWait } from "./punch-wait.ts";
 import { appCalls } from "./goaway.ts";
-import { abortReason } from "./rpc-outbound.ts";
+import { abortReason, remoteDescription } from "./rpc-outbound.ts";
 import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
 
 /** State of a peer as `onPeer` reports it (PLANUNG, states of the connection manager). */
@@ -533,17 +533,53 @@ function pauseFor(ms: number, signal: AbortSignal | undefined): Promise<boolean>
 }
 
 /**
+ * Calls `name` at `peer` (VM16): after `421` again and again, see `callRepeating`. If the connection
+ * was lost (`502`), the handler may have run; then once more if `$describe` says that this does no
+ * harm (`"idempotent": true`).
+ */
+export async function managerCall(m: Manager, peer: PeerId, name: string, args: Value[] = [], o: ConnectOptions = {}): Promise<Value> {
+	const over: { conn?: RpcConn } = {};
+	try {
+		return await callRepeating(m, peer, name, args, o, over);
+	} catch (e) {
+		if (!isCallError(e, CODE.connectionLost) || !over.conn || !(await mayRunTwice(m, peer, name, o, over.conn))) throw e;
+	}
+	return callRepeating(m, peer, name, args, o, over);
+}
+
+/**
+ * Does no harm come from running `name` twice? `$describe` says so: that of the lost connection if
+ * it is known, otherwise asked over the next one, within the deadline for a setup. Not if no answer
+ * ever came over the lost one: then the peer probably never let this side in (8.10), and it would
+ * only wait for the same end again.
+ */
+async function mayRunTwice(m: Manager, peer: PeerId, name: string, o: ConnectOptions, lost: RpcConn): Promise<boolean> {
+	if (!lost.answered) return false;
+	const deadline = AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS);
+	const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
+	const says = async (c: RpcConn) => ((await remoteDescription(c, name, signal)) as { idempotent?: Value } | undefined)?.idempotent === true;
+	try {
+		return await says(lost).catch(async () => says(await managerConnect(m, peer, { ...o, signal })));
+	} catch {
+		if (o.signal?.aborted) throw abortReason(o.signal);
+		return false;
+	}
+}
+
+/**
  * Calls `name` at `peer` over the preferred connection (VM16), after `421` again over another one:
  * the handler surely did not run. At once the first time, then with growing pauses, until the
  * deadline for a setup has passed since the first `421` (QU4zzj): with several connections at the
  * same time the next one may be closing too. Those that are closing still count for
- * `connectionsPerPeer` (9.2), so the own `limit` ends the repeating only at the deadline.
+ * `connectionsPerPeer` (9.2), so the own `limit` ends the repeating only at the deadline. `over`
+ * tells which connection was the last one.
  */
-export async function managerCall(m: Manager, peer: PeerId, name: string, args: Value[] = [], o: ConnectOptions = {}): Promise<Value> {
+async function callRepeating(m: Manager, peer: PeerId, name: string, args: Value[], o: ConnectOptions, over: { conn?: RpcConn }): Promise<Value> {
 	let end = 0;
 	for (let n = 1; ; n++) {
 		try {
-			return await invokeName(await managerConnect(m, peer, o), name, args, o.signal);
+			over.conn = await managerConnect(m, peer, o);
+			return await invokeName(over.conn, name, args, o.signal);
 		} catch (e) {
 			if (!isCallError(e, CODE.goingAway) && !(n > 1 && isAlligatorError(e, "limit"))) throw e;
 			const now = performance.now();

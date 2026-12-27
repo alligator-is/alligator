@@ -110,6 +110,7 @@ func handleFrame(c *RPCConn, l *lane, f Frame) bool {
 	var e *callEntry
 	if ownID(c, f.ID) {
 		e = c.out[f.ID] // answer to an own call
+		c.answered = c.answered || f.Type == FrameDone || f.Type == FrameError
 	} else if w := findWaiting(c, f.ID); w != nil && w.lane == l {
 		answer := holdFrame(c, w, f)
 		c.mu.Unlock()

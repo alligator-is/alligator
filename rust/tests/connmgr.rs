@@ -466,23 +466,9 @@ async fn punch_only_with_a_listener() {
 
 static CLOSING_SEED: [u8; 32] = [9; 32];
 
-/// Says `$goaway` at once on the first `closing` connections; counts them and the calls that ran.
-async fn closing_node(closing: usize) -> (Vec<u8>, Arc<AtomicUsize>, Arc<AtomicUsize>) {
-    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = ln.local_addr().unwrap().port();
-    let (count, ran) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    let (seen, r) = (count.clone(), ran.clone());
-    let service = create_service(vec![ServiceMethod {
-        name: "echo".into(),
-        id: 8,
-        describe: None,
-        handler: handler(move |c: Call| {
-            r.fetch_add(1, Ordering::SeqCst);
-            async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) }
-        }),
-    }])
-    .unwrap();
-    let cfg = NodeConfig {
+/// Settings of `closing_node` and `losing_node`: seed byte 9, no access control.
+fn closing_config() -> NodeConfig {
+    NodeConfig {
         handshake: HandshakeConfig {
             profile: Profile::Classic,
             app_key: "test",
@@ -500,11 +486,33 @@ async fn closing_node(closing: usize) -> (Vec<u8>, Arc<AtomicUsize>, Arc<AtomicU
         hello: Hello::default(),
         limits: DEFAULT_LIMITS,
         rpc: Arc::new(RpcConfig::default),
+        on_conn: None,
+    }
+}
+
+/// Says `$goaway` at once on the first `closing` connections; counts them and the calls that ran.
+async fn closing_node(closing: usize) -> (Vec<u8>, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ln.local_addr().unwrap().port();
+    let (count, ran) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (seen, r) = (count.clone(), ran.clone());
+    let service = create_service(vec![ServiceMethod {
+        name: "echo".into(),
+        id: 8,
+        describe: None,
+        handler: handler(move |c: Call| {
+            r.fetch_add(1, Ordering::SeqCst);
+            async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) }
+        }),
+    }])
+    .unwrap();
+    let cfg = NodeConfig {
         on_conn: Some(Arc::new(move |c| {
             if seen.fetch_add(1, Ordering::SeqCst) < closing {
                 goaway_rpc(&c, GOAWAY_DUPLICATE, DEFAULT_DRAIN_GRACE, None);
             }
         })),
+        ..closing_config()
     };
     tokio::spawn(serve_listener(ln, service, cfg));
     let addr = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
@@ -558,4 +566,79 @@ async fn node_call_repeats_beyond_the_own_limit() {
     let v = node_call(&a.n, &id(9), "echo", vec![text("x")], &o).await;
     assert_eq!(v.unwrap(), text("x"));
     assert_eq!(ran.load(Ordering::SeqCst), 1);
+}
+
+/// Seed byte 9: `safe` (idempotent) and `once`; the first `losing` runs of them cut the connection. With
+/// `deaf` every connection ends before it answers anything, as for a caller that is not let in; then
+/// the counter counts the connections.
+async fn losing_node(losing: usize, deaf: bool) -> (Vec<u8>, Arc<AtomicUsize>) {
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ln.local_addr().unwrap().port();
+    let ran = Arc::new(AtomicUsize::new(0));
+    let last: Arc<Mutex<Option<RpcConn>>> = Arc::default();
+    let method = |name: &str, id: u64, describe: Option<Value>| {
+        let (r, l) = (ran.clone(), last.clone());
+        ServiceMethod {
+            name: name.into(),
+            id,
+            describe,
+            handler: handler(move |c: Call| {
+                if r.fetch_add(1, Ordering::SeqCst) < losing {
+                    close_rpc(l.lock().unwrap().as_ref().unwrap());
+                }
+                async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) }
+            }),
+        }
+    };
+    let idempotent = Value::Map(vec![(text("idempotent"), Value::Bool(true))]);
+    let service = create_service(vec![
+        method("safe", 8, Some(idempotent)),
+        method("once", 9, None),
+    ])
+    .unwrap();
+    let conns = ran.clone();
+    let cfg = NodeConfig {
+        on_conn: Some(Arc::new(move |c| {
+            if deaf {
+                conns.fetch_add(1, Ordering::SeqCst);
+                close_rpc(&c);
+            }
+            *last.lock().unwrap() = Some(c);
+        })),
+        ..closing_config()
+    };
+    tokio::spawn(serve_listener(ln, service, cfg));
+    let addr = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
+    (addr, ran)
+}
+
+/// `node_call` repeats after 502 once, and only an idempotent method (VM16).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn node_call_repeats_idempotent_after_502() {
+    let call = async |a: &Node, addr: &[u8], name: &str| {
+        let o = ConnectOptions {
+            addrs: vec![addr.to_vec()],
+            timeout: None,
+        };
+        let r = node_call(&a.n, &id(9), name, vec![text("x")], &o).await;
+        r.map_err(|e| e.code)
+    };
+    let (addr, ran) = losing_node(1, false).await;
+    let a = node("502-safe", "", 1, "", None).await;
+    assert_eq!(call(&a, &addr, "safe").await, Ok(text("x")));
+    assert_eq!(ran.load(Ordering::SeqCst), 2);
+    let (addr, ran) = losing_node(1, false).await;
+    let a = node("502-once", "", 2, "", None).await;
+    assert_eq!(call(&a, &addr, "once").await, Err(CODE_CONNECTION_LOST));
+    assert_eq!(ran.load(Ordering::SeqCst), 1);
+    // the second connection is lost too
+    let (addr, ran) = losing_node(usize::MAX, false).await;
+    let a = node("502-twice", "", 3, "", None).await;
+    assert_eq!(call(&a, &addr, "safe").await, Err(CODE_CONNECTION_LOST));
+    assert_eq!(ran.load(Ordering::SeqCst), 2);
+    // no answer before the loss: the peer never let this side in (8.10)
+    let (addr, conns) = losing_node(0, true).await;
+    let a = node("502-deaf", "", 4, "", None).await;
+    assert_eq!(call(&a, &addr, "safe").await, Err(CODE_CONNECTION_LOST));
+    assert_eq!(conns.load(Ordering::SeqCst), 1);
 }

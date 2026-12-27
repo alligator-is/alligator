@@ -118,6 +118,7 @@ fn handle_frame(c: &RpcConn, l: &LaneRef, f: Frame) -> bool {
     let found = {
         let mut st = c.state.lock().unwrap();
         if own_id(c, id) {
+            st.answered |= matches!(f, Frame::Done { .. } | Frame::Error { .. });
             Ok((st.out.get(&id).cloned(), f))
         } else {
             match hold_frame(c, &mut st, l, id, f) {

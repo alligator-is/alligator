@@ -192,6 +192,7 @@ type RPCConn struct {
 	// answer (8.8; under the lock of cfg.Revocations)
 	unknownRoots map[string]time.Time
 	lastRecv     time.Time // last received message (for $ping, LB2)
+	answered     bool      // the other side has answered a call of this side: it lets it in (8.10)
 	pinging      bool      // a $ping is under way
 	// the read loop waits (6.5), and until when it last did: what the peer sent meanwhile was not
 	// read, so no $ping counts against it

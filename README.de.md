@@ -992,3 +992,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   für den Aufbau vorbei ist, statt nur einmal. Der Befehl macht es ebenso. Am Protokoll ändert sich nichts. SPEC 0.179.
 - Zu langer Pfad des lokalen Sockets (CI24, 2026-12-27, nur Linux und macOS): Bibliotheken, Befehl und App nennen jetzt den Grund statt nur `Handshake`, und
   ein zweiter Start über so einen Pfad löscht den Socket eines laufenden Knotens nicht mehr. Am Protokoll ändert sich nichts. SPEC 0.180.
+- Wiederholen nach einem Abbruch (VM16, 2026-12-27): Bricht die Verbindung mitten in einem Aufruf ab (`502`), wiederholt ihn `nodeCall` einmal, aber nur bei
+  Methoden, die mit `"idempotent": true` beschrieben sind. Am Protokoll ändert sich nichts. SPEC 0.181.

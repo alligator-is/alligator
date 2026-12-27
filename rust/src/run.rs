@@ -374,7 +374,9 @@ pub async fn node_connect(
 }
 
 /// `node_connect` and a call by name. After 421 (the handler did not run) it repeats the call over
-/// another connection, for at most `o.timeout` since the first 421 (VM16).
+/// another connection, for at most `o.timeout` since the first 421 (VM16). After 502 (the connection was
+/// lost, the handler may have run) it repeats once, only if the method is described as
+/// `"idempotent": true`.
 pub async fn node_call(
     n: &RunningNode,
     peer: &PeerId,

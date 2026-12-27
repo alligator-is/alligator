@@ -80,6 +80,7 @@ export function handleFrame(c: RpcConn, f: Frame): boolean {
 	}
 	const own = ownId(c, f.id);
 	if (!own && holdFrame(c, f)) return true;
+	if (own && (f.type === "done" || f.type === "error")) c.answered = true;
 	const e = own ? c.out.get(f.id) : c.in.get(f.id);
 	// Items of the input stream against `input` from $describe (7.2): the first violation ends
 	// the call with 400, the handler is cancelled

@@ -39,7 +39,7 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | DQ6 | 69 | Einträge „wer bietet Methode X an“ in der DHT; nur bei Bedarf, sie verraten, welche Methoden es gibt. |
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
 | 4f.8, Befund 11 | 71 | mDNS und `$lookup` laufen um die Wette: Unter Last gewinnt manchmal das Relay. Darum scheitern „LAN mit mDNS“ in `docker-nat.ts` gelegentlich. |
-| VM16 | 71 (4f.9), 69 (DX18) | `nodeCall` wiederholt nur nach `421`, nicht nach `502` bei idempotenten Methoden. |
+| VM23 | – | Ein Knoten merkt sich Manifeste nur je Verbindung und fragt `$manifest` darum bei jeder neuen noch einmal. Nach SPEC 7 SOLL er sie nach ihrem Hash behalten. Gefunden mit VM16 (2026-12-27). |
 | 4f.9, Befund 5 | 71 | Wählt die Anwendung ein Relay selbst, während Wege über dieses Relay alle Plätze belegen, warten beide 15 s. Selten. |
 | WSB21 | 72 | Anfragen an pkarr-Relays und nach Updates gehen am Proxy vorbei. |
 | ZBB3 | 73 | Ein eigener Dialog in der App für Tokens mit Zonen. |
@@ -813,6 +813,10 @@ Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekomme
 | Rust | `udx` 0.3.2 (MIT oder Apache-2.0) | 2026-12 | zweite Übertragung, wenig benutzt |
 | Go | `github.com/stephanfeb/go-udx` 0.3.0 (Apache-2.0) | 2026-10 | nennt nur Verträglichkeit mit `dart-udx`, nicht mit `libudx`; von 2 Modulen benutzt |
 
+- **VM16, Rest: Wiederholen nach `502` (erledigt 2026-12-27, SPEC 0.181, 12.1):** `nodeCall` wiederholt einen Aufruf, dessen Verbindung abgebrochen ist, genau einmal und nur, wenn
+  die Methode `"idempotent": true` hat. **Entscheidungen:** (1) Keine neue Option, es zählt die Beschreibung; aufgerufen wird `$describe` erst nach einem Abbruch, über die neue Verbindung, denn sie bei
+  jeder Verbindung im Voraus zu holen, kostet immer etwas. Eine nicht gefahrlose Methode bekommt ihr `502` darum erst nach dem neuen Aufbau. (2) Ohne eine einzige Antwort auf der alten Verbindung
+  wiederholt er nicht: Ein nicht zugelassener Aufrufer wartete sonst zweimal `admissionS`. (3) Der Befehl `node call` wiederholt nach `502` nicht, er nennt gleich die Gründe (11).
 - **Dafür:** Es verschlüsselt nicht selbst. Noise bliebe die einzige Schicht, wie bei TCP, ohne TLS und Zertifikat.
 - **Dagegen:** Es ist kein Standard, der Browser kann es nicht, und keine Fassung für Go verspricht, die von Node.js und Rust
   zu verstehen. Die Pakete für Go und Rust sind jung und kaum verbreitet.

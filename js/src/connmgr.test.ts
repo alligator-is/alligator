@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { TokenBundle } from "./authorizer.ts";
+import type { Value } from "./cbor.ts";
 import type { PeerState } from "./connmgr.ts";
 import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { serveNode } from "./limits.ts";
@@ -13,7 +14,7 @@ import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
 import { relayedConn } from "./pool.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
-import { createService, GOAWAY, goawayRpc, isCallError, type RpcConn } from "./rpc.ts";
+import { closeRpc, createService, GOAWAY, goawayRpc, isCallError, type RpcConn } from "./rpc.ts";
 import { nodeCall, nodeConnect, nodeConns, nodeDial, runNode, type RunningNode } from "./run.ts";
 
 type T = { after: (f: () => void | Promise<void>) => void };
@@ -229,4 +230,52 @@ test("closing connections that still count for connectionsPerPeer do not end the
 	const a = await node(t, 1, { limits: { datalogTimeMs: 1000, connectionsPerPeer: 1 } });
 	assert.equal(await nodeCall(a, peerOf(9), "echo", ["x"], { addrs: [b.addr] }), "x");
 	assert.equal(b.ran(), 1);
+});
+
+/**
+ * Seed byte 9: `safe` (idempotent) and `once`; the first `losing` runs of them cut the connection. With
+ * `deaf` every connection ends before it answers anything, as for a caller that is not let in.
+ */
+async function losingNode(t: T, losing: number, deaf = false): Promise<{ addr: Uint8Array; ran: () => number; count: () => number }> {
+	let ran = 0;
+	let count = 0;
+	let last: RpcConn | undefined;
+	const handler = (c: { args: Value[] }) => {
+		if (++ran <= losing) closeRpc(last!);
+		return c.args[0] ?? null;
+	};
+	const service = createService([
+		{ name: "safe", id: 8, describe: { idempotent: true }, handler },
+		{ name: "once", id: 9, handler },
+	]);
+	const onConn = (c: RpcConn) => {
+		count++;
+		last = c;
+		if (deaf) closeRpc(c);
+	};
+	const server = serveNode(service, { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(9) }, failureDelayMs: 0 }, rpc: {}, onConn });
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	t.after(() => void server.close());
+	return { addr: parseMultiaddr(`/ip4/127.0.0.1/tcp/${(server.address() as { port: number }).port}`), ran: () => ran, count: () => count };
+}
+
+test("nodeCall repeats after 502 once, and only an idempotent method (VM16)", async (t) => {
+	const b = await losingNode(t, 1);
+	const a = await node(t, 1);
+	assert.equal(await nodeCall(a, peerOf(9), "safe", ["x"], { addrs: [b.addr] }), "x");
+	assert.equal(b.ran(), 2);
+	const c = await losingNode(t, 1);
+	await assert.rejects(nodeCall(await node(t, 2), peerOf(9), "once", ["x"], { addrs: [c.addr] }), (e) => isCallError(e, 502));
+	assert.equal(c.ran(), 1);
+});
+
+test("nodeCall ends with 502 when the second connection is lost too, and at once without an answer before (VM16)", async (t) => {
+	const b = await losingNode(t, Infinity);
+	const a = await node(t, 1);
+	await assert.rejects(nodeCall(a, peerOf(9), "safe", ["x"], { addrs: [b.addr] }), (e) => isCallError(e, 502));
+	assert.equal(b.ran(), 2);
+	// no answer before the loss: the peer never let this side in (8.10)
+	const c = await losingNode(t, 0, true);
+	await assert.rejects(nodeCall(await node(t, 2), peerOf(9), "safe", ["x"], { addrs: [c.addr] }), (e) => isCallError(e, 502));
+	assert.deepEqual([c.count(), c.ran()], [1, 0]);
 });

@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, watch};
 
+use crate::admin_client::map_get;
 use crate::cbor::Value;
 use crate::connmgr_keep::keep_tick;
 use crate::connmgr_punch::{auto_punch, punch_close, punch_failures, punch_forget, punch_running};
@@ -37,10 +38,11 @@ use crate::pool::{
     pool_peek, preferred,
 };
 use crate::rpc::{
-    CODE_GOING_AWAY, CODE_UNREACHABLE, CallError, DEFAULT_DRAIN_GRACE, GOAWAY_END, RpcConn,
-    call_error, close_rpc, goaway_rpc, invoke_name, rpc_closed, rpc_done, rpc_relayed,
-    set_on_going_away,
+    CODE_CONNECTION_LOST, CODE_GOING_AWAY, CODE_UNREACHABLE, CallError, DEFAULT_DRAIN_GRACE,
+    GOAWAY_END, RpcConn, call_error, close_rpc, goaway_rpc, invoke_name, rpc_closed, rpc_done,
+    rpc_relayed, set_on_going_away,
 };
+use crate::rpc_outbound::remote_description;
 use crate::transport::TransportError;
 
 /// States of a peer as `on_peer` reports them (PLANUNG, states of the connection manager).
@@ -631,12 +633,9 @@ pub(crate) async fn connect_with(
     }
 }
 
-/// Calls `name` at `peer` over the preferred connection (VM16), after 421 again over another one:
-/// the handler surely did not run. At once the first time, then with growing pauses, until the
-/// deadline for a setup has passed since the first 421 (QU4zzj): with several connections at the
-/// same time the next one may be closing too. Those that are closing still count for
-/// `connectionsPerPeer` (9.2), so the own `Limit` ends the repeating only at the deadline. Setup
-/// failures come as `CODE_UNREACHABLE`.
+/// Calls `name` at `peer` (VM16): after 421 again and again, see [`call_repeating`]. If the
+/// connection was lost (502), the handler may have run; then once more if `$describe` says that
+/// this does no harm (`"idempotent": true`). Setup failures come as `CODE_UNREACHABLE`.
 pub(crate) async fn manager_call(
     m: &Arc<Manager>,
     peer: &PeerId,
@@ -644,29 +643,77 @@ pub(crate) async fn manager_call(
     args: Vec<Value>,
     o: &ConnectOptions,
 ) -> Result<Value, CallError> {
+    let (r, c) = call_repeating(m, peer, name, &args, o).await;
+    match (&r, c) {
+        (Err(e), Some(lost))
+            if e.code == CODE_CONNECTION_LOST && may_run_twice(m, peer, name, o, &lost).await =>
+        {
+            call_repeating(m, peer, name, &args, o).await.0
+        }
+        _ => r,
+    }
+}
+
+/// Does no harm come from running `name` twice? `$describe` says so: that of the lost connection if
+/// it is known, otherwise asked over the next one, within the deadline for a setup. Not if no answer
+/// ever came over the lost one: then the peer probably never let this side in (8.10), and it would
+/// only wait for the same end again.
+async fn may_run_twice(
+    m: &Arc<Manager>,
+    peer: &PeerId,
+    name: &str,
+    o: &ConnectOptions,
+    lost: &RpcConn,
+) -> bool {
+    if !lost.state.lock().unwrap().answered {
+        return false;
+    }
+    let ask = async {
+        if let Ok(d) = remote_description(lost, name).await {
+            return d;
+        }
+        let c = manager_connect(m, peer, o).await.ok()?;
+        remote_description(&c, name).await.ok()?
+    };
+    let d = tokio::time::timeout(o.timeout.unwrap_or(CONNECT_TIMEOUT), ask).await;
+    let d = d.ok().flatten();
+    d.is_some_and(|d| map_get(&d, "idempotent") == Some(&Value::Bool(true)))
+}
+
+/// Calls `name` at `peer` over the preferred connection (VM16), after 421 again over another one:
+/// the handler surely did not run. At once the first time, then with growing pauses, until the
+/// deadline for a setup has passed since the first 421 (QU4zzj): with several connections at the
+/// same time the next one may be closing too. Those that are closing still count for
+/// `connectionsPerPeer` (9.2), so the own `Limit` ends the repeating only at the deadline. Returns
+/// the last connection too, `None` without one.
+async fn call_repeating(
+    m: &Arc<Manager>,
+    peer: &PeerId,
+    name: &str,
+    args: &[Value],
+    o: &ConnectOptions,
+) -> (Result<Value, CallError>, Option<RpcConn>) {
     let mut end = None;
     for n in 1.. {
-        let (r, again) = match manager_connect(m, peer, o).await {
+        let (r, c, again) = match manager_connect(m, peer, o).await {
             Ok(c) => {
-                let r = invoke_name(&c, name, args.clone()).await;
+                let r = invoke_name(&c, name, args.to_vec()).await;
                 let away = matches!(&r, Err(e) if e.code == CODE_GOING_AWAY);
-                (r, away)
+                (r, Some(c), away)
             }
             Err(e) => {
                 let full = n > 1 && matches!(e, ConnectError::Limit(_));
-                (
-                    Err(call_error(CODE_UNREACHABLE, Some(&e.to_string()))),
-                    full,
-                )
+                let e = call_error(CODE_UNREACHABLE, Some(&e.to_string()));
+                (Err(e), None, full)
             }
         };
         if !again {
-            return r;
+            return (r, c);
         }
         let now = tokio::time::Instant::now();
         let end = *end.get_or_insert(now + o.timeout.unwrap_or(CONNECT_TIMEOUT));
         if n > 1 && now >= end {
-            return r;
+            return (r, c);
         }
         let pause = repeat_pause(n, m.random.as_ref()).min(end.saturating_duration_since(now));
         tokio::time::sleep(pause).await;

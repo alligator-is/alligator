@@ -394,3 +394,71 @@ func TestNodeCallRepeatsBeyondTheOwnLimit(t *testing.T) {
 		t.Fatal(v, err, ran.Load())
 	}
 }
+
+// losingNode has seed byte 9 and offers safe (idempotent) and once; the first losing runs of them cut
+// the connection. With deaf every connection ends before it answers anything, as for a caller that is
+// not let in; then ran counts the connections.
+func losingNode(t *testing.T, losing int32, deaf bool) (addr []byte, ran *atomic.Int32) {
+	t.Helper()
+	ran = new(atomic.Int32)
+	var last atomic.Pointer[RPCConn]
+	h := func(_ context.Context, c Request) (any, error) {
+		if ran.Add(1) <= losing {
+			CloseRPC(last.Load())
+		}
+		return c.Args[0], nil
+	}
+	svc, err := NewService([]ServiceMethod{
+		{Name: "safe", ID: 8, Describe: map[string]any{"idempotent": true}, Handler: h},
+		{Name: "once", ID: 9, Handler: h},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go ServeListener(ctx, ln, svc, NodeConfig{
+		Accept: AcceptConfig{Handshake: HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(9)}, FailureDelay: -1},
+		OnConn: func(c *RPCConn) {
+			last.Store(c)
+			if deaf {
+				ran.Add(1)
+				CloseRPC(c)
+			}
+		},
+	})
+	return mustMA(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)), ran
+}
+
+// NodeCall repeats after 502 once, and only an idempotent method (VM16).
+func TestNodeCallRepeatsIdempotentAfter502(t *testing.T) {
+	call := func(a *RunningNode, addr []byte, name string) (any, error) {
+		return NodeCall(context.Background(), a, PeerID(peerOf(9)), name, []any{"x"}, ConnectOptions{Addrs: [][]byte{addr}})
+	}
+	lost := func(err error) bool {
+		var ce *CallError
+		return errors.As(err, &ce) && ce.Code == CodeConnectionLost
+	}
+	addr, ran := losingNode(t, 1, false)
+	if v, err := call(connNode(t, "", 1, "", nil), addr, "safe"); err != nil || v != "x" || ran.Load() != 2 {
+		t.Fatal("safe:", v, err, ran.Load())
+	}
+	addr, ran = losingNode(t, 1, false)
+	if _, err := call(connNode(t, "", 2, "", nil), addr, "once"); !lost(err) || ran.Load() != 1 {
+		t.Fatal("once:", err, ran.Load())
+	}
+	// the second connection is lost too
+	addr, ran = losingNode(t, math.MaxInt32, false)
+	if _, err := call(connNode(t, "", 3, "", nil), addr, "safe"); !lost(err) || ran.Load() != 2 {
+		t.Fatal("lost twice:", err, ran.Load())
+	}
+	// no answer before the loss: the peer never let this side in (8.10)
+	addr, conns := losingNode(t, 0, true)
+	if _, err := call(connNode(t, "", 4, "", nil), addr, "safe"); !lost(err) || conns.Load() != 1 {
+		t.Fatal("without an answer:", err, conns.Load())
+	}
+}

@@ -170,6 +170,8 @@ export type RpcConn = {
 	unknownRoots: Map<string, number>;
 	/** last received message (for `$ping`, LB2) */
 	lastRecv: number;
+	/** the other side has answered a call of this side: it lets this side in (8.10) */
+	answered: boolean;
 	/** ID of the `$ping` under way; it takes no slot under maxOutbound */
 	pingId?: number;
 	pingAfterMs: number;
@@ -272,6 +274,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		opened: monotonicNow(),
 		unknownRoots: new Map(),
 		lastRecv: Date.now(),
+		answered: false,
 		lastPause: 0,
 		pingAfterMs: cfg.pingAfterMs ?? DEFAULT_PING_AFTER_MS,
 		pingTimeoutMs: cfg.pingTimeoutMs || DEFAULT_PING_TIMEOUT_MS,

@@ -282,6 +282,8 @@ pub(crate) struct State {
     pub(crate) last: Instant,
     /// last received message (for `$ping`, PLANUNG LB2)
     pub(crate) last_recv: Instant,
+    /// the other side has answered a call of this side: it lets this side in (8.10)
+    pub(crate) answered: bool,
     /// own calls canceled and not answered yet; see `free_slot`
     aborting: usize,
     /// a `$ping` is under way
@@ -472,6 +474,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             greeted: false,
             last: Instant::now(),
             last_recv: Instant::now(),
+            answered: false,
             aborting: 0,
             pinging: false,
             paused: false,
