@@ -40,7 +40,7 @@ export type CallEntry = {
 	outFault?: AlligatorError;
 	/** waiting for the next change */
 	waiters: Array<() => void>;
-	/** Holds the connection open without being a sign of life: no `$ping` for it (`node.conn.hold`, PLANUNG VM10). */
+	/** Holds the connection open without being a sign of life: no `$ping` for it (`node.conn.hold`, PLANUNG VM10; `node.relay.reserve`). */
 	quiet?: boolean;
 	/** callee: a call of the application, counted as `open` in `node.load.*` (12.5, PLANUNG BA7) */
 	load?: boolean;

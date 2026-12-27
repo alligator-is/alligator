@@ -324,7 +324,7 @@ func RelayMethodsWith(o RelayOptions) []ServiceMethod {
 	}
 	st := &relayState{guests: o.book, reservations: map[PeerID]relayReservation{}, pending: map[uint64]relayPending{}}
 	return []ServiceMethod{
-		{Name: "node.relay.reserve", ID: RelayIDs.Reserve, Kind: KindOutput, Describe: relayDescribe["node.relay.reserve"],
+		{Name: "node.relay.reserve", ID: RelayIDs.Reserve, Kind: KindOutput, Describe: relayDescribe["node.relay.reserve"], Quiet: true,
 			Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
 				return st.reserve(ctx, r, out)
 			}},
@@ -615,6 +615,24 @@ type relayListener struct {
 	err    error
 }
 
+// openReservation calls node.relay.reserve, quiet from the start like a hold (VM10): nothing goes
+// over an idle connection to the relay.
+func openReservation(ctx context.Context, relay *RPCConn) (*Stream, error) {
+	ms, err := RemoteManifest(ctx, relay)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := FindMethod(ms, "node.relay.reserve")
+	if !ok {
+		return nil, NewCallError(CodeNotFound, "node.relay.reserve")
+	}
+	e, err := openCallWith(ctx, relay, m.ID, KindOutput, nil, true, true)
+	if err != nil {
+		return nil, err
+	}
+	return &Stream{c: relay, e: e}, nil
+}
+
 // RelayListen holds a reservation at a relay; the returned listener yields every accepted
 // wish as a connection without IP (R8), e.g. for ServeListener (limits, admission,
 // rights). onReserved (may be nil) runs once the relay confirms the reservation (U2).
@@ -622,7 +640,7 @@ type relayListener struct {
 // renews it (U4).
 func RelayListen(ctx context.Context, relay *RPCConn, onReserved func()) (net.Listener, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	r, err := OpenStreamName(ctx, relay, "node.relay.reserve", nil)
+	r, err := openReservation(ctx, relay)
 	if err != nil {
 		cancel()
 		return nil, err

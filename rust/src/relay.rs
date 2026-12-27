@@ -16,15 +16,16 @@ use crate::guests::{
 };
 use crate::identity::{PeerId, parse_peer_id};
 use crate::limits::{NodeShared, serve_conn_relayed};
-use crate::manifest::{KIND_DUPLEX, KIND_OUTPUT};
+use crate::manifest::{KIND_DUPLEX, KIND_OUTPUT, find_method};
 use crate::noise::HandshakeConfig;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_NOT_FOUND, CODE_TOO_MANY, CODE_UNREACHABLE, Call, CallError, EntryRef,
     Input, Output, RpcConn, ServiceMethod, Stream, call_error, close_rpc, input_next,
-    open_stream_name, output_send, stream_close_send, stream_handler, stream_recv, stream_send,
+    open_stream_name, output_send, remote_manifest, stream_close_send, stream_handler, stream_recv,
+    stream_send,
 };
 use crate::rpc_access::rest_admission;
-use crate::rpc_outbound::cancel_entry;
+use crate::rpc_outbound::{cancel_entry, open_call_with};
 use crate::schema::json_value;
 use crate::transport::{BoxStream, SecureConn, TransportError, connect_hello_with};
 use std::collections::HashMap;
@@ -37,6 +38,7 @@ use tokio::task::JoinHandle;
 
 /// Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`).
 pub const RELAY_RESERVE_ID: u64 = 63;
+pub(crate) const RELAY_RESERVE: &str = "node.relay.reserve";
 /// Default ID of `node.relay.connect [target]` (12.3): connect to a peer over the relay.
 pub const RELAY_CONNECT_ID: u64 = 64;
 /// Default ID of `node.relay.accept [conn-id]` (12.3): accept a connection request.
@@ -346,9 +348,9 @@ pub(crate) fn relay_methods_of(state: Arc<Mutex<RelayState>>) -> Vec<ServiceMeth
     let (s1, s2, s3) = (state.clone(), state.clone(), state);
     vec![
         ServiceMethod {
-            name: "node.relay.reserve".into(),
+            name: RELAY_RESERVE.into(),
             id: RELAY_RESERVE_ID,
-            describe: Some(describe("node.relay.reserve")),
+            describe: Some(describe(RELAY_RESERVE)),
             handler: stream_handler(KIND_OUTPUT, move |call: Call, _i: Input, o: Output| {
                 reserve(s1.clone(), call, o)
             }),
@@ -539,6 +541,19 @@ pub async fn relay_connect_then(
     })
 }
 
+/// Calls `node.relay.reserve`, quiet from the start like a hold (VM10): nothing goes over an idle
+/// connection to the relay.
+async fn open_reservation(relay: &RpcConn) -> Result<Stream, CallError> {
+    let ms = remote_manifest(relay).await?;
+    let m = find_method(&ms, RELAY_RESERVE)
+        .ok_or_else(|| call_error(CODE_NOT_FOUND, Some(RELAY_RESERVE)))?;
+    let e = open_call_with(relay, m.id, KIND_OUTPUT, vec![], true, true).await?;
+    Ok(Stream {
+        c: relay.clone(),
+        e,
+    })
+}
+
 /// Holds a reservation at a relay and serves every accepted wish like an incoming
 /// connection of `node` (limits, admission, rights; without IP, R8). `on_reserved` runs once
 /// the relay confirms the reservation (U2). The task ends with the reservation (after 1 h,
@@ -549,7 +564,7 @@ pub fn relay_listen(
     on_reserved: Option<Box<dyn Fn() + Send + Sync>>,
 ) -> JoinHandle<Result<(), CallError>> {
     tokio::spawn(async move {
-        let r = open_stream_name(&relay, "node.relay.reserve", vec![]).await?;
+        let r = open_reservation(&relay).await?;
         while let Some(item) = stream_recv(&r).await? {
             let Value::Array(a) = item else { continue };
             let Some(id) = a.first().cloned() else {

@@ -986,3 +986,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   neu, die nicht mehr passen. Aus welchem Service eine Datei stammt, steht in ihrer dritten Zeile. Am Protokoll ändert sich nichts. SPEC 0.177.
 - Einladung mit zu langem Namen (RF20, 2026-12-27): Passt die öffentliche Adresse nicht in die Einladung und stehen nur Adressen aus dem lokalen Netz darin,
   warnen der Befehl und die App jetzt und nennen die Abhilfe. Am Protokoll ändert sich nichts. SPEC 0.177.
+- Stille Verbindung zum Relay (2026-12-27): Wer bei einem Relay eine Reservierung hält, schickt im Leerlauf keine Nachrichten mehr dorthin, und das Relay
+  auch nicht. Alte und neue Knoten verstehen sich. SPEC 0.178.

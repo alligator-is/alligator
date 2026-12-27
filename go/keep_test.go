@@ -73,6 +73,40 @@ func waitLong(t *testing.T, what string, d time.Duration, cond func() bool) {
 	}
 }
 
+// A reservation at a relay sends nothing while idle, also no $ping (12.3).
+func TestReservationSendsNothingWhileIdle(t *testing.T) {
+	fast := RunOptions{PingAfter: 100 * time.Millisecond}
+	r := findNode(t, 2, map[string]any{"relay": map[string]any{"serve": true}}, keepRights, fast)
+	use := "/ip4/127.0.0.1/tcp/" + strconv.Itoa(portOfNode(r)) + "/alg-relay/" + r.Peer
+	b := findNode(t, 3, map[string]any{"relay": map[string]any{"use": []string{use}}}, keepRights+` right("node.relay.reserve");`, fast)
+	reserved := func() bool {
+		c := liveConn(r, b.PeerID)
+		if c == nil {
+			return false
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.in) == 1
+	}
+	waitLong(t, "B holds its reservation", 8*time.Second, reserved)
+	cr, cb := liveConn(r, b.PeerID), liveConn(b, r.PeerID)
+	if cb == nil {
+		t.Fatal("no connection at B")
+	}
+	time.Sleep(300 * time.Millisecond) // the first messages after the handshake, and the confirmation
+	sr, _ := SentStats(cr)
+	sb, _ := SentStats(cb)
+	time.Sleep(1500 * time.Millisecond)
+	if !reserved() || Closed(cb) {
+		t.Fatal("no longer reserved")
+	}
+	nr, _ := SentStats(cr)
+	nb, _ := SentStats(cb)
+	if nr != sr || nb != sb {
+		t.Fatal("sent while idle: relay", nr-sr, "B", nb-sb)
+	}
+}
+
 func TestHeldConnectionStaysOpenWithoutBytes(t *testing.T) {
 	ctx := context.Background()
 	// A closes idle connections after 1 s; both send $ping after 100 ms of silence with open calls

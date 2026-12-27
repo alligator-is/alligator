@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 static ROOT: [u8; 32] = [7; 32];
-const RIGHTS: [&str; 3] = ["echo", "admin.status", "admin.peers"];
+const RIGHTS: [&str; 4] = ["echo", "admin.status", "admin.peers", "node.relay.reserve"];
 
 fn peer_of(seed: u8) -> PeerId {
     create_identity(&[seed; 32], Profile::Classic)
@@ -151,6 +151,40 @@ fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
 
 fn text(s: &str) -> Value {
     Value::Text(s.into())
+}
+
+/// A reservation at a relay sends nothing while idle, also no `$ping` (12.3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reservation_sends_nothing_while_idle() {
+    let r = node(
+        "res-r",
+        2,
+        json!({"relay": {"serve": true}}),
+        ping_after(100),
+    )
+    .await;
+    let relay = format!("/ip4/127.0.0.1/tcp/{}/alg-relay/{}", port(&r.n), r.n.peer);
+    let b = node(
+        "res-b",
+        3,
+        json!({"relay": {"use": [relay]}}),
+        ping_after(100),
+    )
+    .await;
+    let reserved = || live(&r.n, &b.n.peer_id).is_some_and(|c| open_calls(&c) == 1);
+    until("B holds its reservation", 8000, reserved).await;
+    let cr = live(&r.n, &b.n.peer_id).unwrap();
+    let cb = live(&b.n, &r.n.peer_id).unwrap();
+    // the first messages after the handshake, and the confirmation
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let sent = (sent_stats(&cr).0, sent_stats(&cb).0);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(reserved() && !rpc_closed(&cb), "still reserved");
+    assert_eq!(
+        (sent_stats(&cr).0, sent_stats(&cb).0),
+        sent,
+        "no message on either side"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

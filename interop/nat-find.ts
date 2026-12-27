@@ -342,9 +342,8 @@ async function idleRead(w: World, h: string): Promise<Idle> {
 }
 
 /**
- * (6) Bytes while idle with `keep`: only TCP keepalive, no message, all connections stay. On
- * the connection to the relay the open reservation asks for a `$ping` after 30 s without a
- * message (5, 12.3): at most one per side, two packets each.
+ * (6) Bytes while idle with `keep`: only TCP keepalive, no message, all connections stay, also
+ * the one to the relay with its open reservation (5, 12.3).
  */
 export function idleScenarios(p: Init, minutes: number): Scenario[] {
 	const { b: B, h1: H1, h2: H2 } = p.peers as Record<"b" | "h1" | "h2", string>;
@@ -368,10 +367,8 @@ export function idleScenarios(p: Init, minutes: number): Scenario[] {
 			const got = { a: diff(zero.a, end.a), b: diff(zero.b, end.b) };
 			const changed = [...d.a.states, ...d.b.states].filter((s) => s.at >= t0).length;
 			const alive = (await echo(d.a, B)) && (await echo(d.a, H1)) && (await echo(d.a, H2));
-			const both = [got.a, got.b];
-			const held = both.flatMap((x) => Object.entries(x).filter(([k]) => k !== "R")).reduce((n, [, x]) => n + x.data, 0);
-			const pings = both.every((x) => x.R!.data <= 2 * 2 * Math.ceil(minutes * 2));
-			return { ok: held === 0 && pings && changed === 0 && alive && got.a.H1!.empty > 0, result: { a: got.a, b: got.b, stateChanges: changed, echo: alive } };
+			const data = [got.a, got.b].flatMap((x) => Object.values(x)).reduce((n, x) => n + x.data, 0);
+			return { ok: data === 0 && changed === 0 && alive && got.a.H1!.empty > 0 && got.b.R!.empty > 0, result: { a: got.a, b: got.b, stateChanges: changed, echo: alive } };
 		},
 	}));
 }

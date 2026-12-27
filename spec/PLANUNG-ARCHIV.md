@@ -5266,7 +5266,8 @@ hatte kurz keine (`punching`, `closing`, `direct` statt `punching`, `direct`).
 Befunde, offen: (8) Im Leerlauf ist nur die Verbindung zum Relay nicht still. Die Reservierung
 ist ein offener Aufruf, und nach 5 löst nur `node.conn.hold` keinen `$ping` aus. Vorschlag für
 4f.9: Auch `node.relay.reserve` ausnehmen; ein totes Relay bemerkt das TCP-Keepalive, ein
-hängendes erst der nächste Aufruf. (9) Nach einem Netzwechsel dauert es rund 83 s, bis B wieder
+hängendes erst der nächste Aufruf. **Erledigt 2026-12-27 (SPEC 0.178), auf beiden Seiten. In Docker
+nachgemessen (5 min, drei Sprachpaare): kein Datenpaket mehr zum Relay, nur das Keepalive.** (9) Nach einem Netzwechsel dauert es rund 83 s, bis B wieder
 da ist: Bemerkt wird er nach 30 bis 60 s (zweimal lesen), und die alten Verbindungen enden erst
 mit dem Keepalive. Vorschlag: Verbindungen, deren eigene Adresse es nicht mehr gibt, beim Wechsel
 sofort schließen. **Behoben, siehe NW unten.** (10) Lauschen A und B beide mit Hole Punching vom eigenen Port (Go und Rust),

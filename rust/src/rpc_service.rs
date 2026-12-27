@@ -193,7 +193,7 @@ pub struct Service {
 
 /// Methods whose open calls hold the connection without being a sign of life: no `$ping`
 /// for them (PLANUNG VM10).
-pub const QUIET_METHODS: [&str; 1] = [crate::hold::HOLD_NAME];
+pub const QUIET_METHODS: [&str; 2] = [crate::hold::HOLD_NAME, crate::relay::RELAY_RESERVE];
 
 /// Methods a peer this node has dialed itself may call without being admitted (2.6): a server has
 /// nothing to show the client that calls it.

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.177)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.178)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1891,8 +1891,8 @@ und braucht bei Peers keine PQ-Signaturen.
      beantwortet den Ping; die Pause bleibt also erlaubt. Liest eine Seite selbst nicht weiter, weil eine ihrer
      Grenzen erreicht ist (6.5), zählt diese Zeit nicht als Stille, und ein offener Ping läuft nicht ab: Die
      Antwort kann schon da sein (seit 0.170). Ein offener `node.conn.hold`
-     (12.1) zählt hier nicht: Er löst keinen `$ping` aus, damit eine gehaltene Verbindung im
-     Leerlauf bei 0 Byte bleibt (seit 0.102).
+     (12.1) zählt hier nicht, ebenso ein offenes `node.relay.reserve` (12.3, seit 0.178): Beide lösen
+     keinen `$ping` aus, damit eine gehaltene Verbindung im Leerlauf bei 0 Byte bleibt (seit 0.102).
 
 ### 5.1 Verbindungsfehler
 
@@ -4761,7 +4761,8 @@ A                                   Relay                                   B
 - **Reservierung**: eine je Peer-ID; eine neue ersetzt die alte, die mit `DONE` (Ergebnis
   `null`) endet, ebenso nach 1 h (9.2). Der Knoten erneuert sie. Das **erste Item**
   `[0, Peer-ID des Inhabers]` bestätigt die Reservierung (seit 0.74); die conn-id 0 kommt
-  sonst nie vor.
+  sonst nie vor. Die offene Reservierung löst auf keiner Seite `$ping` aus (5, seit 0.178): Ein Relay,
+  das verschwunden ist, erkennt der Transport; eines, dessen Programm hängt, erst der nächste echte Aufruf.
 - Hat das Ziel keine Reservierung oder nimmt es nicht innerhalb von 10 s an, endet
   `node.relay.connect` mit `ERROR 503` und dem Text `no reservation` bzw. `not accepted`; an sich
   selbst mit `ERROR 400`.
@@ -7011,7 +7012,7 @@ Im Code geprüft (Phase 4f, Schritt 4f.8, 0.120, 2026-12-23), in der Docker-Test
 - LAN: mit `mdns` direkt und nie über das Relay, ohne den Schlüssel kein UDP-Paket.
 - Neue IP: bemerkt nach 59 s, alle Verbindungen nach 83 bis 84 s wieder da.
 - Leerlauf, 10 min: je gehaltene Verbindung nur das Keepalive von TCP (40 bis 80 Pakete, 2 bis 4 KB).
-  Zum Relay kommt `$ping` wegen der offenen Reservierung dazu (8 bis 11 KB).
+  Zum Relay kam bis 0.177 `$ping` wegen der offenen Reservierung dazu (8 bis 11 KB), seit 0.178 nicht mehr.
 
 Im Code geprüft (Phase 4d, Schritt 4d.2, 0.122, 2026-12-23; PLANUNG 69):
 - Routing-Tabelle und Speicher der DHT (2.2) in allen drei Sprachen gegen 49 Folgen von Ereignissen

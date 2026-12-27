@@ -73,7 +73,7 @@ type ServiceMethod struct {
 	Handler  Handler
 	Stream   StreamHandler
 	Describe map[string]any // for $describe (SPEC 7.2), optional
-	// Quiet: an open call of this method triggers no $ping (node.conn.hold, PLANUNG VM10).
+	// Quiet: an open call of this method triggers no $ping (node.conn.hold, PLANUNG VM10; node.relay.reserve).
 	Quiet bool
 	// Guests: also for peers without a right and before the admission, at a relay with guests
 	// (12.3, RF2).

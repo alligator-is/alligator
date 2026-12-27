@@ -50,7 +50,7 @@ export type ServiceMethod = {
 	handler?: Handler;
 	stream?: StreamHandler;
 	describe?: { [key: string]: Value };
-	/** An open call of this method triggers no `$ping` (`node.conn.hold`, PLANUNG VM10). */
+	/** An open call of this method triggers no `$ping` (`node.conn.hold`, PLANUNG VM10; `node.relay.reserve`). */
 	quiet?: boolean;
 	/** Also for peers without a right and before the admission: a relay with guests (12.3, RF2). */
 	guests?: boolean;

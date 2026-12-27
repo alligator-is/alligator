@@ -20,7 +20,7 @@ const seed = (b: number) => new Uint8Array(32).fill(b);
 const root = createRoot(seed(7), "classic");
 const EXP = new Date(Date.now() + 30 * 86_400_000);
 const peerOf = (s: number): PeerId => createIdentity(seed(s), "classic").peerId;
-const RIGHTS = ["echo", "admin.status", "admin.peers"];
+const RIGHTS = ["echo", "admin.status", "admin.peers", "node.relay.reserve"];
 
 async function node(t: T, own: number, json: Record<string, unknown> = {}, opts: RunOptions = {}): Promise<RunningNode> {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-keep-"));
@@ -76,6 +76,19 @@ test("a held connection stays open past the other side's idleTimeoutS 1, with no
 	assert.deepEqual(keeps, [true], "the connection to A is kept");
 	// A has no keep: no "keep" in its admin.status
 	assert.equal(get(await nodeCall(b, a.peerId, "admin.status"), "keep"), undefined);
+});
+
+test("a reservation at a relay sends nothing while idle, also no $ping (12.3)", async (t) => {
+	const r = await node(t, 2, { relay: { serve: true } }, { pingAfterMs: 100 });
+	const b = await node(t, 3, { relay: { use: [`/ip4/127.0.0.1/tcp/${portOf(r)}/alg-relay/${r.peer}`] } }, { pingAfterMs: 100 });
+	await until("B holds its reservation", () => (live(r, b.peerId)?.in.size ?? 0) > 0);
+	const cr = live(r, b.peerId)!;
+	const cb = live(b, r.peerId)!;
+	await sleep(300); // the first messages after the handshake, and the confirmation
+	const sent = [cr.sentMessages, cb.sentMessages];
+	await sleep(1500);
+	assert.ok(cr.in.size === 1 && !cb.closed, "still reserved");
+	assert.deepEqual([cr.sentMessages, cb.sentMessages], sent, "no message on either side");
 });
 
 test("after the other side stops and starts again the kept connection is back after the waiting time (VM8, VM9)", async (t) => {

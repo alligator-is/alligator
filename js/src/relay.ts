@@ -199,6 +199,7 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 			id: RELAY_IDS.reserve,
 			kind: KIND.output,
 			describe: { desc: "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (12.3)", args: { t: "tuple", elems: [] }, item: { t: "tuple", elems: [{ t: "uint" }, { t: "peer-id" }] }, result: { t: "null" } },
+			quiet: true,
 			stream: (c, _in, out, signal) => reserve(c, out, signal),
 		},
 		{
@@ -373,6 +374,7 @@ export function isRelayed(socket: Socket): boolean {
  */
 export async function relayListen(relay: RpcConn, server: Server, signal?: AbortSignal, onReserved?: () => void): Promise<void> {
 	const r = await openStreamName(relay, "node.relay.reserve", [], signal);
+	r.entry.quiet = true; // like a hold (VM10): nothing goes over an idle connection to the relay
 	for (;;) {
 		const x = await streamRecv(r, signal);
 		if (x.done) break;
