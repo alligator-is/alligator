@@ -1315,6 +1315,20 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
   Probelauf der Crates mit derselben Nummer in einem leeren Bauordner starten (`CARGO_TARGET_DIR`) und vorher die Kopie von `alligator-is` in
   `~/.cargo/registry/src/-*/` entfernen: Cargo nimmt sonst den Stand des ersten. Auf GitHub ist beides immer leer.
 
+#### Dritte Alpha (Auftrag des Nutzers, 2026-12-27)
+
+| Teil | Zweite | Dritte | Tag |
+|---|---|---|---|
+| npm, crates.io | `2.0.0-alpha.2` | `2.0.0-alpha.3` | `v2.0.0-alpha.3` |
+| Go | `v0.1.0-alpha.2` | `v0.1.0-alpha.3` | `go/v0.1.0-alpha.3` |
+| App | `0.2.0` | `0.3.0` | `app/v0.3.0` |
+
+- **Vorbereitet 2026-12-28**, nur lokal, als letzter Commit: alle Nummern und der Text zum Release (`.github/app-release.md`). `APP_NUMBER` in
+  `website/lib/install.ts` ändert sich erst, wenn die App veröffentlicht ist.
+- **Warum bald:** In `v0.1.0-alpha.2` kann die Gegenseite einen Go-Knoten mit QUIC beenden (CI25).
+- **Rust-Image (AV2):** Rust 1.101.0, Go 1.27.5 und Node.js 26 sind aktuell (2026-12-28), `rust:1-alpine` hat noch 1.100.1. Das Dockerfile eines neuen
+  Rust-Services baut trotzdem: Es übergeht die Angabe `rust-version`. Geprüft mit dem gepackten Paket: Image 50 MB, der Knoten lauscht über TCP und QUIC.
+
 **Am Tag der Veröffentlichung**, in dieser Reihenfolge, für die nächste mit den neuen Nummern. Gepusht wird nur auf das Wort des Nutzers; freigeben
 und die Entwürfe veröffentlichen kann nur der Nutzer selbst:
 
@@ -1500,7 +1514,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **AV2, Befund:** Das Image `rust:1-alpine` hinkt einer neuen Fassung von Rust einige Tage hinterher; am 2026-12-26 hatte es noch 1.100.1,
   vier Tage nach 1.101. Verlangt die Bibliothek das neuere, baut die Docker-Vorlage von `alligator new` so lange nicht. Darum vor jeder
   Veröffentlichung nachsehen; die veröffentlichte `2.0.0-alpha.1` verlangt noch 1.89 und ist nicht betroffen. Auch die Treiber der
-  Docker-Prüfungen ließen sich so nicht bauen; dort übergeht der Bau jetzt die Mindestversion (`interop/docker-drivers.ts`).
+  Docker-Prüfungen ließen sich so nicht bauen; dort übergeht der Bau jetzt die Mindestversion (`interop/docker-drivers.ts`). Seit 2026-12-28
+  macht es das Dockerfile eines neuen Services ebenso.
 - **AV3, Reihenfolge:** In den Anleitungen und auf der Webseite kommt zuerst Rust, dann Go, dann Node.js (TypeScript): Befehle, Reiter,
   Tabellen, Listen und Sätze, in allen fünf Sprachen. „Mehrere Services“ zeigt den neuen Service jetzt in Rust und danach in Go
   und TypeScript. „Streams“ und „Lastverteilung“ haben ihren Code weiter nur in TypeScript.

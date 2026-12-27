@@ -12,27 +12,29 @@ The command `alligator` is in every installer and also here as a single file.
 
 There is none for macOS yet; the command can be built there with `cargo install`.
 
-**New since 0.1.0**
+**New since 0.2.0**
 
-- **Network key:** a network can change its key while it runs, `alligator network renew` or in the app under
-  Access. Whoever is excluded stays outside, the others get the new key by themselves.
-- **QUIC** beside TCP for nodes in Rust and Go: with an address like `/ip4/0.0.0.0/udp/4100/quic-v1` in `listen`.
-  It is off without one. Nodes in Node.js go on using TCP.
-- **App:** shows whether a connection is direct or over a relay, keeps connections open, and edits the addresses,
-  the proxy and the web pages of a node. The system asks before the web part of the app may use a file or a program.
-- **Many mistakes are fixed** in rights, invitations, the discovery of nodes and in what a stranger can make a node do.
-  Please change all your nodes to this version.
+- **Please change nodes in Go that listen over QUIC:** the other side could end the program by breaking off a
+  connection at the wrong moment. TCP and the other languages are not affected.
+- **Services call each other by name:** a method has the running node at hand, a node takes over new tokens while it
+  runs and says 14 days before one ends. A service can run on several servers under one name.
+- **Projects in Git:** everybody makes a test network of their own with `alligator new network dev`.
+- **Fast data:** a method with `"delivery": "fast"` sends its items one by one over QUIC between Rust and Go. A lost one
+  is not repeated and holds up nothing, e.g. for positions or measured values. Everywhere else they come over the
+  connection as before.
+- **New services** in Rust and Go listen over QUIC beside TCP. Open the port for UDP too.
+- **App:** a node gets a zone, such as `ch`, under its permissions.
+- **Faster:** the ready-made command for Linux handles almost four times as many calls under high load.
+- **Back sooner:** after a change of the network, and when a program over QUIC was killed and starts again. A method that
+  is described as `"idempotent": true` is called once more when the connection breaks off.
+- Requests for finding nodes also use the HTTP proxy that is set.
 
-**Together with the first alpha** (`0.1.0`, `2.0.0-alpha.1`)
+**Together with the second alpha** (`0.2.0`, `2.0.0-alpha.2`)
 
-Old and new nodes connect and call each other, but:
+Old and new nodes connect and call each other. Two things to know:
 
-- They no longer find each other over pkarr or in the DHT of their own network. mDNS and fixed addresses go on working.
-- An old node cannot read an invitation or a record that names an address with QUIC. Switch QUIC on when all are new.
-- Tokens with `matches`, `+`, `intersection` or `union` in a check are refused now; no version of Alligator writes such tokens.
-- A token issued before is renewed only by the device that issued it.
-- `alligator run` ends cleanly on SIGTERM in new projects. In one from the first alpha, take over the change of
-  `main` from a new project (`alligator new`), and add the lines `renewals.todo` and `*.tmp` to `.gitignore`.
+- `"metadata": 2` in `node.json` is an error now; that level was planned, but never built. Take out the line, or write `1`.
+- Between an old and a new node, fast data comes over the connection like everything else.
 
 **Windows warns:** the installer has no paid signature, so SmartScreen shows a blue window. Compare the
 checksum first; then "More info" and "Run anyway" starts it.
