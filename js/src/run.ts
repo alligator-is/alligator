@@ -131,6 +131,8 @@ export type RunningNode = {
 	peer: string;
 	/** The seed file was missing and has just been created: a new peer ID (SPEC 11.4). Worth a line in the log, e.g. to notice a forgotten volume. */
 	newKey: boolean;
+	/** Other users of this computer may read the seed file, and whoever has it can pass for this node (SPEC 11.4). Worth a warning: `chmod 600`. Always `false` under Windows. */
+	seedReadable: boolean;
 	/** Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one). */
 	addresses: string[];
 	/** Bound WebSocket listeners as URL, e.g. `ws://127.0.0.1:4101/` (3.1). */
@@ -814,7 +816,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			return mainlineLookup(mainline.run.service, kNet(), peer);
 		};
 		const statusMainline = () => (mainline ? mainlineStatus(mainline) : null);
-		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, mainlineLookup: lookupMainline, mainlineStatus: statusMainline, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(pkarrError !== undefined ? { pkarrError } : {}), ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
+		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, mainlineLookup: lookupMainline, mainlineStatus: statusMainline, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, seedReadable: loaded.seedReadable, addresses, webSockets, local, discovery, ...(pkarrError !== undefined ? { pkarrError } : {}), ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
 	} catch (e) {
 		await close();
 		throw e;

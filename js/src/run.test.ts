@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { call } from "./api.ts";
 import { toHex } from "./bytes.ts";
+import { othersMayRead } from "./config-load.ts";
 import { LOCAL_PIPE_PREFIX } from "./local.ts";
 import { closeRpc, describe, isCallError, serveRpc } from "./rpc.ts";
 import { runNode } from "./run.ts";
@@ -107,6 +108,11 @@ test("runNode: a second process with the same key says why it does not start (SP
 	}
 });
 
+test("othersMayRead: everyone always counts, the group only for a file of one's own", () => {
+	const cases = [[0o600, true, false], [0o400, true, false], [0o640, true, true], [0o644, true, true], [0o604, true, true], [0o440, false, false], [0o444, false, true], [0o777, false, true], [0o620, true, false]] as const;
+	for (const [mode, own, want] of cases) assert.equal(othersMayRead(0o100000 | mode, own), want, `${mode.toString(8)} ${own}`);
+});
+
 test("runNode: creates a missing seed file at the first start, and only then (SPEC 11.4)", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-run-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -127,8 +133,17 @@ test("runNode: creates a missing seed file at the first start, and only then (SP
 	const second = await runNode(join(dir, "node.json"));
 	await second.close();
 	assert.equal(second.newKey, false);
+	assert.deepEqual([first.seedReadable, second.seedReadable], [false, false]);
 	assert.equal(second.peer, first.peer, "the same key after a restart");
 	assert.equal(readFileSync(seed, "utf8"), text);
+	// other users may read it: the node says so (Windows: the mode says nothing)
+	const unix = process.platform !== "win32";
+	for (const [mode, want] of [[0o644, unix], [0o640, unix], [0o600, false]] as const) {
+		chmodSync(seed, mode);
+		const n = await runNode(join(dir, "node.json"));
+		await n.close();
+		assert.equal(n.seedReadable, want, mode.toString(8));
+	}
 	// a broken seed file is an error and stays
 	writeFileSync(seed, "too short");
 	await assert.rejects(runNode(join(dir, "node.json")), /64 hex characters/);

@@ -217,6 +217,16 @@ async fn run_node_creates_a_missing_seed() {
     stop_node(&second).await;
     assert!(!second.new_key);
     assert_eq!(second.peer, first.peer, "the same key after a restart");
+    assert!(!first.seed_readable && !second.seed_readable);
+    // other users may read it: the node says so
+    #[cfg(unix)]
+    for (mode, want) in [(0o644, true), (0o640, true), (0o600, false)] {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&seed, std::fs::Permissions::from_mode(mode)).unwrap();
+        let n = run_node(&path, RunOptions::default()).await.unwrap();
+        stop_node(&n).await;
+        assert_eq!(n.seed_readable, want, "{mode:o}");
+    }
     // a broken seed file is an error and stays
     std::fs::write(&seed, "too short").unwrap();
     let e = run_node(&path, RunOptions::default()).await.err().unwrap();

@@ -1,8 +1,9 @@
 //! Engines that run a node (PLANUNG 10.7, `alligator run node.json --engine`), shared by the command
 //! and the desktop app: where the Node.js engine is, and the JSON line every engine prints
 //! when it runs (`{"peer","addresses","local","discovery","methods"}`, with `"newKey": true`
-//! after creating a missing seed file, with the own DHT `"dhtPort"` and, if it could not have the
-//! port it should have, `"dhtPortTaken"`, and `"pkarrError"` if a pkarr relay did not take its entry).
+//! after creating a missing seed file, `"seedReadable": true` if other users may read it, with the
+//! own DHT `"dhtPort"` and, if it could not have the port it should have, `"dhtPortTaken"`, and
+//! `"pkarrError"` if a pkarr relay did not take its entry).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,6 +24,8 @@ pub struct Started {
     pub methods: usize,
     /// The node has just created its key (SPEC 11.4).
     pub new_key: bool,
+    /// Other users may read the seed file (SPEC 11.4).
+    pub seed_readable: bool,
     /// UDP port of the own DHT, if on (2.3).
     pub dht_port: Option<u16>,
     /// The UDP port the DHT should have had, if it was not available.
@@ -55,6 +58,7 @@ pub fn parse_started(line: &str) -> Option<Started> {
         discovery: list("discovery"),
         methods: j.get("methods").and_then(J::as_u64).unwrap_or(0) as usize,
         new_key: j.get("newKey").and_then(J::as_bool).unwrap_or(false),
+        seed_readable: (j.get("seedReadable").and_then(J::as_bool)).unwrap_or(false),
         dht_port: port("dhtPort"),
         dht_port_taken: port("dhtPortTaken"),
         pkarr_error: j.get("pkarrError").and_then(J::as_str).map(str::to_string),

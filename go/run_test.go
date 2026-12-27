@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -212,6 +213,18 @@ func TestBuiltInDescriptionsWithoutPlanungIDs(t *testing.T) {
 	}
 }
 
+// Same cases as in js/src/run.test.ts.
+func TestOthersMayRead(t *testing.T) {
+	for _, x := range []struct {
+		mode      fs.FileMode
+		own, want bool
+	}{{0o600, true, false}, {0o400, true, false}, {0o640, true, true}, {0o644, true, true}, {0o604, true, true}, {0o440, false, false}, {0o444, false, true}, {0o777, false, true}, {0o620, true, false}} {
+		if othersMayRead(x.mode, x.own) != x.want {
+			t.Errorf("%o %v: not %v", x.mode, x.own, x.want)
+		}
+	}
+}
+
 // Same as in js/src/run.test.ts: a missing seed file is created at the first start, and only then.
 func TestRunNodeCreatesSeed(t *testing.T) {
 	dir := t.TempDir()
@@ -250,6 +263,18 @@ func TestRunNodeCreatesSeed(t *testing.T) {
 	}
 	if second := start(); second.NewKey || second.Peer != first.Peer {
 		t.Fatalf("second start: NewKey %v, same peer %v", second.NewKey, second.Peer == first.Peer)
+	}
+	// other users may read it: the node says so (Windows: the mode says nothing)
+	for _, x := range []struct {
+		mode fs.FileMode
+		want bool
+	}{{0o644, true}, {0o640, true}, {0o600, false}} {
+		if err := os.Chmod(seed, x.mode); err != nil {
+			t.Fatal(err)
+		}
+		if n := start(); n.SeedReadable != (x.want && runtime.GOOS != "windows") {
+			t.Fatalf("mode %o: SeedReadable %v", x.mode, n.SeedReadable)
+		}
 	}
 	// a broken seed file is an error and stays
 	os.WriteFile(seed, []byte("too short"), 0o600)

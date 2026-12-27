@@ -5,11 +5,11 @@
 //
 // runs a node from its configuration (default node.json) with the admin API. The first line
 // on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "quic", "local", "discovery",
-// "methods"}, with "newKey": true if the seed file was missing and has just been created, and with
-// the own DHT (SPEC 2.3) "dhtPort", its UDP port, and "dhtPortTaken", the one it should have had, if
-// that was not available; "pkarrError" if a pkarr relay did not take its entry. SIGINT/SIGTERM close
-// connections and listeners and exit with 0; start
-// errors exit with 2.
+// "methods"}, with "newKey": true if the seed file was missing and has just been created, with
+// "seedReadable": true if other users may read it, and with the own DHT (SPEC 2.3) "dhtPort", its
+// UDP port, and "dhtPortTaken", the one it should have had, if that was not available; "pkarrError"
+// if a pkarr relay did not take its entry. SIGINT/SIGTERM close connections and listeners and exit
+// with 0; start errors exit with 2.
 //
 // It has no own methods: those need an own program that calls alligator.RunNode.
 package main
@@ -67,10 +67,11 @@ func main() {
 		Discovery  []string `json:"discovery"`
 		Methods    int      `json:"methods"`
 		NewKey     bool     `json:"newKey,omitempty"`
+		SeedOpen   bool     `json:"seedReadable,omitempty"`
 		DHTPort    int      `json:"dhtPort,omitempty"`
 		DHTTaken   int      `json:"dhtPortTaken,omitempty"`
 		PkarrError string   `json:"pkarrError,omitempty"`
-	}{n.Peer, n.Addresses, n.WebSockets, n.QUIC, local, n.Discovery, 0, n.NewKey, n.DHTPort, n.DHTPortTaken, pkarr})
+	}{n.Peer, n.Addresses, n.WebSockets, n.QUIC, local, n.Discovery, 0, n.NewKey, n.SeedReadable, n.DHTPort, n.DHTPortTaken, pkarr})
 	if err != nil {
 		fail(err.Error())
 	}

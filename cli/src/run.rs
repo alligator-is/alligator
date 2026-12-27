@@ -58,6 +58,9 @@ fn report(io: &mut Io, s: &Started, from: Source) {
     if s.new_key {
         io.err(&msg(io.lang, "runNewKey", &p!()));
     }
+    if s.seed_readable {
+        io.err(&format!("  {}", msg(io.lang, "seedReadable", &p!())));
+    }
     for a in s.addresses.iter().chain(&s.web_sockets) {
         io.out(&msg(io.lang, "runListen", &p!("addr" => a)));
     }
@@ -306,6 +309,7 @@ fn run_rust(path: &Path, io: &mut Io) -> R<()> {
                 discovery: n.discovery.clone(),
                 methods: 0,
                 new_key: n.new_key,
+                seed_readable: n.seed_readable,
                 dht_port: n.dht_port,
                 dht_port_taken: n.dht_port_taken,
                 pkarr_error: n.pkarr_error.clone(),

@@ -350,6 +350,7 @@ async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
         discovery: n.discovery.clone(),
         methods: 0,
         new_key: n.new_key,
+        seed_readable: n.seed_readable,
         dht_port: n.dht_port,
         dht_port_taken: n.dht_port_taken,
         pkarr_error: n.pkarr_error.clone(),

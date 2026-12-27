@@ -1406,6 +1406,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "  new key created, this is a new peer ID. If the node existed before, its folder is missing (e.g. the volume).",
     ),
     (
+        "seedReadable",
+        "Warnung: Andere Benutzer dieses Rechners dürfen die Seed-Datei lesen. Damit kann sich jeder von ihnen als dieser Knoten ausgeben. Nach chmod 600 darf sie nur noch der Besitzer lesen.",
+        "warning: other users of this computer may read the seed file. With it any of them can pass for this node. After chmod 600 only its owner may read it.",
+    ),
+    (
         "runListen",
         "  lauscht auf  {addr}",
         "  listening    {addr}",

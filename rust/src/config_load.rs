@@ -23,6 +23,8 @@ pub struct LoadedNode {
     pub ring: KeyRing,
     /// The seed file was missing and has just been created (`run_node`, SPEC 11.4).
     pub new_key: bool,
+    /// Other users of this computer may read the seed file (SPEC 11.4); always `false` under Windows.
+    pub seed_readable: bool,
 }
 
 /// Never shows the seed, nor `config`, which may hold the `appKey`.
@@ -31,6 +33,7 @@ impl std::fmt::Debug for LoadedNode {
         f.debug_struct("LoadedNode")
             .field("path", &self.path)
             .field("new_key", &self.new_key)
+            .field("seed_readable", &self.seed_readable)
             .finish_non_exhaustive()
     }
 }
@@ -90,6 +93,31 @@ fn hex_decode(s: &str) -> Option<Vec<u8>> {
     b.chunks(2)
         .map(|p| Some(v(p[0])? << 4 | v(p[1])?))
         .collect()
+}
+
+/// Whether a file with this mode can be read by other users: by everyone, or by the group if the
+/// file belongs to this user. A file of somebody else that this user reads through its group is
+/// meant to be so, e.g. a secret in Kubernetes. Same in TS and Go.
+#[cfg(any(unix, test))]
+fn others_may_read(mode: u32, own: bool) -> bool {
+    mode & 0o004 != 0 || own && mode & 0o040 != 0
+}
+
+/// `others_may_read` for a file; `false` when it is gone.
+#[cfg(unix)]
+fn readable_by_others(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // `uid_t`, without an extra crate (the C library is part of the system).
+    unsafe extern "C" {
+        safe fn getuid() -> u32;
+    }
+    std::fs::metadata(path).is_ok_and(|m| others_may_read(m.mode(), m.uid() == getuid()))
+}
+
+/// Under Windows the mode says nothing about the rights.
+#[cfg(not(unix))]
+fn readable_by_others(_: &Path) -> bool {
+    false
 }
 
 /// Creates a seed file (0600) and never overwrites one: if another start was faster, its seed
@@ -259,6 +287,7 @@ pub fn load_node_config_with(path: &Path, create_seed: bool) -> Result<LoadedNod
         .zip(&roots)
         .filter_map(|(r, id)| r.scope.clone().map(|s| (id.clone(), s)))
         .collect();
+    let seed_readable = readable_by_others(&rel(&config.seed));
     Ok(LoadedNode {
         path: abs,
         config,
@@ -268,5 +297,33 @@ pub fn load_node_config_with(path: &Path, create_seed: bool) -> Result<LoadedNod
         access,
         ring,
         new_key,
+        seed_readable,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::others_may_read;
+
+    /// Same cases as in js/src/run.test.ts.
+    #[test]
+    fn others_may_read_a_file() {
+        for (mode, own, want) in [
+            (0o600, true, false),
+            (0o400, true, false),
+            (0o640, true, true),
+            (0o644, true, true),
+            (0o604, true, true),
+            (0o440, false, false),
+            (0o444, false, true),
+            (0o777, false, true),
+            (0o620, true, false),
+        ] {
+            assert_eq!(
+                others_may_read(0o100000 | mode, own),
+                want,
+                "{mode:o} {own}"
+            );
+        }
+    }
 }

@@ -3,7 +3,7 @@
  * together; an error names every finding.
  */
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fromHex, toHex } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
@@ -32,6 +32,8 @@ export type LoadedNode = {
 	ring: KeyRing;
 	/** The seed file was missing and has just been created (`runNode`, SPEC 11.4). */
 	newKey: boolean;
+	/** Other users of this computer may read the seed file (SPEC 11.4); always `false` under Windows. */
+	seedReadable: boolean;
 };
 
 /** Error while loading; `issues` contains all findings. */
@@ -63,6 +65,22 @@ export function parseAppKeyFile(content: Uint8Array): string | undefined {
 		return undefined;
 	}
 	return t === "" || utf8Length(t) > MAX_APP_KEY || /[\u0000-\u001f\u007f]|^[ \ufeff]| $/.test(t) ? undefined : t;
+}
+
+/**
+ * Whether a file with this mode can be read by other users: by everyone, or by the group if the file
+ * belongs to this user. A file of somebody else that this user reads through its group is meant to
+ * be so, e.g. a secret in Kubernetes. Same in Go and Rust.
+ */
+export function othersMayRead(mode: number, own: boolean): boolean {
+	return (mode & 0o004) !== 0 || (own && (mode & 0o040) !== 0);
+}
+
+/** `othersMayRead` for a file. Under Windows the mode says nothing about the rights. */
+async function readableByOthers(path: string): Promise<boolean> {
+	if (process.platform === "win32") return false;
+	const s = await stat(path).catch(() => undefined);
+	return s !== undefined && othersMayRead(s.mode, s.uid === process.getuid?.());
 }
 
 /** Creates a seed file (0600) and never overwrites one: if another start was faster, its seed counts. */
@@ -142,7 +160,8 @@ export async function loadNodeConfig(path: string, opts: { createSeed?: boolean 
 		seed = made.seed;
 		newKey = made.created;
 	}
+	const seedReadable = await readableByOthers(rel(config.seed));
 	const roots = config.roots.map((e) => parseRootIdText(rootEntryId(e)));
 	const scopes = config.roots.flatMap((e, i) => (typeof e === "string" ? [] : [{ id: roots[i]!, scope: e.scope }]));
-	return { path: abs, config, seed: seed!, roots, scopes, access, ring, newKey };
+	return { path: abs, config, seed: seed!, roots, scopes, access, ring, newKey, seedReadable };
 }

@@ -29,6 +29,9 @@ type LoadedNode struct {
 	Ring *KeyRing
 	// NewKey: the seed file was missing and has just been created (RunNode, SPEC 11.4).
 	NewKey bool
+	// SeedReadable: other users of this computer may read the seed file (SPEC 11.4); always false
+	// under Windows.
+	SeedReadable bool
 }
 
 // ConfigError contains all findings when loading.
@@ -79,6 +82,13 @@ func ParseAppKeyFile(content []byte) (string, bool) {
 // LoadNodeConfig loads node.json together with seed, app key file and access.datalog; paths relative
 // to the file. A missing app key file is never created: a new key is another network.
 func LoadNodeConfig(path string) (*LoadedNode, error) { return loadNodeConfig(path, false) }
+
+// othersMayRead tells whether a file with this mode can be read by other users: by everyone, or by
+// the group if the file belongs to this user. A file of somebody else that this user reads through
+// its group is meant to be so, e.g. a secret in Kubernetes. Same in TS and Rust.
+func othersMayRead(mode fs.FileMode, own bool) bool {
+	return mode&0o004 != 0 || own && mode&0o040 != 0
+}
 
 // createSeedFile creates a seed file (0600) and never overwrites one: if another start was
 // faster, its seed counts.
@@ -192,5 +202,5 @@ func loadNodeConfig(path string, createSeed bool) (*LoadedNode, error) {
 			scopes[string(roots[i])] = *r.Scope
 		}
 	}
-	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Scopes: scopes, Access: access, Ring: ring, NewKey: newKey}, nil
+	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Scopes: scopes, Access: access, Ring: ring, NewKey: newKey, SeedReadable: readableByOthers(rel(cfg.Seed))}, nil
 }

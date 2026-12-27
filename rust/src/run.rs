@@ -123,6 +123,9 @@ pub struct RunningNode {
     /// The seed file was missing and has just been created: a new peer ID (SPEC 11.4). Worth a
     /// line in the log, e.g. to notice a forgotten volume.
     pub new_key: bool,
+    /// Other users of this computer may read the seed file, and whoever has it can pass for this
+    /// node (SPEC 11.4). Worth a warning: `chmod 600`. Always `false` under Windows.
+    pub seed_readable: bool,
     /// Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one).
     pub addresses: Vec<String>,
     /// URLs of the WebSocket listeners (`ws://host:port/path`, SPEC 3.1).
@@ -698,6 +701,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         peer_id: id.peer_id.clone(),
         peer: peer_id_text(&id.peer_id),
         new_key: loaded.new_key,
+        seed_readable: loaded.seed_readable,
         addresses: Vec::new(),
         web_sockets: Vec::new(),
         quic: Vec::new(),

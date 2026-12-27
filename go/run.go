@@ -94,6 +94,9 @@ type RunningNode struct {
 	// NewKey: the seed file was missing and has just been created: a new peer ID (SPEC 11.4).
 	// Worth a line in the log, e.g. to notice a forgotten volume.
 	NewKey bool
+	// SeedReadable: other users of this computer may read the seed file, and whoever has it can
+	// pass for this node (SPEC 11.4). Worth a warning: chmod 600. Always false under Windows.
+	SeedReadable bool
 	// Addresses are the bound TCP addresses as host:port (port 0 in `listen` becomes the
 	// real one).
 	Addresses []string
@@ -271,28 +274,29 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &RunningNode{
-		PeerID:     id.PeerID,
-		Peer:       PeerIDText(id.PeerID),
-		NewKey:     loaded.NewKey,
-		Addresses:  []string{},
-		WebSockets: []string{},
-		QUIC:       []string{},
-		Discovery:  []string{},
-		Setup:      setup,
-		Admin:      admin,
-		ctx:        ctx,
-		cancel:     cancel,
-		closeWait:  time.Duration(c.Limits.CloseWaitS) * time.Second,
-		punch:      punch,
-		guests:     guests,
-		dialbacks:  dialbacks,
-		wsTimers:   opts.WSTimers,
-		join:       join,
-		share:      share,
-		renewer:    renewer,
-		find:       newNodeFinder(c, setup.Keys, opts),
-		quic:       newQUICPorts(setup.Handshake.Seed),
-		dialsQUIC:  dialsQUIC,
+		PeerID:       id.PeerID,
+		Peer:         PeerIDText(id.PeerID),
+		NewKey:       loaded.NewKey,
+		SeedReadable: loaded.SeedReadable,
+		Addresses:    []string{},
+		WebSockets:   []string{},
+		QUIC:         []string{},
+		Discovery:    []string{},
+		Setup:        setup,
+		Admin:        admin,
+		ctx:          ctx,
+		cancel:       cancel,
+		closeWait:    time.Duration(c.Limits.CloseWaitS) * time.Second,
+		punch:        punch,
+		guests:       guests,
+		dialbacks:    dialbacks,
+		wsTimers:     opts.WSTimers,
+		join:         join,
+		share:        share,
+		renewer:      renewer,
+		find:         newNodeFinder(c, setup.Keys, opts),
+		quic:         newQUICPorts(setup.Handshake.Seed),
+		dialsQUIC:    dialsQUIC,
 	}
 	self = n
 	now := n.find.now

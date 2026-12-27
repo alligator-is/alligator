@@ -467,6 +467,20 @@ fn node_init_and_node_check() {
     let node_json = Path::new("node-dir").join("node.json");
     let node_json = node_json.to_str().unwrap();
     ok(dir, "de", &["node", "check", node_json]);
+    // other users may read the seed file: a warning, here and at the start (SPEC 11.4)
+    #[cfg(unix)]
+    for (mode, want) in [(0o644, true), (0o600, false)] {
+        use std::os::unix::fs::PermissionsExt;
+        let seed = dir.join("node-dir").join("node.seed");
+        std::fs::set_permissions(seed, std::fs::Permissions::from_mode(mode)).unwrap();
+        let r = cmd(dir, "de", &["node", "check", node_json]);
+        assert_eq!(
+            (r.code, r.err.contains("chmod 600")),
+            (0, want),
+            "{}",
+            r.err
+        );
+    }
     std::fs::write(
         dir.join("node-dir").join("access.datalog"),
         "group_right(\"a\", \"b\")",

@@ -32,7 +32,7 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | Kennung | Archiv | Punkt |
 |---|---|---|
 | Phase 2b, G4 | 8.8, 17 | Metadaten-Stufe 2 (fester Takt, Deck-Traffic) ist nicht umgesetzt; ein Knoten lehnt sie beim Start ab. |
-| K7 | 32 | Ein Knoten warnt unter Unix nicht, wenn andere seine Seed-Datei lesen dürfen. |
+| K7, Rest | 32 | Die Vorlagen von `alligator new` sollen auch warnen, wenn andere die Seed-Datei lesen dürfen (`seedReadable`), sobald eine Alpha das Feld hat; vorher ließe sich ein neuer Service nicht übersetzen. Dann in der Anleitung für Docker sagen, dass ein Ordner von Windows im Container immer für alle lesbar aussieht. |
 | 4c.7 | 68 | Ob das Annehmen einer Einladung ohne laufenden Knoten auch mDNS oder `$lookup` nutzen soll. |
 | RF19 | 68 | Eine Einladung für ein eigenes Gerät (`--device`) geht über ein Relay nicht: Sie wird zu lang für den QR-Code. |
 | RF20 | 68 | Auch warnen, wenn in der Einladung nur private Adressen Platz hatten und die öffentliche fehlt. |

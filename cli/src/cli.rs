@@ -129,6 +129,9 @@ fn node_check(a: &Args, io: &mut Io) -> R<()> {
     let path = io.path(a.positional.first().map_or("node.json", |s| s));
     let loaded = load_node_config(&path).map_err(text)?;
     io.out(&config_summary(&loaded));
+    if loaded.seed_readable {
+        io.err(&msg(io.lang, "seedReadable", &p!()));
+    }
     warn_weak(&loaded, io);
     // trustGroupsFrom (4e.6, PLANUNG GZ6): entries outside roots count nothing (typo?);
     // several unrestricted roots without it all confirm groups (BR9).
