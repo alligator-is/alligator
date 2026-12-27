@@ -7908,3 +7908,60 @@ damit die Schlüssel einer Verbindung noch einmal berechnen können, auch wenn s
 **Offen (ES6):** Die Schlüssel der Verbindung selbst werden an ihrem Ende nicht überschrieben, nur losgelassen. Steht in der Liste in `PLANUNG.md`.
 
 Alte und neue Knoten verstehen sich; auf der Leitung hat sich nichts geändert.
+
+### QU3 Schnell oder zuverlässig, je Methode (angenommen 2026-12-24, umgesetzt 2026-12-27, SPEC 0.187)
+
+**Entscheid des Nutzers 2026-12-24:** Der Entwickler legt für jede Methode fest, wie ihre Daten ankommen, und beides läuft
+zugleich über dieselbe Verbindung. „Zuverlässig“ ist wie heute, „schnell“ sind Datagramme in QUIC (RFC 9221).
+
+| Nr. | Festlegung |
+|---|---|
+| QU3a | **Angabe** in der Definition der Methode und in `$describe` (7.2): `"delivery": "fast"`. Fehlt sie, ist alles zuverlässig. In TS, Go und Rust gleich (`delivery`, `Delivery`, `delivery`). |
+| QU3b | **Wofür:** Items von Streams (kind 1 bis 3) und `NOTIFY` (kind 4). Anfang, Ende, Ergebnis und Fehler eines Streams bleiben immer zuverlässig. Ein einfacher Aufruf (kind 0) braucht seine Antwort; die Angabe ist dort ein Fehler beim Start. |
+| QU3c | **Was ein Handler erwarten darf:** Items können fehlen. Jedes trägt eine laufende Nummer; ein älteres als das letzte wird verworfen, die Reihenfolge stimmt also. Nichts wird wiederholt. |
+| QU3d | **Größe:** Ein Item muss in ein Paket passen, rund 1200 Byte. Ein größeres ist beim Senden ein Fehler, nie ein stilles Aufteilen. |
+| QU3e | **Volle Leitung:** Statt Credits (6.5) ersetzt beim Sender ein neues Item das wartende alte. So wächst die Verzögerung nicht. |
+| QU3f | **Ohne QUIC** (TCP, WebSocket, Relay): dieselben Items zuverlässig über die normale Verbindung, mit derselben Regel für wartende. Das Programm bleibt gleich und kann nachsehen, was gerade gilt. |
+| QU3g | **Rechte** wie heute: Der Stream wird zuverlässig geöffnet und dabei geprüft; seine Datagramme gehören zu ihm und enden mit ihm. `NOTIFY` wird wie sonst je Nachricht geprüft. |
+| QU3h | **Verschlüsselung** wie QU1 (b), also einmal. Größe und Takt verraten mehr als bei Streams (5.3); welche Stufe auffüllt, klärt QU.1. |
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| QU.1 | Versuch: Datagramme mit `quinn` (Rust), `quic-go` (Go) und `node:quic`, noch ohne Änderung an Alligator. `node:quic` ist in früher Entwicklung und fehlt in Node.js 24 ganz, auch mit dem Schalter (nachgesehen 2026-12-24). Bis es fertig ist, spricht TypeScript weiter TCP (QU3f); `quinn` als fertiges Programm im npm-Paket wäre fremder Code und bleibt weg. | Alle drei Sprachen miteinander; Verzögerung bei 0, 1 und 5 % Verlust gegen TCP, im Docker-Netz. Danach entscheiden: QUIC oder QU2 |
+| QU.2 | QU3a bis QU3h in SPEC und drei Sprachen, zusammen mit QUIC selbst | Vektoren; Interop über alle Kombinationen; verlorene, doppelte und vertauschte Pakete; Rückfall auf TCP |
+| QU.3 | Vorlage für `alligator new`, Anleitung, Anzeige in App und `alligator node methods` | Ein kleines Beispiel: Bewegung schnell, Punkte zuverlässig |
+
+**Erledigt 2026-12-27 (QU.1 bis QU.3), SPEC 0.187 (5.7).** Der Versuch QU.1 war mit QU4 gemacht (Messung in `PLANUNG.md`, QU4). Neue Pakete
+brauchte es keine: `quic-go` kann Datagramme, bei `s2n-quic` ist es die Funktion `unstable-provider-datagram`.
+
+Was anders kam als festgelegt:
+
+| Kennung | Befund oder Entscheidung |
+|---|---|
+| QU3i | **Größe 1024 Byte für den ganzen Frame** statt rund 1200 je Item. So passt er mit Zähler, Prüfsumme und Auffüllen auch in das kleinste Paket, und die Grenze ist über jeden Transport dieselbe. |
+| QU3j | **Keine eigene laufende Nummer am Item.** Der Zähler des Datagramms genügt: Er steht ohnehin dabei, weil ihn die Verschlüsselung braucht. |
+| QU3k | **`$fast` (ID 2^20 + 1)** sagt dem Aufrufer, welche Methoden schnelle Eingaben nehmen. Er kennt sonst nur das Manifest, und das hat keine Beschreibungen. Es geht erst hinaus, wenn der Peer eine davon aufrufen durfte; andere Verbindungen kosten kein Byte. Eine Gegenseite mit altem Entwurf verwirft es. |
+| QU3l | **Stream-Nummer statt Aufruf-ID** im Datagramm: Eine ID wird neu vergeben, ein verspätetes Datagramm hätte sonst in einem späteren Aufruf landen können. |
+| QU3m | **Eigener Schutz gegen Wiederholung** (Fenster von 1024 Zählern): QUIC gibt selbst nichts doppelt ab, aber sein TLS weist hier niemanden aus. |
+| QU3n | **Ohne Datagramme** wartet der Sender trotzdem nie, sonst verhielte sich ein Programm über TCP anders. Je Aufruf wartet ein Item, ein neues ersetzt es. |
+| QU3o | Eine Verbindung, über die nur schnelle `NOTIFY`s gehen, galt zuerst als Leerlauf und wurde geschlossen. Sie zählen jetzt als Verkehr. |
+| QU3p | **Metadaten:** Ab Stufe 1 wird jedes Datagramm wie eine Nachricht aufgefüllt. |
+
+**Gemessen** (Go, QUIC auf einem Rechner, 20 ms je Richtung, 200 Items je Sekunde, 40 s je Fall): Alter eines Items bei der Ankunft.
+
+| Verlust | zuverlässig, p95 / p99 / höchstens | schnell, p95 / p99 / höchstens |
+|---|---|---|
+| 0 % | 21 / 21 / 24 ms | 21 / 21 / 25 ms |
+| 1 % | 47 / 67 / 165 ms | 21 / 21 / 24 ms |
+| 5 % | 72 / 119 / 166 ms | 21 / 21 / 24 ms |
+
+Dafür kamen bei 5 % Verlust 7 586 von rund 7 980 schnellen Items an.
+
+**Geprüft:** eigenes Modell der Datagramme in Python (`vectors/datagram.py`), Tests in allen drei Sprachen und eine Gegenprobe mit absichtlichen Fehlern im
+Code. `interop/quic.ts`: Go und Rust in beiden Richtungen und Profilen, auch über eine Leitung, die je ein Zehntel der Pakete verliert, verdoppelt
+und verspätet. `interop/run.ts` (Spalte „Fast data“): alle drei Sprachen über TCP. Von Hand auch gegen einen Knoten mit Entwurf 0.186.
+
+**Anzeige:** `alligator node methods` („source fast“) und ein Schild in der Methodenliste der App. **Anleitung:** Schritt in „QUIC neben TCP“.
+**Offen:** die Vorlage für `alligator new`, erst nach der nächsten Alpha; steht in der Liste in `PLANUNG.md`.
+
+Alte und neue Knoten verstehen sich: Zwischen ihnen geht alles zuverlässig.

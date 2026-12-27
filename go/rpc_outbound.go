@@ -44,6 +44,12 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 	if err != nil {
 		return err
 	}
+	if peerTakesFast(c, method) {
+		if GoingAway(c) {
+			return NewCallError(CodeGoingAway, "connection going away")
+		}
+		return notifyFast(c, f, b)
+	}
 	// not more than the peer takes (6.5)
 	for wait := noRoom(c, c.lane); wait != nil; wait = noRoom(c, c.lane) {
 		select {
@@ -118,8 +124,11 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 	for c.out[id] != nil {
 		id += 2 // prefer the smallest free ID (SPEC 6.1)
 	}
-	e := &callEntry{id: id, lane: l, st: NewCallState(false, kind, id), changed: make(chan struct{}), noSlot: !slot, quiet: quiet}
+	e := &callEntry{id: id, lane: l, st: NewCallState(false, kind, id), changed: make(chan struct{}), noSlot: !slot, quiet: quiet, method: method}
 	c.out[id] = e
+	if l.stream != nil {
+		c.fast.calls[l.stream.ID] = e
+	}
 	if ownLanes(c) {
 		l.id, l.started, l.call = id, true, e
 		if slot {

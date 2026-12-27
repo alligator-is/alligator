@@ -6,6 +6,7 @@ use crate::audit::AuditLog;
 use crate::authorizer::{TokenBundle, token_ref};
 use crate::callstate::{AppEvent, CallEvent, CallPhase, CallState, CallStep, step_call};
 use crate::cbor::Value;
+use crate::fast::{FastState, Newest, read_datagrams};
 use crate::frames::Frame;
 use crate::hello::Hello;
 use crate::identity::PeerId;
@@ -18,7 +19,7 @@ use crate::outbox::{
     DEFAULT_WRITE_TIMEOUT, Outbox, drop_outbox, new_outbox, queue_encoded, queue_failed,
     send_frame, write_loop,
 };
-use crate::quic::{QuicStreams, quic_remote};
+use crate::quic::{QuicStreams, quic_datagram_opener, quic_remote};
 use crate::revocations::RevocationStore;
 use crate::rpc_inbound::read_loop;
 use crate::transport::SecureConn;
@@ -232,6 +233,10 @@ pub(crate) struct EntryData {
     pub(crate) quiet: bool,
     /// callee: a call of the application, counted as `open` in `node.load.*` (12.5, PLANUNG BA7)
     pub(crate) load: bool,
+    /// an own fast item that waits, without datagrams (5.7)
+    pub(crate) newest: Newest,
+    /// counter of the last datagram with an item for this call
+    pub(crate) last_datagram: Option<u64>,
 }
 
 /// A call on one side. Always lock `State` first, then `data`.
@@ -240,6 +245,9 @@ pub(crate) struct Entry {
     pub(crate) callee: bool,
     /// the way of its frames
     pub(crate) lane: LaneRef,
+    pub(crate) method: u64,
+    /// callee: an own method for fast data (5.7)
+    pub(crate) fast: bool,
     /// callee: schema of the items of the input stream (`input`, 7.2)
     pub(crate) input: Option<Value>,
     pub(crate) data: Mutex<EntryData>,
@@ -363,6 +371,7 @@ pub struct RpcInner {
     /// wakes whoever reads when one of the budgets frees up
     pub(crate) buf_free: tokio::sync::Notify,
     pub(crate) state: Mutex<State>,
+    pub(crate) fast: Mutex<FastState>,
     pub(crate) live: watch::Sender<bool>,
     pub(crate) done: watch::Sender<bool>,
     /// Graceful close asked: the write task sends what is queued, then ends the write side.
@@ -449,7 +458,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         on_handler_error: cfg.on_handler_error,
         check_output: cfg.check_output,
         described: Mutex::new(None),
-        lane: create_lane(false),
+        lane: create_lane(None),
         streams,
         outbox: new_outbox(cfg.write_timeout),
         transport: Mutex::new(conn.transport),
@@ -494,6 +503,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             rest_calls: 0,
             resting: None,
         }),
+        fast: Mutex::default(),
         live: watch::Sender::new(conn.live),
         done: watch::Sender::new(false),
         closing: watch::Sender::new(false),
@@ -523,6 +533,8 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if let Some(s) = &c.streams {
         tokio::spawn(end_quic(c.clone(), s.clone(), writer));
         tokio::spawn(accept_lanes(c.clone(), s.clone()));
+        let opener = quic_datagram_opener(s);
+        tokio::spawn(read_datagrams(c.clone(), s.datagrams.clone(), opener));
     }
     c.state.lock().unwrap().reader = Some(reader.abort_handle());
     if let Some(t) = cfg.idle_timeout {
@@ -735,13 +747,7 @@ pub(crate) fn step_locked(
         free_slot(c, st, e, &mut d, was);
     }
     match &r.app {
-        Some(AppEvent::Item(v)) => {
-            let n = value_size(v);
-            d.items.push_back(v.clone());
-            d.sizes.push_back(n);
-            d.held += n;
-            c.buffered.fetch_add(n, Ordering::SeqCst);
-        }
+        Some(AppEvent::Item(v)) => add_item(c, &mut d, v.clone()),
         Some(AppEvent::Result(v)) => d.result = Some(Ok(v.clone().unwrap_or(Value::Null))),
         Some(AppEvent::Error(code)) => {
             d.result = Some(Err(CallError {
@@ -769,9 +775,30 @@ pub(crate) fn step_locked(
         if map.get(&e.id).is_some_and(|x| Arc::ptr_eq(x, e)) {
             map.remove(&e.id);
         }
+        let mut fast = c.fast.lock().unwrap();
+        let n = e.lane.number;
+        if fast.calls.get(&n).is_some_and(|x| Arc::ptr_eq(x, e)) {
+            fast.calls.remove(&n);
+        }
     }
     st.unsent += r.send.len();
     r
+}
+
+/// Keeps a received item for the application.
+pub(crate) fn add_item(c: &RpcConn, d: &mut EntryData, v: Value) {
+    let n = value_size(&v);
+    d.items.push_back(v);
+    d.sizes.push_back(n);
+    d.held += n;
+    c.buffered.fetch_add(n, Ordering::SeqCst);
+}
+
+/// Something has come from the other side.
+pub(crate) fn mark_received(c: &RpcConn) {
+    let mut st = c.state.lock().unwrap();
+    st.last = Instant::now();
+    st.last_recv = st.last;
 }
 
 /// Sends the frames of a step and wakes who waits for the call; `message`: text of a sent ERROR.

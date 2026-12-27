@@ -45,6 +45,7 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | ES3 | ES | Go: den Einmal-Schlüssel von ML-KEM mit `runtime/secret` löschen, sobald es ohne Schalter zu Go gehört (Entscheidung des Nutzers, 2026-12-27). Bei jeder neuen Go-Version nachsehen. |
 | ES6 | ES | Die Schlüssel einer Verbindung auch an ihrem Ende überschreiben, nicht nur loslassen. |
+| QU3, Rest | QU3 | Mit der nächsten Alpha: ein Beispiel mit `"delivery": "fast"` (Bewegung schnell, Punkte zuverlässig) in den Vorlagen von `alligator new`, und in der Anleitung „QUIC neben TCP“ den Satz über die Alpha nach `2.0.0-alpha.2` streichen (fünf Sprachen). |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |
 
 **Bewusst so gelassen** (Gründe im Archiv)
@@ -998,7 +999,7 @@ im Median zwei Drittel kürzer, Daten laufen mit 90 statt 7 Mbit/s. Ohne Verlust
 ### QU2 Eigener UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, Ausweg zu QU3)
 
 Fragen des Nutzers: ob man Alligator für Spiele nehmen kann und ob es etwas Besseres als QUIC ohne TLS gibt; danach „UDP-Kanal für
-Spiele als Idee im Plan notieren“. Seit dem Entscheid zu QU3 (unten) ist er nur noch der Ausweg, falls
+Spiele als Idee im Plan notieren“. Seit dem Entscheid zu QU3 (im Archiv) ist er nur noch der Ausweg, falls
 Datagramme in QUIC in einer der drei Sprachen nicht gut genug laufen. Entschieden wird das in QU.1. Nichts davon steht in der SPEC.
 
 **Zweck:** Position, Bewegung, Sprache oder Fernsteuerung: Es zählt nur der neueste Wert. Über TCP, UDX und einen
@@ -1019,7 +1020,7 @@ QUIC-Stream hält ein verlorenes Paket alles dahinter auf, hier käme einfach da
 
 | Weg | Bewertung |
 |---|---|
-| **QUIC** (Phase 7) | **Eingeplant** (QU3). Streams für alles, was ankommen muss, Datagramme (RFC 9221) für den neuesten Wert, beides über einen UDP-Port. Mit QU1 (b) nur einmal verschlüsselt, und im Browser geht dasselbe mit WebTransport. |
+| **QUIC** (Phase 7) | **Umgesetzt** (QU3, SPEC 5.7). Streams für alles, was ankommen muss, Datagramme (RFC 9221) für den neuesten Wert, beides über einen UDP-Port. Mit QU1 (b) nur einmal verschlüsselt, und im Browser geht dasselbe mit WebTransport. |
 | TCP und dieser Kanal | Kann zusammen auch beides und käme ohne QUIC aus. Zwei Wege durch das NAT statt einem. |
 | Eigenes zuverlässiges Protokoll über UDP | Nicht: Wiederholen, Reihenfolge und vor allem die Anpassung an volle Leitungen müssten in drei Sprachen neu entstehen und geprüft werden. Genau das ist QUIC schon. |
 
@@ -1064,30 +1065,6 @@ Paketverlust und beim Verbinden zu erwarten (wohl zwei Umläufe bis zur ersten A
 - Messen: Verzögerung bei 1 % und 5 % Verlust über TCP, über QUIC-Datagramme und über den Kanal, im Docker-Netz.
 - Metadaten: Größe und Takt der Pakete verraten mehr als bei TCP (5.3); auffüllen kostet Bandbreite.
 - Ein eigenes Format mit Verschlüsselung gehört in die externe Prüfung (PUB1).
-
-### QU3 Schnell oder zuverlässig, je Methode (angenommen 2026-12-24, Phase 7, nach der Alpha)
-
-**Entscheid des Nutzers 2026-12-24:** Der Entwickler legt für jede Methode fest, wie ihre Daten ankommen, und beides läuft
-zugleich über dieselbe Verbindung. „Zuverlässig“ ist wie heute, „schnell“ sind Datagramme in QUIC (RFC 9221).
-
-| Nr. | Festlegung |
-|---|---|
-| QU3a | **Angabe** in der Definition der Methode und in `$describe` (7.2): `"delivery": "fast"`. Fehlt sie, ist alles zuverlässig. In TS, Go und Rust gleich (`delivery`, `Delivery`, `delivery`). |
-| QU3b | **Wofür:** Items von Streams (kind 1 bis 3) und `NOTIFY` (kind 4). Anfang, Ende, Ergebnis und Fehler eines Streams bleiben immer zuverlässig. Ein einfacher Aufruf (kind 0) braucht seine Antwort; die Angabe ist dort ein Fehler beim Start. |
-| QU3c | **Was ein Handler erwarten darf:** Items können fehlen. Jedes trägt eine laufende Nummer; ein älteres als das letzte wird verworfen, die Reihenfolge stimmt also. Nichts wird wiederholt. |
-| QU3d | **Größe:** Ein Item muss in ein Paket passen, rund 1200 Byte. Ein größeres ist beim Senden ein Fehler, nie ein stilles Aufteilen. |
-| QU3e | **Volle Leitung:** Statt Credits (6.5) ersetzt beim Sender ein neues Item das wartende alte. So wächst die Verzögerung nicht. |
-| QU3f | **Ohne QUIC** (TCP, WebSocket, Relay): dieselben Items zuverlässig über die normale Verbindung, mit derselben Regel für wartende. Das Programm bleibt gleich und kann nachsehen, was gerade gilt. |
-| QU3g | **Rechte** wie heute: Der Stream wird zuverlässig geöffnet und dabei geprüft; seine Datagramme gehören zu ihm und enden mit ihm. `NOTIFY` wird wie sonst je Nachricht geprüft. |
-| QU3h | **Verschlüsselung** wie QU1 (b), also einmal. Größe und Takt verraten mehr als bei Streams (5.3); welche Stufe auffüllt, klärt QU.1. |
-
-| Schritt | Inhalt | Prüfung |
-|---|---|---|
-| QU.1 | Versuch: Datagramme mit `quinn` (Rust), `quic-go` (Go) und `node:quic`, noch ohne Änderung an Alligator. `node:quic` ist in früher Entwicklung und fehlt in Node.js 24 ganz, auch mit dem Schalter (nachgesehen 2026-12-24). Bis es fertig ist, spricht TypeScript weiter TCP (QU3f); `quinn` als fertiges Programm im npm-Paket wäre fremder Code und bleibt weg. | Alle drei Sprachen miteinander; Verzögerung bei 0, 1 und 5 % Verlust gegen TCP, im Docker-Netz. Danach entscheiden: QUIC oder QU2 |
-| QU.2 | QU3a bis QU3h in SPEC und drei Sprachen, zusammen mit QUIC selbst | Vektoren; Interop über alle Kombinationen; verlorene, doppelte und vertauschte Pakete; Rückfall auf TCP |
-| QU.3 | Vorlage für `alligator new`, Anleitung, Anzeige in App und `alligator node methods` | Ein kleines Beispiel: Bewegung schnell, Punkte zuverlässig |
-
-Neue Pakete (QUIC in Go und Rust) erst nach Rückfrage beim Nutzer (A.3).
 
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 

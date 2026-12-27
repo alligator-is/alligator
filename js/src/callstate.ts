@@ -141,6 +141,9 @@ function stepCaller(s: CallState, e: CallEvent): [CallState, CallStep] {
 	}
 }
 
+/** Is the own direction open for items (6.2), credits aside? */
+export const maySendItem = (s: CallState): boolean => (s.callee ? callActive(s) && (s.kind & KIND.output) !== 0 : s.phase === "open" && (s.kind & KIND.input) !== 0);
+
 function stepCallee(s: CallState, e: CallEvent): [CallState, CallStep] {
 	const input = (s.kind & KIND.input) !== 0;
 	const output = (s.kind & KIND.output) !== 0;

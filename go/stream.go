@@ -66,7 +66,9 @@ func abort(ctx context.Context, s *Stream) error {
 	return ctx.Err()
 }
 
-// StreamSend sends an ITEM. Without credit it waits until the other side sends CREDIT.
+// StreamSend sends an ITEM. Without credit it waits until the other side sends CREDIT. Items of a method
+// with "delivery": "fast" never wait: a newer one takes the place of one that could not go out yet
+// (SPEC 5.7, fast.go).
 // The callee checks its items against `item` (9.3): after the first violation every
 // send returns that *SchemaError and the call ends with 500.
 func StreamSend(ctx context.Context, s *Stream, v any) error {
@@ -88,6 +90,15 @@ func StreamSend(ctx context.Context, s *Stream, v any) error {
 	b, err := EncodeFrames(Frame{Type: FrameItem, ID: s.e.id, Value: v})
 	if err != nil || len(b) > MaxPlaintext {
 		return ErrValue
+	}
+	if ctx.Err() != nil {
+		return abort(ctx, s)
+	}
+	s.c.mu.Lock()
+	fast := sendsFast(s.c, s.e)
+	s.c.mu.Unlock()
+	if fast {
+		return sendFast(s, v, b)
 	}
 	var expired <-chan time.Time // callee: waiting for credits too long ends the call (LB4)
 	if s.e.callee && s.e.sendTimeout > 0 {
@@ -165,7 +176,10 @@ func StreamRecv(ctx context.Context, s *Stream) (any, error) {
 			s.e.items = s.e.items[1:]
 			releaseBytes(s.c, s.e, s.e.sizes[0])
 			s.e.sizes = s.e.sizes[1:]
-			r := stepEntry(s.c, s.e, CallEvent{Type: EvConsumed})
+			var r CallStep
+			if !s.e.viaDatagram { // there are no credits for them
+				r = stepEntry(s.c, s.e, CallEvent{Type: EvConsumed})
+			}
 			s.c.mu.Unlock()
 			sendAll(s.c, s.e.lane, r.Send)
 			if !s.e.callee && s.e.item != nil {

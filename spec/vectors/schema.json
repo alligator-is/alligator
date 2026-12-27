@@ -3386,6 +3386,43 @@
       "fault": "timeoutS: range"
     },
     {
+      "name": "fast delivery",
+      "describe": {
+        "delivery": "fast"
+      },
+      "fault": null
+    },
+    {
+      "name": "unknown delivery",
+      "describe": {
+        "delivery": "reliable"
+      },
+      "fault": "delivery: value"
+    },
+    {
+      "name": "delivery that is not a text",
+      "describe": {
+        "delivery": 1
+      },
+      "fault": "delivery: value"
+    },
+    {
+      "name": "delivery is checked after timeoutS",
+      "describe": {
+        "delivery": "slow",
+        "timeoutS": -1
+      },
+      "fault": "timeoutS: range"
+    },
+    {
+      "name": "delivery is checked before desc",
+      "describe": {
+        "delivery": "slow",
+        "desc": 1
+      },
+      "fault": "delivery: value"
+    },
+    {
       "name": "desc and usage in several languages",
       "describe": {
         "desc": {

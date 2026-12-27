@@ -9,7 +9,8 @@ import { alligatorError } from "./errors.ts";
 import { findMethod, KIND } from "./manifest.ts";
 import { roomToSend, SEND_HIGH } from "./outbox.ts";
 import { MAX_PLAINTEXT } from "./secure.ts";
-import { callActive, CODE } from "./callstate.ts";
+import { callActive, CODE, maySendItem } from "./callstate.ts";
+import { sendFast, sendsFast } from "./fast.ts";
 import type { RpcConn } from "./rpc.ts";
 import { callError } from "./rpc-service.ts";
 import { type CallEntry, stepEntry } from "./rpc-calls.ts";
@@ -45,7 +46,10 @@ function abortStream(s: Stream, signal?: AbortSignal): Error {
 	return abortReason(signal);
 }
 
-/** Sends an ITEM. Without credit it waits until the remote side sends CREDIT (SPEC 6.3). */
+/**
+ * Sends an ITEM. Without credit it waits until the remote side sends CREDIT (SPEC 6.3). Items of a method
+ * with `delivery: "fast"` never wait: a newer one takes the place of one that could not go out yet (5.7).
+ */
 export async function streamSend(s: Stream, value: Value, signal?: AbortSignal): Promise<void> {
 	const e = s.entry;
 	if (e.outFault) throw e.outFault;
@@ -55,6 +59,11 @@ export async function streamSend(s: Stream, value: Value, signal?: AbortSignal):
 	}
 	const b = encodeFrames([{ type: "item", id: s.entry.id, value }]);
 	if (b.length > MAX_PLAINTEXT) throw alligatorError("value", "item larger than 65519 bytes");
+	if (sendsFast(s.conn, e)) {
+		if (signal?.aborted) throw abortStream(s, signal);
+		if (!maySendItem(e.st)) throw endError(e);
+		return sendFast(s.conn, e, value, b);
+	}
 	// callee: waiting for credits longer than the maximum duration ends the call (LB4)
 	const until = e.callee && e.sendTimeoutMs ? Date.now() + e.sendTimeoutMs : undefined;
 	for (;;) {

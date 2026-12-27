@@ -1858,7 +1858,7 @@ fn stream_program(name: &str) -> String {
 	{{ name: "blob", id: 9, kind: 2, stream: async (c, _in, out) => {{ for (let i = 0; i < Number(c.args[0]); i += 1000) await out(new Uint8Array(Math.min(1000, Number(c.args[0]) - i)).fill(7)); return null; }} }},
 	{{ name: "sum", id: 10, kind: 1, stream: async (c, input) => {{ let n = 0; for await (const x of input) n += typeof x === "number" ? x : x.length; return n; }} }},
 	{{ name: "upper", id: 11, kind: 3, stream: async (c, input, out) => {{ let n = 0; for await (const x of input) {{ await out(String(x).toUpperCase() + "-{name}"); n++; }} return n; }} }},
-	{{ name: "note", id: 12, kind: 4, handler: (c) => {{ appendFileSync(new URL("notes-{name}.txt", import.meta.url), String(c.args[0]) + "\n"); return null; }} }},
+	{{ name: "note", id: 12, kind: 4, describe: {{ delivery: "fast" }}, handler: (c) => {{ appendFileSync(new URL("notes-{name}.txt", import.meta.url), String(c.args[0]) + "\n"); return null; }} }},
 ]"#
     );
     format!(
@@ -1894,6 +1894,9 @@ fn node_call_streams_direct_and_distributed() {
         running.push(n);
     }
     let a = ["--node", "a/node.json"];
+    let list = ok(dir, "en", &[&["node", "methods", "--own"][..], &a].concat());
+    assert!(list.contains("count  source\n"), "{list}");
+    assert!(list.contains("note   notify fast\n"), "{list}");
     // source: items as lines, a null result is not shown
     assert_eq!(
         ok(

@@ -149,6 +149,6 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 | 4e | load balancing, load reports, groups and zones | done |
 | 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | done: also waiting time and limits, direct instead of relay, network change |
 | 5 | desktop app, installer, signed updates, acceptance in the real app | done |
-| 7 | QUIC next to TCP in Rust and Go: nodes, a stream for each call, hole punching, network change; command and app | done, on once `listen` has an address for it; WebTransport for browsers later |
+| 7 | QUIC next to TCP in Rust and Go: nodes, a stream for each call, hole punching, network change, datagrams for data of which only the newest value counts; command and app | done, on once `listen` has an address for it; WebTransport for browsers later |
 
 The detailed progress log is in German, in [README.de.md](README.de.md#stand).

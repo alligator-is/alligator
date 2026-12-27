@@ -3,10 +3,11 @@
 
 use crate::authorizer::TokenBundle;
 use crate::cbor::Value;
+use crate::fast::{MAX_FAST_METHODS, is_fast};
 use crate::identity::PeerId;
 use crate::manifest::{
-    KIND_CALL, KIND_DUPLEX, KIND_INPUT, KIND_NOTIFY, Method, decode_manifest, encode_manifest,
-    manifest_hash,
+    KIND_CALL, KIND_DUPLEX, KIND_INPUT, KIND_NOTIFY, KIND_OUTPUT, Method, decode_manifest,
+    encode_manifest, manifest_hash,
 };
 use crate::rpc::{CODE_CONNECTION_LOST, CODE_INTERNAL, CODE_SCHEMA, FIRST_APP_ERROR_CODE, RpcConn};
 use crate::stream::{Stream, stream_recv, stream_send};
@@ -189,6 +190,10 @@ pub struct Service {
     pub guests: HashSet<u64>,
     /// Methods also for a peer this node has dialed itself, before the admission (2.6).
     pub dialed: HashSet<u64>,
+    /// Methods with `"delivery": "fast"` (5.7).
+    pub fast: HashSet<u64>,
+    /// Those of them that take fast data, for `$fast`.
+    pub(crate) fast_input: Vec<u64>,
 }
 
 /// Methods whose open calls hold the connection without being a sign of life: no `$ping`
@@ -213,6 +218,7 @@ pub fn create_service_with(
     guests: &[u64],
 ) -> Result<Arc<Service>, crate::manifest::ManifestError> {
     let mut ms = Vec::new();
+    let (mut fast, mut fast_input) = (HashSet::new(), Vec::new());
     for m in &methods {
         // Check schemas already when creating (7.2): a broken schema would make every call
         // fail
@@ -230,6 +236,19 @@ pub fn create_service_with(
                 "method {:?}: handler does not match kind {k}",
                 m.name
             )));
+        }
+        if is_fast(m.describe.as_ref()) {
+            if kind == KIND_CALL {
+                // its answer has to arrive (SPEC 5.7)
+                return Err(crate::manifest::ManifestError::Schema(format!(
+                    "method {}: schema delivery: kind",
+                    m.name
+                )));
+            }
+            fast.insert(m.id);
+            if kind != KIND_OUTPUT && fast_input.len() < MAX_FAST_METHODS {
+                fast_input.push(m.id);
+            }
         }
         ms.push(Method {
             name: m.name.clone(),
@@ -291,5 +310,7 @@ pub fn create_service_with(
         quiet,
         guests: guests.iter().copied().collect(),
         dialed,
+        fast,
+        fast_input,
     }))
 }

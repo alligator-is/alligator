@@ -41,6 +41,7 @@ mod access;
 mod admin;
 mod describe;
 mod discovery;
+mod fast;
 mod phase2;
 mod quic;
 mod serve;
@@ -52,7 +53,7 @@ use crate::admin::{
     admin_client, admin_write_client, closed_client, example_client, local_client, token_measure,
 };
 use crate::discovery::{find_client, mdns_client, pkarr_client};
-use crate::serve::{RpcFn, client, serve};
+use crate::serve::{Flow, RpcFn, client, serve};
 use alligator::*;
 use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -130,6 +131,7 @@ fn service() -> Arc<Service> {
         },
     ];
     methods.extend(phase2::methods());
+    methods.extend(fast::methods());
     if let Some(a) = ADMIN.get() {
         methods.extend(admin_methods(a, ADMIN_IDS));
     }
@@ -230,6 +232,7 @@ async fn main() {
         .unwrap_or(1);
     let measure = args.iter().any(|a| a == "--measure" || a == "-measure");
     let phase2 = args.iter().any(|a| a == "--phase2" || a == "-phase2");
+    let fast = args.iter().any(|a| a == "--fast");
     let his: Option<u64> =
         arg(&args, "--his").map(|n| n.parse().unwrap_or_else(|_| fail("--his invalid")));
     let hello = Hello {
@@ -510,7 +513,14 @@ async fn main() {
             println!("ok access");
             return;
         }
-        client(&addr, cfg, remote, hello, measure, phase2, his).await
+        let flow = if fast {
+            Flow::Fast
+        } else if phase2 {
+            Flow::Phase2
+        } else {
+            Flow::Calls { measure, his }
+        };
+        client(&addr, cfg, remote, hello, flow).await
     } else {
         fail("specify --listen, --connect or --local")
     }

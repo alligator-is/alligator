@@ -39,6 +39,8 @@ pub(crate) struct Lane {
     pub(crate) queue: Queue,
     /// belongs to a single call, on a stream of its own
     pub(crate) single: bool,
+    /// the number of this stream
+    pub(crate) number: u64,
     /// only for a single call: nothing follows what is in the queue
     pub(crate) ending: watch::Sender<bool>,
     /// only for a single call; locked after the state of the connection
@@ -71,17 +73,19 @@ pub(crate) fn own_lanes(c: &RpcConn) -> bool {
     c.streams.is_some()
 }
 
-pub(crate) fn create_lane(single: bool) -> LaneRef {
+/// `stream`: the number of the stream for a single call.
+pub(crate) fn create_lane(stream: Option<u64>) -> LaneRef {
     Arc::new(Lane {
         queue: Queue::default(),
-        single,
+        single: stream.is_some(),
+        number: stream.unwrap_or(0),
         ending: watch::Sender::new(false),
         s: Mutex::default(),
     })
 }
 
-fn new_call_lane(c: &RpcConn, send: QuicSend) -> LaneRef {
-    let l = create_lane(true);
+fn new_call_lane(c: &RpcConn, stream: u64, send: QuicSend) -> LaneRef {
+    let l = create_lane(Some(stream));
     tokio::spawn(write_loop(c.clone(), l.clone(), Out::Call(send)));
     l
 }
@@ -93,7 +97,7 @@ pub(crate) async fn lane_for_call(c: &RpcConn) -> Result<(LaneRef, Option<QuicRe
         return Ok((c.lane.clone(), None));
     };
     let s = open_quic_stream(streams).await.map_err(|_| not_sent(c))?;
-    Ok((new_call_lane(c, s.send), Some(s.recv)))
+    Ok((new_call_lane(c, s.id, s.send), Some(s.recv)))
 }
 
 /// The CALL with this ID goes over the lane; `counts`: `$goaway` tells the other side about it.
@@ -195,7 +199,7 @@ pub(crate) async fn end_quic(c: RpcConn, streams: Arc<QuicStreams>, writer: Join
 /// Takes the streams of the other side, one for each of its calls.
 pub(crate) async fn accept_lanes(c: RpcConn, streams: Arc<QuicStreams>) {
     while let Ok(s) = accept_quic_stream(&streams).await {
-        let l = new_call_lane(&c, s.send);
+        let l = new_call_lane(&c, s.id, s.send);
         tokio::spawn(read_call(c.clone(), l, s.recv));
     }
     close_rpc(&c);

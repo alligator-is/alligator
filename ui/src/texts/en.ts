@@ -82,6 +82,8 @@ export const EN: Record<string, string> = {
 	"methods.kind.2": "receive",
 	"methods.kind.3": "both ways",
 	"methods.kind.4": "message",
+	"methods.fast": "fast",
+	"methods.fastHint": "Fast: only the newest value counts, single ones may be missing.",
 	"methods.args": "Arguments (JSON list)",
 	"methods.call": "Try it",
 	"methods.details": "Technical details",

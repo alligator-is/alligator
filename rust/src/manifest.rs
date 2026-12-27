@@ -38,6 +38,8 @@ pub const METHOD_INVITE: u64 = 7;
 /// NOTIFY `[reason]`: the sender closes, later CALLs get 421 (PLANUNG VM11); the first
 /// ID of the protocol range 2^20 to 2^21 - 1 (SPEC 7.1).
 pub const METHOD_GOAWAY: u64 = 1 << 20;
+/// NOTIFY `[* method]`: methods of the sender that take fast data (SPEC 5.7).
+pub const METHOD_FAST: u64 = (1 << 20) + 1;
 /// First ID of application methods; 0–7 belong to the protocol (SPEC 7.1).
 pub const FIRST_APP_METHOD_ID: u64 = 8;
 /// IDs 2^20 to 2^21 − 1 also belong to the protocol (PLANUNG EL22): never in a manifest.

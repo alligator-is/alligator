@@ -86,6 +86,7 @@ import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "../admi
 import { ADMIN_INVITE_IDS, adminInviteMethods } from "../invites.ts";
 import { adminPrivacyMethods } from "../privacy.ts";
 import { source } from "../api.ts";
+import { fastClient, fastMethods } from "./fast.ts";
 import { phase2Client, phase2Methods } from "./phase2.ts";
 import { createAddressBook } from "../addrrecord.ts";
 import { createLookup, dialableForeignAddrs, setAnnounce, takeLookupResult } from "../lookup.ts";
@@ -112,6 +113,7 @@ const { values: a } = parseArgs({
 		tokens: { type: "string", default: "1" },
 		measure: { type: "boolean", default: false },
 		phase2: { type: "boolean", default: false },
+		fast: { type: "boolean", default: false },
 		his: { type: "string" },
 		config: { type: "string" },
 		check: { type: "boolean", default: false },
@@ -216,6 +218,7 @@ const service = createService([
 	},
 	{ name: "callback", id: 9, handler: (c, signal) => invokeName(c.conn, "echo", c.args, signal) },
 	...phase2Methods(),
+	...fastMethods(),
 	// Example from SPEC 8.9, only on the server with --access or group rights in node.json
 	// (otherwise the manifest stays the same)
 	...(a.access !== undefined || (node?.access.length ?? 0) > 0
@@ -364,6 +367,11 @@ if (listenAt) {
 	if (a.phase2) {
 		await phase2Client(c).catch((e) => fail(`Phase 2: ${(e as Error).message}`));
 		console.log("ok phase2");
+		closeRpc(c);
+		process.exit(0);
+	}
+	if (a.fast) {
+		console.log(`ok fast ${await fastClient(c).catch((e) => fail(`fast: ${(e as Error).message}`))}`);
 		closeRpc(c);
 		process.exit(0);
 	}

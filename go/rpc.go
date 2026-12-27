@@ -144,6 +144,15 @@ type callEntry struct {
 	quiet bool
 	// load: callee, a call of the application, counted as open in node.load.* (12.5, PLANUNG BA7)
 	load bool
+
+	// Fast data (fast.go): fast is that of the own method at the callee, method the ID at the caller.
+	fast         bool
+	method       uint64
+	datagram     *datagram // the own item that waits for the way out
+	newest       *fastItem // the same without datagrams
+	flushing     bool      // somebody sends newest
+	viaDatagram  bool      // an item came in a datagram, the last with the counter lastDatagram
+	lastDatagram uint64
 }
 
 // RPCConn is a connection over which both sides send calls.
@@ -231,6 +240,7 @@ type RPCConn struct {
 	restUntil     time.Time
 	restTimer     *time.Timer
 	described     any // answer of the other side's $describe (for WithValidate); nil = not yet; under mu
+	fast          fastState
 }
 
 // HelloTokens is closed once the tokens from the remote HELLO are loaded or failed (8.7);
@@ -337,6 +347,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 			}
 		})
 	}
+	startFast(c)
 	startAccess(c)
 	startRevocationPoll(c)
 	go readLoop(c)
@@ -498,11 +509,7 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 	}
 	switch r.App.Type {
 	case AppItem:
-		n := ValueSize(r.App.Value)
-		e.items = append(e.items, r.App.Value)
-		e.sizes = append(e.sizes, n)
-		e.held += n
-		c.buffered += n
+		addItem(c, e, r.App.Value)
 	case AppResult:
 		e.final = &callResult{value: r.App.Value}
 	case AppError:
@@ -522,6 +529,9 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 		} else if c.out[st.ID] == e {
 			delete(c.out, st.ID) // ID free
 		}
+		if s := e.lane.stream; s != nil && c.fast.calls[s.ID] == e {
+			delete(c.fast.calls, s.ID)
+		}
 	}
 	if r.Local == nil {
 		close(e.changed)
@@ -529,6 +539,15 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 	}
 	c.unsent += len(r.Send)
 	return r
+}
+
+// addItem keeps a received item for the application; c.mu is locked.
+func addItem(c *RPCConn, e *callEntry, v any) {
+	n := ValueSize(v)
+	e.items = append(e.items, v)
+	e.sizes = append(e.sizes, n)
+	e.held += n
+	c.buffered += n
 }
 
 // sendAll sends the frames of steps of one call (without c.mu locked).

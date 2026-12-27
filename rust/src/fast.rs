@@ -1,0 +1,284 @@
+//! Fast data (SPEC 5.7): items and NOTIFYs of a method with `"delivery": "fast"`, of which only the newest
+//! value counts. Over QUIC they go in datagrams, otherwise over the connection like all others; the
+//! sender never waits, a new item takes the place of one that still waits. Same behaviour as
+//! go/fast.go and js/src/fast.ts.
+
+use crate::bundle::pad_message;
+use crate::callstate::{CallEvent, may_receive_item, may_send_item};
+use crate::cbor::Value;
+use crate::datagram::{DatagramOpener, datagram_frame, open_datagram};
+use crate::frames::Frame;
+use crate::goaway::release_bytes;
+use crate::lanes::break_off;
+use crate::manifest::METHOD_FAST;
+use crate::outbox::{
+    encode_fitting, has_room, queue_encoded, queue_failed, room_to_send, send_frame,
+};
+use crate::quic_datagram::{QuicDatagrams, queue_datagram, recv_datagram};
+use crate::rpc::{
+    CODE_BAD_REQUEST, EntryRef, RpcConn, add_item, mark_received, rpc_done, step_encoded,
+    step_entry,
+};
+use crate::rpc_inbound::{abort_handler, handle_notify, input_fault};
+use crate::rpc_outbound::wait_live;
+use crate::rpc_service::{CallError, call_error};
+use crate::stream::{Stream, end_error};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// The only value of `delivery` in the description of a method (SPEC 7.2).
+pub const DELIVERY_FAST: &str = "fast";
+/// The largest frame of a fast item or NOTIFY; it is never split.
+pub const MAX_FAST_FRAME: usize = 1024;
+/// How many items of a call wait for the application; then the oldest goes.
+const MAX_FAST_ITEMS: usize = 16;
+/// How many methods `$fast` names.
+pub(crate) const MAX_FAST_METHODS: usize = 1024;
+
+/// What a connection knows about fast data. Its lock is taken last.
+#[derive(Default)]
+pub(crate) struct FastState {
+    /// own `$fast` sent
+    pub(crate) told: bool,
+    /// from `$fast` of the other side; `None`: none came
+    pub(crate) peer: Option<HashSet<u64>>,
+    /// open calls by the number of their stream (QUIC)
+    pub(crate) calls: HashMap<u64, EntryRef>,
+}
+
+/// An own item that waits for a credit or for room, where there are no datagrams.
+#[derive(Default)]
+pub(crate) struct Newest {
+    item: Option<(Value, Vec<u8>)>,
+    /// somebody sends it
+    flushing: bool,
+}
+
+/// Does fast data go in datagrams on this connection? Over QUIC, if the other side takes them. Without
+/// them a program works just the same, only later values may have to wait for earlier ones.
+pub fn has_datagrams(c: &RpcConn) -> bool {
+    datagrams(c).is_some()
+}
+
+fn datagrams(c: &RpcConn) -> Option<&Arc<QuicDatagrams>> {
+    let d = c.streams.as_ref().map(|s| &s.datagrams);
+    d.filter(|d| d.taken)
+}
+
+/// Is a description that of a method for fast data?
+pub(crate) fn is_fast(describe: Option<&Value>) -> bool {
+    let Some(Value::Map(d)) = describe else {
+        return false;
+    };
+    let text = |v: &Value, t: &str| matches!(v, Value::Text(x) if x == t);
+    d.iter()
+        .any(|(k, v)| text(k, "delivery") && text(v, DELIVERY_FAST))
+}
+
+/// Says once which methods take fast data, as soon as the other side may use one of them.
+pub(crate) fn tell_fast(c: &RpcConn) {
+    if std::mem::replace(&mut c.fast.lock().unwrap().told, true) {
+        return;
+    }
+    let args = c
+        .service
+        .fast_input
+        .iter()
+        .map(|id| Value::Int((*id).into()));
+    let f = Frame::Notify {
+        method: METHOD_FAST,
+        args: args.collect(),
+    };
+    send_frame(c, &c.lane, &f);
+}
+
+/// `$fast` of the other side; a second one is ignored.
+pub(crate) fn on_fast(st: &mut FastState, args: &[Value]) {
+    if st.peer.is_some() {
+        return;
+    }
+    let ids = args.iter().take(MAX_FAST_METHODS).filter_map(|a| match a {
+        Value::Int(n) => u64::try_from(*n).ok(),
+        _ => None,
+    });
+    st.peer = Some(ids.collect());
+}
+
+pub(crate) fn peer_takes_fast(c: &RpcConn, method: u64) -> bool {
+    let st = c.fast.lock().unwrap();
+    st.peer.as_ref().is_some_and(|p| p.contains(&method))
+}
+
+/// Do the own items of this call go fast?
+pub(crate) fn sends_fast(c: &RpcConn, e: &EntryRef) -> bool {
+    if e.callee {
+        return e.fast;
+    }
+    peer_takes_fast(c, e.method)
+}
+
+fn too_large() -> CallError {
+    call_error(CODE_BAD_REQUEST, Some("fast data of more than 1024 bytes"))
+}
+
+/// Sends an item of a fast stream; it never waits. `b` is the frame.
+pub(crate) fn send_fast(s: &Stream, value: Value, b: Vec<u8>) -> Result<(), CallError> {
+    if b.len() > MAX_FAST_FRAME {
+        return Err(too_large());
+    }
+    let mut d = s.e.data.lock().unwrap();
+    if !may_send_item(&d.st) {
+        return Err(end_error(&s.e, &d));
+    }
+    if let Some(q) = datagrams(&s.c) {
+        let id = s.e.lane.number;
+        let b = encode_fitting(&Frame::Item { id, value });
+        let b = b.ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("item not encodable")))?;
+        queue_datagram(q, Some(id), pad_message(b, s.c.level));
+        return Ok(());
+    }
+    d.newest.item = Some((value, b));
+    if std::mem::replace(&mut d.newest.flushing, true) {
+        return Ok(());
+    }
+    drop(d);
+    if flush_fast(&s.c, &s.e) != Flushed::All {
+        tokio::spawn(wait_fast(s.c.clone(), s.e.clone()));
+    }
+    Ok(())
+}
+
+#[derive(PartialEq)]
+enum Flushed {
+    All,
+    NoCredit,
+    NoRoom,
+}
+
+/// Sends the newest item over the connection if it may go now. Only one at a time per call (`flushing`), so
+/// that the order stays.
+fn flush_fast(c: &RpcConn, e: &EntryRef) -> Flushed {
+    loop {
+        let room = has_room(c, &e.lane);
+        let (value, b) = {
+            let mut d = e.data.lock().unwrap();
+            if !may_send_item(&d.st) {
+                d.newest.item = None;
+            }
+            match d.newest.item {
+                None => {
+                    d.newest.flushing = false;
+                    return Flushed::All;
+                }
+                Some(_) if d.st.out == 0 => return Flushed::NoCredit,
+                Some(_) if !room => return Flushed::NoRoom,
+                Some(_) => d.newest.item.take().unwrap(),
+            }
+        };
+        step_encoded(c, e, CallEvent::SendItem(value), b);
+    }
+}
+
+async fn wait_fast(c: RpcConn, e: EntryRef) {
+    loop {
+        let mut rx = e.changed.subscribe(); // before the look
+        let no_room = match flush_fast(&c, &e) {
+            Flushed::All => return,
+            f => f == Flushed::NoRoom,
+        };
+        tokio::select! {
+            _ = rx.changed() => {} // a credit, or the end
+            () = room_to_send(&c, &e.lane), if no_room => {}
+            () = rpc_done(&c) => return,
+        }
+    }
+}
+
+/// Sends a fast NOTIFY; it never waits. `b` is the frame.
+pub(crate) fn notify_fast(c: &RpcConn, f: &Frame, b: Vec<u8>) -> Result<(), CallError> {
+    if b.len() > MAX_FAST_FRAME {
+        return Err(too_large());
+    }
+    if let Some(q) = datagrams(c) {
+        c.state.lock().unwrap().last = Instant::now(); // the connection is in use (9.2)
+        queue_datagram(q, None, pad_message(b, c.level));
+    } else if has_room(c, &c.lane) {
+        let sent = queue_encoded(c, &mut c.state.lock().unwrap(), &c.lane, f, b);
+        if !sent {
+            queue_failed(c);
+        }
+    }
+    Ok(())
+}
+
+/// Takes the datagrams of the other side, after its first message on the first stream (SPEC 5.6).
+pub(crate) async fn read_datagrams(c: RpcConn, q: Arc<QuicDatagrams>, mut o: DatagramOpener) {
+    if wait_live(&c).await.is_err() {
+        return;
+    }
+    loop {
+        let b = tokio::select! {
+            b = recv_datagram(&q) => b,
+            () = rpc_done(&c) => return,
+        };
+        if let Some((pt, n)) = open_datagram(&mut o, &b)
+            && !receive_datagram(&c, n, &pt)
+        {
+            return break_off(&c, "protocol");
+        }
+    }
+}
+
+/// Handles the content of a datagram with the counter `n`; false = connection error.
+fn receive_datagram(c: &RpcConn, n: u64, pt: &[u8]) -> bool {
+    let Some(f) = datagram_frame(pt) else {
+        return false;
+    };
+    mark_received(c);
+    match f {
+        Frame::Notify { method, args } if c.service.fast.contains(&method) => {
+            handle_notify(c, method, args);
+        }
+        Frame::Item { id, value } => {
+            let e = c.fast.lock().unwrap().calls.get(&id).cloned();
+            if let Some(e) = e {
+                take_fast(c, &e, n, value);
+            }
+        }
+        _ => {}
+    }
+    true
+}
+
+/// Hands an item from a datagram to its call.
+pub(crate) fn take_fast(c: &RpcConn, e: &EntryRef, n: u64, value: Value) {
+    let bad = {
+        let mut d = e.data.lock().unwrap();
+        let old = d.last_datagram.is_some_and(|last| n <= last);
+        if !may_receive_item(&d.st) || (e.callee && !e.fast) || old {
+            return;
+        }
+        d.last_datagram = Some(n); // items that still come over the stream are older
+        let bad = input_fault(e, &value);
+        if bad.is_none() {
+            if d.items.len() >= MAX_FAST_ITEMS {
+                d.items.pop_front();
+                let size = d.sizes.pop_front().unwrap_or(0);
+                release_bytes(c, &mut d, size);
+            }
+            add_item(c, &mut d, value);
+        }
+        bad
+    };
+    if bad.is_some() {
+        step_entry(c, e, CallEvent::Fail(CODE_BAD_REQUEST), bad);
+        abort_handler(e);
+    } else {
+        e.changed.send_modify(|v| *v += 1);
+    }
+}
+
+#[cfg(test)]
+#[path = "fast_tests.rs"]
+mod tests;

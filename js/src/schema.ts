@@ -16,6 +16,9 @@ import { encodeValue, isInt, type Value } from "./cbor.ts";
 import { isLang, lowerLang } from "./describe-text.ts";
 import { parsePeerId } from "./identity.ts";
 
+/** The only value of `delivery` in the description of a method (7.2, 5.7). */
+export const DELIVERY_FAST = "fast";
+
 /** Position in a value: field names and array or tuple indexes from the outside in. */
 export type SchemaPath = Array<string | number>;
 /** First violation of a schema: where it is and why (`type`, `enum`, `min`, `max`, `missing`, `unknown`, `work`). */
@@ -334,6 +337,8 @@ export function describeFault(d: Value): string | undefined {
 	if (t !== undefined) {
 		if (!isInt(t) || t < 0 || t > 86_400) return "timeoutS: range";
 	}
+	const delivery = get(d, "delivery");
+	if (delivery !== undefined && delivery !== DELIVERY_FAST) return "delivery: value";
 	for (const k of ["desc", "usage"]) {
 		const text = get(d, k);
 		const f = text === undefined ? undefined : textFault(text, []);

@@ -90,6 +90,7 @@ type Service struct {
 	ManifestHash  []byte
 	handlers      map[uint64]ServiceMethod
 	describe      map[any]any
+	fast          []any // IDs of the methods that take fast data (SPEC 5.7), for $fast
 }
 
 // NewService checks the methods and builds manifest and hash.
@@ -106,6 +107,14 @@ func NewService(methods []ServiceMethod) (*Service, error) {
 		if m.Describe != nil {
 			if bad := DescribeFault(m.Describe); bad != "" {
 				return nil, fmt.Errorf("%w: method %s: schema %s", ErrManifest, m.Name, bad)
+			}
+		}
+		if isFast(m) {
+			if m.Kind == KindCall { // its answer has to arrive (SPEC 5.7)
+				return nil, fmt.Errorf("%w: method %s: schema delivery: kind", ErrManifest, m.Name)
+			}
+			if m.Kind != KindOutput && len(s.fast) < maxFastMethods {
+				s.fast = append(s.fast, m.ID)
 			}
 		}
 		ms = append(ms, Method{Name: m.Name, ID: m.ID, Kind: m.Kind})

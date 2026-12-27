@@ -36,9 +36,10 @@ const (
 	MethodDescribe = 4
 	// MethodPresent is $present: hands in further tokens during a connection (SPEC 8.7).
 	MethodPresent = 5
-	MethodPing    = 6       // sign of life while calls are open (SPEC 4, 7.1): [] → null
-	MethodInvite  = 7       // redeem an invitation (PLANUNG EL9)
-	MethodGoaway  = 1 << 20 // NOTIFY [reason]: the sender closes, later CALLs get 421 (PLANUNG VM11)
+	MethodPing    = 6         // sign of life while calls are open (SPEC 4, 7.1): [] → null
+	MethodInvite  = 7         // redeem an invitation (PLANUNG EL9)
+	MethodGoaway  = 1 << 20   // NOTIFY [reason]: the sender closes, later CALLs get 421 (PLANUNG VM11)
+	MethodFast    = 1<<20 + 1 // NOTIFY [* method]: methods of the sender that take fast data (SPEC 5.7)
 	// FirstAppMethodID is the first ID for application methods.
 	FirstAppMethodID = 8
 	// ProtocolIDsFirst to ProtocolIDsLast also belong to the protocol (PLANUNG EL22).

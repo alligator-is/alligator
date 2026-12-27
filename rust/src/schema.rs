@@ -503,6 +503,11 @@ pub fn describe_fault(d: &Value) -> Option<String> {
     {
         return Some("timeoutS: range".into());
     }
+    if let Some(v) = get(d, "delivery")
+        && !matches!(v, Value::Text(t) if t == crate::fast::DELIVERY_FAST)
+    {
+        return Some("delivery: value".into());
+    }
     for k in ["desc", "usage"] {
         if let Some(f) = get(d, k).and_then(|text| text_fault(text, &[])) {
             return Some(format!("{}: {}", schema_path_text(k, &f.path), f.reason));

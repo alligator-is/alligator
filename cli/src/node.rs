@@ -15,6 +15,7 @@ use alligator::app_key::names_of;
 use alligator::cbor::Value;
 use alligator::connmgr::CONNECT_TIMEOUT;
 use alligator::dial_limits::{repeat_pause, system_random};
+use alligator::fast::DELIVERY_FAST;
 use alligator::identity::{create_identity, peer_id_text};
 use alligator::multiaddr::multiaddr_text;
 use alligator::node::write_private;
@@ -634,6 +635,10 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
             .map(|m| m.name.chars().count())
             .max()
             .unwrap_or(0);
+        // only the newest value counts (SPEC 5.7)
+        let fast = |d: Option<&Value>| matches!(d.and_then(|d| get(d, "delivery")), Some(Value::Text(t)) if t == DELIVERY_FAST);
+        let any = list.iter().any(|m| fast(get(&described, &m.name)));
+        let kinds = if any { "source fast".len() } else { 6 };
         // names and texts come from the node: one line each (PLANUNG RA2)
         for m in &list {
             let d = get(&described, &m.name);
@@ -642,10 +647,13 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
                 Some(Value::Text(t)) => on_one_line(method_text(io.lang, &m.name).unwrap_or(t)),
                 _ => String::new(),
             };
-            let kind = KIND_NAMES
+            let mut kind = KIND_NAMES
                 .get(m.kind as usize)
                 .map_or(m.kind.to_string(), |k| k.to_string());
-            io.out(format!("{:<w$}  {kind:<6}  {desc}", on_one_line(&m.name)).trim_end());
+            if fast(d) {
+                kind += " fast";
+            }
+            io.out(format!("{:<w$}  {kind:<kinds$}  {desc}", on_one_line(&m.name)).trim_end());
             // --schema: the schemas from $describe (SPEC 7.2), one line each
             if schema {
                 for k in SCHEMA_KEYS {

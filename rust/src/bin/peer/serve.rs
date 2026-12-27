@@ -1,7 +1,7 @@
 //! Basic roles of the test peer: the server (`serve`) and the client flow (`client`).
 
 use crate::quic::{connect, over_quic, serve_calls};
-use crate::{ADMIN, BURST, MDNS_OFF, PKARR_RELAYS, arg, fail, phase2, service, text};
+use crate::{ADMIN, BURST, MDNS_OFF, PKARR_RELAYS, arg, fail, fast, phase2, service, text};
 use alligator::*;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -161,14 +161,19 @@ pub(crate) async fn serve(
     serve_listener(ln, svc, node()).await
 }
 
+/// What the client does on its connection.
+pub(crate) enum Flow {
+    Calls { measure: bool, his: Option<u64> },
+    Phase2,
+    Fast,
+}
+
 pub(crate) async fn client(
     addr: &str,
     mut cfg: HandshakeConfig<'static>,
     remote: &PeerId,
     mut hello: Hello,
-    measure: bool,
-    phase2: bool,
-    his: Option<u64>,
+    flow: Flow,
 ) {
     let remote: &'static PeerId = Box::leak(Box::new(remote.clone()));
     cfg.remote = Some(remote);
@@ -191,14 +196,21 @@ pub(crate) async fn client(
             ..RpcConfig::default()
         },
     );
-    if phase2 {
-        phase2::client(&c)
-            .await
-            .unwrap_or_else(|e| fail(&format!("Phase 2: {e}")));
-        println!("ok phase2");
-        close_rpc(&c);
-        return;
-    }
+    let (measure, his) = match flow {
+        Flow::Calls { measure, his } => (measure, his),
+        Flow::Phase2 => {
+            phase2::client(&c)
+                .await
+                .unwrap_or_else(|e| fail(&format!("Phase 2: {e}")));
+            println!("ok phase2");
+            return close_rpc(&c);
+        }
+        Flow::Fast => {
+            let seen = fast::client(&c).await;
+            println!("ok fast {}", seen.unwrap_or_else(|e| fail(&e)));
+            return close_rpc(&c);
+        }
+    };
     if let Some(n) = his {
         phase2::his(&c, n).await.unwrap_or_else(|e| fail(&e));
         println!("ok his");
@@ -270,13 +282,10 @@ pub(crate) async fn client(
         invoke_name(&c, "echo", vec![]).await.err().map(|e| e.code) == Some(CODE_BAD_REQUEST),
     );
     let d = describe(&c).await;
-    let want = Value::Map(vec![(
-        text("echo"),
-        Value::Map(vec![(text("desc"), text("returns the argument"))]),
-    )]);
+    let want = Value::Map(vec![(text("desc"), text("returns the argument"))]);
     check(
         &format!("$describe: {d:?}"),
-        d.map(|x| encode_value(&x).ok()) == Ok(encode_value(&want).ok()),
+        matches!(&d, Ok(Value::Map(m)) if m.iter().any(|(k, v)| *k == text("echo") && *v == want)),
     );
     check(
         "callback",

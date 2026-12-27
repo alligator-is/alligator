@@ -1274,6 +1274,15 @@ export const EXAMPLES: Example[] = [
 				],
 				output: "config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/0.0.0.0/tcp/4100,/ip4/0.0.0.0/udp/4100/quic-v1",
 			},
+			{
+				code: [
+					{ file: "main.rs", text: 'describe: Some(json_to_value(&json!({ "desc": "where the players are", "delivery": "fast" }))),' },
+					{ file: "main.go", text: 'Describe: map[string]any{"desc": "where the players are", "delivery": "fast"},' },
+					{ file: "methods.ts", text: 'describe: { desc: "where the players are", delivery: "fast" },' },
+					{ terminal: 2, text: "alligator node methods --own" },
+				],
+				output: "positions  source fast  where the players are",
+			},
 		],
 		test: [
 			{
@@ -1286,7 +1295,7 @@ export const EXAMPLES: Example[] = [
 				output: lines("connections     2", "peer-id         <peer-id>", "…", "", "<device-peer-id> in 127.0.0.1:54810 since=…Z open=0 over=tcp"),
 			},
 		],
-		spec: ["3.2", "5.6", "12.1"],
+		spec: ["3.2", "5.6", "5.7", "12.1"],
 		files: ["interop/load-net.ts"],
 	},
 	{

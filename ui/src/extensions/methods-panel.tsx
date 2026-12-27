@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import {
-	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Switch, Text, tokens,
+	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Switch, Text, tokens, Tooltip,
 } from "@fluentui/react-components"
 import { BookQuestionMarkRegular, BracesRegular, ChevronDownRegular, ChevronRightRegular, PlayRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
@@ -16,7 +16,7 @@ import { ResultView, StreamRunner } from "./method-io.tsx"
 import { CandidatesSection } from "./candidates.tsx"
 import { openHelp } from "./help-view.tsx"
 import { ValueEditor } from "./value-editor.tsx"
-import { filterMethods, methodDesc } from "../services/method-text.ts"
+import { filterMethods, isFast, methodDesc } from "../services/method-text.ts"
 import { draftFrom, draftOf, valueOf, type Draft, type Schema } from "../services/value-form.ts"
 import { CHUNK_MAX } from "../core/identities.ts"
 import { sizeText, wireSize } from "../services/bytes.ts"
@@ -150,6 +150,7 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 				{details ? (
 					<div className={styles.form}>
 						<Caption1 className={styles.hint}>{t("methods.detailsHint", { name: method.name, kind: t("methods.kind." + method.kind) })}</Caption1>
+						{isFast(method) ? <Caption1 className={styles.hint}>{t("methods.fastHint")}</Caption1> : null}
 						{fields ? (
 							<Switch checked={mode === "json"} label={t("methods.asJson")} onChange={(_, d) => switchMode(d.checked ? "json" : "form")} />
 						) : null}
@@ -207,6 +208,11 @@ export function MethodsPanel() {
 					<Text className={styles.name}>{m.name}</Text>
 					{desc ? <Caption1 className={`${styles.hint} ${styles.desc}`}>{desc}</Caption1> : null}
 				</div>
+				{isFast(m) ? (
+					<Tooltip content={t("methods.fastHint")} relationship="description">
+						<Badge size="small" appearance="outline" color="informative">{t("methods.fast")}</Badge>
+					</Tooltip>
+				) : null}
 				<Badge size="small" appearance="tint" color={m.kind === 0 ? "subtle" : "informative"}>{t("methods.kind." + m.kind)}</Badge>
 			</div>
 		)

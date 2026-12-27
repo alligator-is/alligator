@@ -198,6 +198,22 @@ func stepCaller(s CallState, e CallEvent) (CallState, CallStep) {
 	return s, r
 }
 
+// MaySendItem: is the own direction open for items (6.2), credits aside?
+func MaySendItem(s CallState) bool {
+	if s.Callee {
+		return CallActive(s) && s.Kind&KindOutput != 0
+	}
+	return s.Phase == PhaseOpen && s.Kind&KindInput != 0
+}
+
+// MayReceiveItem: is the direction of the other side open for items, credits aside?
+func MayReceiveItem(s CallState) bool {
+	if s.Callee {
+		return s.Phase == PhaseOpen && s.Kind&KindInput != 0
+	}
+	return CallActive(s) && s.Kind&KindOutput != 0
+}
+
 func stepCallee(s CallState, e CallEvent) (CallState, CallStep) {
 	var r CallStep
 	input, output := s.Kind&KindInput != 0, s.Kind&KindOutput != 0

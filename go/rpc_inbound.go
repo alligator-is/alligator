@@ -61,15 +61,19 @@ func waitForPeer(c *RPCConn, held func() bool) {
 	}
 }
 
+func markReceived(c *RPCConn) {
+	c.mu.Lock()
+	c.last = time.Now()
+	c.lastRecv = c.last
+	c.mu.Unlock()
+}
+
 // receive handles a message that came on a lane; false: the connection has ended with an error.
 func receive(c *RPCConn, l *lane, msg []byte) bool {
 	c.lonce.Do(func() { close(c.live) }) // lift the send block (B7)
 	c.SC.live.Store(true)
 	frames, err := DecodeFrames(msg)
-	c.mu.Lock()
-	c.last = time.Now()
-	c.lastRecv = c.last
-	c.mu.Unlock()
+	markReceived(c)
 	ok := err == nil
 	for i := 0; ok && i < len(frames); i++ {
 		ok = onLane(c, l, frames[i]) && handleFrame(c, l, frames[i])
@@ -131,6 +135,9 @@ func handleFrame(c *RPCConn, l *lane, f Frame) bool {
 // applyFrame applies ITEM, DONE, ERROR or CREDIT to a call (c.mu is locked) and returns what
 // to send after unlocking.
 func applyFrame(c *RPCConn, e *callEntry, f Frame) []Frame {
+	if f.Type == FrameItem && e.viaDatagram {
+		return nil // older than what came in a datagram (5.7)
+	}
 	var ev CallEvent
 	switch f.Type {
 	case FrameItem:
@@ -142,18 +149,9 @@ func applyFrame(c *RPCConn, e *callEntry, f Frame) []Frame {
 	default:
 		ev = CallEvent{Type: EvRecvCredit, N: f.N}
 	}
-	// Items of the input stream against input from $describe (7.2): the first violation ends
-	// the call with 400, the handler is cancelled
-	if f.Type == FrameItem && e.input != nil && CallActive(e.st) {
-		if bad := CheckSchema(e.input, f.Value); bad != nil {
-			r := stepEntry(c, e, CallEvent{Type: EvFail, N: CodeBadRequest})
-			e.cancel()
-			for i := range r.Send {
-				if r.Send[i].Type == FrameError {
-					r.Send[i].Message, r.Send[i].HasMessage = SchemaPathText("input", bad.Path)+": "+bad.Reason, true
-				}
-			}
-			return r.Send
+	if f.Type == FrameItem {
+		if answer, bad := refuseInput(c, e, f); bad {
+			return answer
 		}
 	}
 	r := stepEntry(c, e, ev)
@@ -161,6 +159,26 @@ func applyFrame(c *RPCConn, e *callEntry, f Frame) []Frame {
 		e.final.err = NewCallError(r.App.Code, f.Message)
 	}
 	return r.Send
+}
+
+// refuseInput checks an item of the input stream against input from $describe (7.2): the first violation
+// ends the call with 400, the handler is cancelled. c.mu is locked.
+func refuseInput(c *RPCConn, e *callEntry, f Frame) ([]Frame, bool) {
+	if e.input == nil || !CallActive(e.st) {
+		return nil, false
+	}
+	bad := CheckSchema(e.input, f.Value)
+	if bad == nil {
+		return nil, false
+	}
+	r := stepEntry(c, e, CallEvent{Type: EvFail, N: CodeBadRequest})
+	e.cancel()
+	for i := range r.Send {
+		if r.Send[i].Type == FrameError {
+			r.Send[i].Message, r.Send[i].HasMessage = SchemaPathText("input", bad.Path)+": "+bad.Reason, true
+		}
+	}
+	return r.Send, true
 }
 
 // describeAnswer: $describe (7.2), one text at each place, in the language the caller names.
@@ -281,7 +299,7 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &callEntry{id: f.ID, lane: l, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"], quiet: m.Quiet, load: CountsAsLoad(m.Name)}
+	e := &callEntry{id: f.ID, lane: l, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"], quiet: m.Quiet, load: CountsAsLoad(m.Name), fast: isFast(m)}
 	if !c.cfg.SkipOutputCheck {
 		e.item, e.result = m.Describe["item"], m.Describe["result"]
 	}
@@ -301,12 +319,18 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 		e.cancel = func() { t.Stop(); cancel() }
 	}
 	c.in[f.ID], l.call = e, e
+	if l.stream != nil {
+		c.fast.calls[l.stream.ID] = e
+	}
 	var answer []Frame
 	for _, x := range held {
 		answer = append(answer, applyFrame(c, e, x)...)
 	}
 	c.mu.Unlock()
 	auditCall(c, m.Name)
+	if e.fast && m.Kind&KindInput != 0 {
+		tellFast(c)
+	}
 	sendAll(c, l, answer)
 	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c, guest: guest})
 	return true
@@ -404,6 +428,10 @@ func handleNotify(c *RPCConn, f Frame) {
 		onGoaway(c, f.Args) // protocol: always, also before admission
 		return
 	}
+	if f.Method == MethodFast {
+		onFast(c, f.Args)
+		return
+	}
 	m, ok := c.svc.handlers[f.Method]
 	if !ok || m.Kind != KindNotify {
 		return
@@ -428,6 +456,9 @@ func handleNotify(c *RPCConn, f Frame) {
 	c.notes++
 	c.mu.Unlock()
 	auditCall(c, m.Name)
+	if isFast(m) {
+		tellFast(c)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	limit, own := timeoutOf(m)
 	if !own {

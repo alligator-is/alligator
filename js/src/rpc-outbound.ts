@@ -5,6 +5,7 @@
 import { callWithId, encodeFrames } from "./frames.ts";
 import { encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
+import { notifyFast } from "./fast.ts";
 import { EMPTY_MANIFEST_HASH } from "./hello.ts";
 import { cacheGet, cachePut, findMethod, KIND, METHOD, verifyManifest, type Method } from "./manifest.ts";
 import { MAX_PLAINTEXT, mayInitiate } from "./secure.ts";
@@ -45,9 +46,11 @@ export async function notifyId(c: RpcConn, method: number, args: Value[] = [], s
 	const b = encodeFrames([{ type: "notify", method, args }]);
 	if (b.length > MAX_PLAINTEXT) throw alligatorError("value", "NOTIFY larger than 65519 bytes");
 	await waitLive(c, signal);
-	if (!(await roomToSend(c, signal))) throw abortReason(signal);
+	const fast = c.peerFast?.has(method);
+	if (!fast && !(await roomToSend(c, signal))) throw abortReason(signal);
 	checkOpen(c);
-	sendEncoded(c, b);
+	if (fast) notifyFast(c, b);
+	else sendEncoded(c, b);
 }
 
 /** Sends a NOTIFY by the method's name. */
@@ -96,7 +99,7 @@ export async function openCall(c: RpcConn, method: number, kind: number, args: V
 	checkOpen(c);
 	let id = c.sc.initiator ? 1 : 0;
 	while (c.out.has(id)) id += 2; // smallest free ID (SPEC 6.1)
-	const e: CallEntry = { id, callee: false, st: newCallState(false, kind, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
+	const e: CallEntry = { id, method, callee: false, st: newCallState(false, kind, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
 	c.out.set(id, e);
 	sendEncoded(c, callWithId(b, id));
 	return e;

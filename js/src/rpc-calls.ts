@@ -4,6 +4,7 @@
  */
 import type { Value } from "./cbor.ts";
 import type { AlligatorError } from "./errors.ts";
+import type { Newest } from "./fast.ts";
 import { stepCall, type CallEvent, type CallState, type CallStep } from "./callstate.ts";
 import type { RpcConn } from "./rpc.ts";
 import { callError } from "./rpc-service.ts";
@@ -17,6 +18,7 @@ import { sendEncoded, sendFrame } from "./outbox.ts";
 export type CallEntry = {
 	readonly id: number;
 	readonly callee: boolean;
+	readonly method: number;
 	st: CallState;
 	/** received ITEMs; at most as many as credits are granted */
 	items: Value[];
@@ -48,6 +50,10 @@ export type CallEntry = {
 	ac?: AbortController;
 	/** callee: longest wait for credits when sending (LB4); 0 = none */
 	sendTimeoutMs?: number;
+	/** callee: an own method for fast data (5.7) */
+	fast?: boolean;
+	/** an own fast item that waits; somebody sends it */
+	newest?: Newest;
 };
 
 /**

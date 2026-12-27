@@ -82,6 +82,8 @@ export const IT: Record<string, string> = {
 	"methods.kind.2": "ricezione",
 	"methods.kind.3": "bidirezionale",
 	"methods.kind.4": "messaggio",
+	"methods.fast": "veloce",
+	"methods.fastHint": "Veloce: conta solo il valore più recente, alcuni possono mancare.",
 	"methods.args": "Argomenti (lista JSON)",
 	"methods.call": "Prova",
 	"methods.details": "Dettagli tecnici",

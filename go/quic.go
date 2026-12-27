@@ -111,6 +111,7 @@ func quicConfig() *quic.Config {
 		MaxConnectionReceiveWindow:     QUICWindow,
 		MaxIncomingStreams:             QUICStreams,
 		MaxIncomingUniStreams:          -1,
+		EnableDatagrams:                true, // for fast data (SPEC 5.7)
 	}
 }
 

@@ -286,6 +286,8 @@ export type MethodInfo = {
 	input?: unknown
 	item?: unknown
 	result?: unknown
+	/** "fast": only the newest value counts, single ones may be missing (SPEC 5.7). */
+	delivery?: string
 }
 
 // ---------------------------------------------------------------------------------------------------------

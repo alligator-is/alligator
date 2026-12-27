@@ -21,6 +21,8 @@
  *   65 concurrent calls (exactly one gets 429).
  * - Stream bytes: 100 × "hi" in a source stream through the counting proxy, as the
  *   difference to 0 items: Noise messages and bytes server → client.
+ * - Fast data (SPEC 5.7, methods in js/src/bin/fast.ts): items and NOTIFYs of methods with
+ *   `delivery: "fast"`; over TCP they take the usual way. With datagrams: interop/quic.ts.
  *
  * In addition, per server with raw frames from TypeScript: a credit violation (17 items without
  * credit) yields ERROR 400; after a cancel exactly one final ERROR 499 arrives,
@@ -256,6 +258,13 @@ async function checkPhase2(client: Lang, s: Server): Promise<Cell> {
 	return { ok, text: ok ? "ok" : "ERROR", detail: r.out };
 }
 
+/** Fast data without datagrams (5.7): over TCP everything goes the usual way, and nothing is missing. */
+async function checkFast(client: Lang, s: Server): Promise<Cell> {
+	const r = await runClient(client, s.port, ["--remote", s.peerId, "--profile", s.profile, "--fast"], 30_000);
+	const ok = r.code === 0 && r.out === "ok fast datagrams=false missing=0";
+	return { ok, text: ok ? "ok" : "ERROR", detail: r.out };
+}
+
 /** Limit for 100 items "hi": the credits allow 16 + 8 per CREDIT, batched. */
 const MAX_STREAM_MESSAGES = 20;
 
@@ -356,7 +365,7 @@ async function checkLoad(s: Server): Promise<Cell> {
 }
 
 build();
-const checks = ["Calls", "Bytes level 0", "Bytes level 1", "Negative", "Phase 2", "Stream bytes"];
+const checks = ["Calls", "Bytes level 0", "Bytes level 1", "Negative", "Phase 2", "Stream bytes", "Fast data"];
 const raw: Array<{ profile: Profile; server: Lang; cell: Cell; load?: Cell }> = [];
 const profiles: Profile[] = process.argv.includes("--classic") ? ["classic"] : process.argv.includes("--pq") ? ["pq"] : ["classic", "pq"];
 const rows: Array<{ profile: Profile; server: Lang; client: Lang; cells: Cell[] }> = [];
@@ -379,6 +388,7 @@ for (const profile of profiles) {
 						await checkNegative(client, withTokens),
 						await checkPhase2(client, withTokens),
 						await checkStreamBytes(client, noTokens),
+						await checkFast(client, withTokens),
 					],
 				});
 			}

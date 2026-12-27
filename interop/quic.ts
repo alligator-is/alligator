@@ -166,10 +166,39 @@ async function garbageAt(server: Lang, s: Server): Promise<void> {
 	report(!bad && runs.every((r) => r.ok), `${server}: 4000 packets of garbage while others connect: ${bad ?? runs.map((r) => (r.ok ? "ok" : r.out)).join(", ")}`);
 }
 
+/** Loses, doubles and delays packets, a tenth each: whoever comes later is overtaken. */
+function badWay(send: () => void): void {
+	const chance = Math.random();
+	if (chance < 0.1) return;
+	if (chance < 0.2) return void setTimeout(send, 15);
+	if (chance < 0.3) send();
+	send();
+}
+
+/** Fast data (SPEC 5.7) in datagrams, straight and over a bad line. */
+async function fast(server: Lang): Promise<void> {
+	await Promise.all(
+		profiles.map(async (profile) => {
+			const s = await startServer(server, profile, ["--quic", "--listen"]);
+			const line = await relay(s.port, false, badWay);
+			for (const from of langs) {
+				for (const [port, how] of [[s.port, "fast data"], [line.port, "fast data over a bad line"]] as const) {
+					const r = await client(from, profile, port, s.peer, ["--fast"], ["--quic", "--connect"]);
+					const missing = Number(/^ok fast datagrams=true missing=(\d+)$/.exec(r.out)?.[1] ?? NaN);
+					report(r.ok && (port === s.port ? missing >= 0 : missing > 0), `${from} → ${server}, ${profile}: ${how}: ${r.out}`);
+				}
+			}
+			await sleep(50); // delayed packets
+			s.child.kill();
+			line.close();
+		}),
+	);
+}
+
 type Relay = { port: number; retries: number; answered: Map<number, number>; close: () => void };
 
 /** Passes packets on to the server, from a port for each address; counts `Retry` packets and notes the first answer to each. */
-async function relay(to: number, silent: boolean): Promise<Relay> {
+async function relay(to: number, silent: boolean, pass = (send: () => void) => send()): Promise<Relay> {
 	const front = await udp();
 	const ways = new Map<number, Promise<Socket>>();
 	const r: Relay = {
@@ -186,13 +215,13 @@ async function relay(to: number, silent: boolean): Promise<Relay> {
 		back.on("message", (m) => {
 			if (m[0]! >> 4 === 0xf) r.retries++;
 			else if (!r.answered.has(from)) r.answered.set(from, performance.now());
-			if (!silent) front.send(m, from, "127.0.0.1");
+			if (!silent) pass(() => front.send(m, from, "127.0.0.1"));
 		});
 		return back;
 	};
 	front.on("message", (m, { port }) => {
 		if (!ways.has(port)) ways.set(port, way(port));
-		void ways.get(port)!.then((s) => s.send(m, to, "127.0.0.1"));
+		void ways.get(port)!.then((s) => pass(() => s.send(m, to, "127.0.0.1")));
 	});
 	return r;
 }
@@ -222,8 +251,9 @@ async function halfOpen(server: Lang, dialing: Lang): Promise<void> {
 }
 
 if (!process.argv.includes("--no-build")) build();
-console.log("QUIC between Go and Rust (PLANUNG QU4.3, QU4.4)");
+console.log("QUIC between Go and Rust (PLANUNG QU3, QU4.3, QU4.4)");
 await Promise.all(langs.map(calls));
+await Promise.all(langs.map(fast));
 await Promise.all(
 	profiles.flatMap((profile) =>
 		langs.map(async (server) => {

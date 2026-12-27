@@ -70,6 +70,7 @@ func main() {
 	tokens := flag.Int("tokens", 1, "number of token-refs in the HELLO")
 	measure := flag.Bool("measure", false, "only echo(\"hi\") cold and warm")
 	phase2 := flag.Bool("phase2", false, "flow for phase 2 (streams, NOTIFY, cancellation, limits)")
+	fast := flag.Bool("fast", false, "flow for fast data (5.7)")
 	hisN := flag.Int("his", -1, "only read n × \"hi\" as a source (byte counting)")
 	configPath := flag.String("config", "", "node.json (PLANUNG 3.2): seed, appKey, profile and address from the file")
 	check := flag.Bool("check", false, "with -config: only check and print one line")
@@ -338,7 +339,7 @@ func main() {
 			fmt.Println("ok access")
 			return
 		}
-		client(*connect, cfg, local, *measure, *phase2, *hisN)
+		client(*connect, cfg, local, *measure, *phase2, *fast, *hisN)
 	default:
 		fail("specify -listen, -connect or -local")
 	}
@@ -373,7 +374,7 @@ func service() *alligator.Service {
 		{Name: "callback", ID: 9, Handler: func(ctx context.Context, c alligator.Request) (any, error) {
 			return alligator.InvokeName(ctx, c.Conn, "echo", c.Args)
 		}},
-	}, append(phase2Methods(), append(exampleMethods(), append(balanceMethods(), adminMethods()...)...)...)...))
+	}, append(fastMethods(), append(phase2Methods(), append(exampleMethods(), append(balanceMethods(), adminMethods()...)...)...)...)...))
 	if err != nil {
 		fail(err.Error())
 	}

@@ -3,6 +3,7 @@
 use crate::callstate::{CallEvent, call_active, new_call_state};
 use crate::cbor::Value;
 use crate::describe_text::{describe_lang, descriptions_in};
+use crate::fast::{Newest, on_fast, tell_fast};
 use crate::frames::{Frame, decode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
 use crate::lanes::{LaneRef, break_off, end_soon, on_lane, own_lanes, wait_for_room};
@@ -11,7 +12,8 @@ use crate::manifest::{
     METHOD_TOKEN,
 };
 use crate::manifest::{
-    KIND_OUTPUT, METHOD_GOAWAY, METHOD_INVITE, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS,
+    KIND_OUTPUT, METHOD_FAST, METHOD_GOAWAY, METHOD_INVITE, METHOD_LOOKUP, METHOD_PING,
+    METHOD_REVOCATIONS,
 };
 use crate::noise::decrypt;
 use crate::outbox::{encode_fitting, send_all};
@@ -19,15 +21,15 @@ use crate::quic::quic_closed;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
     CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, RpcConn, close_rpc,
-    own_id, step_done, step_encoded, step_entry, step_locked,
+    mark_received, own_id, step_done, step_encoded, step_entry, step_locked,
 };
 use crate::rpc_access::{
     Right, audit_call, guest_from, invite_answer, lookup_handler, may_fetch, present_answer,
     refuse_right, revocations_answer, right_to, right_to_load, runs_unadmitted, token_answer,
 };
 use crate::rpc_service::{
-    Call, CallError, Handler, Input, Output, call_error, handler, handler_kind, sendable_code,
-    stream_handler,
+    Call, CallError, Handler, Input, Output, Service, call_error, handler, handler_kind,
+    sendable_code, stream_handler,
 };
 use crate::stream::{Stream, check_result};
 use crate::transport::BoxStream;
@@ -35,7 +37,6 @@ use crate::transport::{TransportError, read_frame};
 use crate::waiting::{hold_call, hold_frame, take_waiting};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 use tokio::io::ReadHalf;
 use tokio::sync::watch;
 
@@ -86,11 +87,7 @@ pub(crate) async fn read_loop(
 /// Handles a message that came on a lane; false: the connection has ended with an error.
 pub(crate) fn receive(c: &RpcConn, l: &LaneRef, msg: &[u8]) -> bool {
     c.live.send_replace(true); // lift the send block (B7)
-    {
-        let mut st = c.state.lock().unwrap();
-        st.last = Instant::now();
-        st.last_recv = st.last;
-    }
+    mark_received(c);
     let ok = decode_frames(msg).is_ok_and(|frames| {
         let mut frames = frames.into_iter();
         frames.all(|f| on_lane(c, l, &f) && handle_frame(c, l, f))
@@ -129,6 +126,9 @@ fn handle_frame(c: &RpcConn, l: &LaneRef, f: Frame) -> bool {
     };
     match found {
         Ok((Some(e), f)) if Arc::ptr_eq(&e.lane, l) => {
+            if matches!(f, Frame::Item { .. }) && e.data.lock().unwrap().last_datagram.is_some() {
+                return true; // older than what came in a datagram (5.7)
+            }
             let (ev, message) = frame_event(&e, f);
             let failed = matches!(ev, CallEvent::Fail(_));
             step_entry(c, &e, ev, message);
@@ -148,15 +148,9 @@ fn handle_frame(c: &RpcConn, l: &LaneRef, f: Frame) -> bool {
 fn frame_event(e: &EntryRef, f: Frame) -> (CallEvent, Option<String>) {
     match f {
         Frame::Item { value, .. } => {
-            if let Some(schema) = &e.input
-                && call_active(&e.data.lock().unwrap().st)
-                && let Some(bad) = crate::schema::check_schema(schema, &value)
+            if call_active(&e.data.lock().unwrap().st)
+                && let Some(msg) = input_fault(e, &value)
             {
-                let msg = format!(
-                    "{}: {}",
-                    crate::schema::schema_path_text("input", &bad.path),
-                    bad.reason
-                );
                 return (CallEvent::Fail(CODE_BAD_REQUEST), Some(msg));
             }
             (CallEvent::RecvItem(value), None)
@@ -170,24 +164,35 @@ fn frame_event(e: &EntryRef, f: Frame) -> (CallEvent, Option<String>) {
     }
 }
 
-fn abort_handler(e: &EntryRef) {
+/// What is wrong with an item of the input stream according to `input` from $describe (7.2).
+pub(crate) fn input_fault(e: &EntryRef, value: &Value) -> Option<String> {
+    let bad = crate::schema::check_schema(e.input.as_ref()?, value)?;
+    let place = crate::schema::schema_path_text("input", &bad.path);
+    Some(format!("{place}: {}", bad.reason))
+}
+
+pub(crate) fn abort_handler(e: &EntryRef) {
     if let Some(t) = &e.data.lock().unwrap().task {
         t.abort();
     }
 }
 
+/// `own`: the service at the callee.
 pub(crate) fn new_entry(
     lane: LaneRef,
     id: u64,
-    callee: bool,
+    method: u64,
     kind: u8,
-    input: Option<Value>,
+    own: Option<&Service>,
 ) -> EntryRef {
+    let callee = own.is_some();
     Arc::new(Entry {
         lane,
         id,
         callee,
-        input,
+        method,
+        fast: own.is_some_and(|s| s.fast.contains(&method)),
+        input: own.and_then(|s| s.inputs.get(&method).cloned()),
         data: Mutex::new(EntryData {
             st: new_call_state(callee, kind, id),
             items: VecDeque::new(),
@@ -204,6 +209,8 @@ pub(crate) fn new_entry(
             send_timeout: None,
             quiet: false,
             load: false,
+            newest: Newest::default(),
+            last_datagram: None,
         }),
         changed: watch::Sender::new(0),
     })
@@ -380,13 +387,8 @@ pub(crate) fn handle_call(
         conn: c.clone(),
         guest,
     };
-    let e = new_entry(
-        l.clone(),
-        id,
-        true,
-        handler_kind(&h),
-        c.service.inputs.get(&method).cloned(),
-    );
+    let kind = handler_kind(&h);
+    let e = new_entry(l.clone(), id, method, kind, Some(&c.service));
     if c.check_output {
         let mut d = e.data.lock().unwrap();
         d.item_schema = c.service.items.get(&method).cloned();
@@ -432,6 +434,9 @@ pub(crate) fn handle_call(
     e.data.lock().unwrap().task = Some(inner.abort_handle());
     st.starting.retain(|x| *x != id);
     st.inbound.insert(id, e.clone());
+    if l.single {
+        c.fast.lock().unwrap().calls.insert(l.number, e.clone());
+    }
     let mut steps = Vec::new();
     if waited {
         for f in take_waiting(c, &mut st, id) {
@@ -445,6 +450,9 @@ pub(crate) fn handle_call(
         }
     }
     drop(st);
+    if e.fast && kind & KIND_INPUT != 0 {
+        tell_fast(c);
+    }
     for (r, message) in steps {
         step_done(c, &e, &r, message);
     }
@@ -551,9 +559,12 @@ fn check_args(
     (args, e)
 }
 
-fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
+pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
     if method == METHOD_GOAWAY {
         return on_goaway(c, &args); // protocol: always, also before admission
+    }
+    if method == METHOD_FAST {
+        return on_fast(&mut c.fast.lock().unwrap(), &args);
     }
     let Some((name, Handler::Notify(f))) = c.service.handlers.get(&method).cloned() else {
         return;
@@ -593,6 +604,9 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
     st.notes.insert(n, task.abort_handle());
     drop(st);
     audit_call(c, &name);
+    if c.service.fast.contains(&method) {
+        tell_fast(c);
+    }
     let deadline = c
         .service
         .timeouts

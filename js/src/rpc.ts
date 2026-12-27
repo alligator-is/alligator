@@ -31,6 +31,7 @@ export { DEFAULT_WRITE_TIMEOUT_MS, MAX_WAITING, SEND_HIGH, waitingBytes } from "
 export { DEFAULT_DRAIN_GRACE_MS, valueSize, bufferedBytes, openCalls, loadCalls, drainRpc, GOAWAY, sendGoaway, goawayRpc, goingAway } from "./goaway.ts";
 export { type RpcParts, installRpcParts, admitIfTokens, fetchTokens, INVITE_REST_MS, lookupPeer, presentTokens, showsTokens, MAX_REVOCATIONS_PER_POLL, pollRevocations } from "./rpc-access.ts";
 
+export { hasDatagrams, MAX_FAST_FRAME } from "./fast.ts";
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
 
 /** Default limit of open incoming calls per connection (SPEC 6.5). */
@@ -191,6 +192,10 @@ export type RpcConn = {
 	goawaySent?: number;
 	/** Reason of the other side's `$goaway`, once received: no new own calls here. */
 	goawayRecv?: number;
+	/** Own `$fast` sent (5.7). */
+	fastTold?: boolean;
+	/** From `$fast` of the other side: its methods that take fast data. */
+	peerFast?: Set<number>;
 	/** Called once when one side says `$goaway` (for the connection manager, VM13). */
 	onGoingAway?: () => void;
 	/** Settles once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10). */
@@ -351,7 +356,7 @@ function pingWanted(c: RpcConn): boolean {
 async function ping(c: RpcConn): Promise<void> {
 	let id = c.sc.initiator ? 1 : 0;
 	while (c.out.has(id)) id += 2;
-	const e: CallEntry = { id, callee: false, st: newCallState(false, KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
+	const e: CallEntry = { id, method: METHOD.ping, callee: false, st: newCallState(false, KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
 	c.pingId = id;
 	c.out.set(id, e);
 	sendFrame(c, { type: "call", id, method: METHOD.ping, args: [] });

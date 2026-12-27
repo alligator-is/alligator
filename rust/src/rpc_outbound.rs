@@ -5,6 +5,7 @@ use crate::access::Access;
 use crate::callstate::{CallEvent, call_active};
 use crate::cbor::Value;
 use crate::describe_text::STANDARD_LANG;
+use crate::fast::{notify_fast, peer_takes_fast};
 use crate::frames::{Frame, MAX_FRAME_UINT, call_with_id};
 use crate::goaway::going_away;
 use crate::identity::PeerId;
@@ -50,9 +51,15 @@ pub async fn notify_id(c: &RpcConn, method: u64, args: Vec<Value>) -> Result<(),
         return Err(call_error(CODE_BAD_REQUEST, Some("NOTIFY not encodable")));
     };
     wait_live(c).await?;
-    room_to_send(c, &c.lane).await; // not more than the peer takes (6.5)
+    let fast = peer_takes_fast(c, method);
+    if !fast {
+        room_to_send(c, &c.lane).await; // not more than the peer takes (6.5)
+    }
     if going_away(c) || rpc_closed(c) {
         return Err(not_sent(c));
+    }
+    if fast {
+        return notify_fast(c, &f, b);
     }
     let sent = queue_encoded(c, &mut c.state.lock().unwrap(), &c.lane, &f, b);
     if !sent {
@@ -120,11 +127,14 @@ pub(crate) async fn open_call_with(
             id += 2; // smallest free ID (SPEC 6.1)
         }
         start_call(c, &mut st, &lane, recv, id, slot.is_some());
-        let e = new_entry(lane.clone(), id, false, kind, None);
+        let e = new_entry(lane.clone(), id, method, kind, None);
         e.data.lock().unwrap().slot = slot.is_some();
         slot.into_iter().for_each(|p| p.forget()); // `free_slot` gives it back
         e.data.lock().unwrap().quiet = quiet;
         st.out.insert(id, e.clone());
+        if lane.single {
+            c.fast.lock().unwrap().calls.insert(lane.number, e.clone());
+        }
         if own_lanes(c) && c.initiator && !st.greeted {
             // the other side takes streams only after a message on the first one (5.6)
             queue_frame(c, &mut st, &c.lane, &Frame::Pad(Vec::new()));

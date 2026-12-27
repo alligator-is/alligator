@@ -109,6 +109,22 @@ pub fn call_active(s: &CallState) -> bool {
     matches!(s.phase, CallPhase::Open | CallPhase::InputClosed)
 }
 
+/// Is the own direction open for items (6.2), credits aside?
+pub fn may_send_item(s: &CallState) -> bool {
+    match s.callee {
+        true => call_active(s) && s.kind & KIND_OUTPUT != 0,
+        false => s.phase == CallPhase::Open && s.kind & KIND_INPUT != 0,
+    }
+}
+
+/// Is the direction of the other side open for items, credits aside?
+pub fn may_receive_item(s: &CallState) -> bool {
+    match s.callee {
+        true => s.phase == CallPhase::Open && s.kind & KIND_INPUT != 0,
+        false => call_active(s) && s.kind & KIND_OUTPUT != 0,
+    }
+}
+
 fn add_credit(a: u64, n: u64) -> u64 {
     a.saturating_add(n).min(MAX_FRAME_UINT)
 }

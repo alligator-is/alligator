@@ -256,6 +256,40 @@ Output:
 config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/0.0.0.0/tcp/4100,/ip4/0.0.0.0/udp/4100/quic-v1
 ```
 
+### 6. When only the newest value counts
+
+With movements in a game or with readings nobody should wait for a lost value once there is a newer one. One entry in the description of the method is enough: `delivery` with the value `fast`, for streams and notify. Over QUIC every item then goes on its own and is not sent again. It can be missing, even the last one, but never comes twice and never in the wrong order; with its frame it has at most 1024 bytes. What has to arrive belongs in the result or in another method. In a measurement with Go 5 of 100 packets were lost, and there and back they took 40 ms: 99 of 100 ordinary items were at most 119 ms old when they arrived, fast ones 21 ms. Over TCP, WebSocket and with Node.js everything still goes through the connection in order, only the sender does not wait: a new item takes the place of one that has not gone out yet. This comes with the alpha after `2.0.0-alpha.2`.
+
+`main.rs`:
+
+```rust
+describe: Some(json_to_value(&json!({ "desc": "where the players are", "delivery": "fast" }))),
+```
+
+`main.go`:
+
+```go
+Describe: map[string]any{"desc": "where the players are", "delivery": "fast"},
+```
+
+`methods.ts`:
+
+```ts
+describe: { desc: "where the players are", delivery: "fast" },
+```
+
+Terminal 2:
+
+```sh
+alligator node methods --own
+```
+
+Output:
+
+```text
+positions  source fast  where the players are
+```
+
 ## Test it
 
 ### Without UDP it takes TCP
@@ -303,6 +337,7 @@ target/
 
 - [SPEC 3.2 QUIC](../../spec/SPEC.en.md#32-quic)
 - [SPEC 5.6 Calls over several streams (since 0.160)](../../spec/SPEC.en.md#56-calls-over-several-streams-since-0160)
+- [SPEC 5.7 Schnelle Daten (seit 0.187)](../../spec/SPEC.md#57-schnelle-daten-seit-0187)
 - [SPEC 12.1 Connection manager](../../spec/SPEC.en.md#121-connection-manager)
 - In the repository: [`interop/load-net.ts`](../../interop/load-net.ts)
 

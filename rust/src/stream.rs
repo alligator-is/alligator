@@ -3,6 +3,7 @@
 
 use crate::callstate::{CallEvent, CallPhase, LocalError, call_active};
 use crate::cbor::Value;
+use crate::fast::{send_fast, sends_fast};
 use crate::frames::Frame;
 use crate::goaway::release_bytes;
 use crate::manifest::{KIND_DUPLEX, KIND_INPUT, find_method};
@@ -56,7 +57,7 @@ pub async fn open_stream_name(
 
 /// Error when an action is no longer possible: the error of the call, after cancellation 499,
 /// otherwise 400 "stream closed".
-fn end_error(e: &Entry, d: &EntryData) -> CallError {
+pub(crate) fn end_error(e: &Entry, d: &EntryData) -> CallError {
     match &d.result {
         Some(Err(err)) => err.clone(),
         _ if !call_active(&d.st) && (e.callee || d.st.phase == CallPhase::Aborting) => {
@@ -66,7 +67,9 @@ fn end_error(e: &Entry, d: &EntryData) -> CallError {
     }
 }
 
-/// Sends an ITEM. Without credit it waits until the other side sends CREDIT (SPEC 6.3).
+/// Sends an ITEM. Without credit it waits until the other side sends CREDIT (SPEC 6.3). Items of a method
+/// with `"delivery": "fast"` never wait: a newer one takes the place of one that could not go out yet
+/// (SPEC 5.7, fast.rs).
 /// The callee checks the item against `item` first (9.3); after a violation every send
 /// returns the same error.
 pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
@@ -91,6 +94,9 @@ pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
     let Frame::Item { value, .. } = item else {
         unreachable!()
     };
+    if sends_fast(&s.c, &s.e) {
+        return send_fast(s, value, b);
+    }
     // callee: waiting for credits longer than the maximum duration ends the call (LB4)
     let until = if s.e.callee {
         s.e.data
@@ -148,12 +154,12 @@ pub fn stream_close_send(s: &Stream) -> Result<(), CallError> {
 pub async fn stream_recv(s: &Stream) -> Result<Option<Value>, CallError> {
     loop {
         let mut rx = s.e.changed.subscribe();
-        let item = {
+        let (item, credits) = {
             let mut d = s.e.data.lock().unwrap();
             if let Some(f) = &d.out_fault {
                 return Err(f.clone());
             }
-            match d.items.pop_front() {
+            let item = match d.items.pop_front() {
                 Some(v) => {
                     let n = d.sizes.pop_front().unwrap_or(0);
                     release_bytes(&s.c, &mut d, n);
@@ -173,10 +179,13 @@ pub async fn stream_recv(s: &Stream) -> Result<Option<Value>, CallError> {
                     }
                     None
                 }
-            }
+            };
+            (item, d.last_datagram.is_none())
         };
         if let Some(v) = item {
-            step_entry(&s.c, &s.e, CallEvent::Consumed, None);
+            if credits {
+                step_entry(&s.c, &s.e, CallEvent::Consumed, None); // not for datagrams
+            }
             if !s.e.callee {
                 let fault = {
                     let mut d = s.e.data.lock().unwrap();

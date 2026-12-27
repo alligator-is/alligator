@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.186)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.187)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1600,6 +1600,9 @@ einen Knoten aufrufen, mit demselben Wettlauf (12.1) und von einem eigenen Port.
 - **Metadaten-Stufe 2** (5.3) gibt es über QUIC nicht: Der Knoten wählt dann nicht darüber, und eine Adresse dafür
   in `listen` ist ein Fehler (`conflict`). QUIC schickt eigene Pakete zwischen denen im festen Takt.
 - **Fenster:** 4 MB je Stream und 8 MB je Verbindung (9.2), höchstens 256 offene Streams der Gegenseite.
+- **Datagramme** (RFC 9221, seit 0.187) tragen Daten, bei denen nur der neueste Wert zählt (5.7). Ein Knoten SOLL sie
+  annehmen und sagt das mit dem Transport-Parameter `max_datagram_frame_size`, mindestens 1200. Fehlt er bei der
+  Gegenseite, sendet er ihr keine.
 
 ## 4. Handshake (Noise IK)
 
@@ -2105,7 +2108,7 @@ lokalen Transport und WebSocket ändert sich nichts.
 Anwendung die Items eines Aufrufs nicht ab, warten die anderen Aufrufe nicht mit. Frames, IDs und Regeln aus
 Abschnitt 6 bleiben gleich, dazu kommt:
 
-- **Erster Stream:** Nach dem Handshake trägt er nur `NOTIFY` (auch `$goaway`, 6.6) und `PAD`.
+- **Erster Stream:** Nach dem Handshake trägt er nur `NOTIFY` (auch `$goaway`, 6.6, und `$fast`, 5.7) und `PAD`.
 - **Ein Stream je Aufruf** (kind 0 bis 3, auch bei Protokoll-Methoden): Der Aufrufer öffnet ihn und sendet darauf
   zuerst `CALL`. Alle weiteren Frames des Aufrufs, in beide Richtungen, gehen über denselben Stream, dazu
   höchstens `PAD`.
@@ -2131,6 +2134,61 @@ Abschnitt 6 bleiben gleich, dazu kommt:
   Aufrufe offen haben, auch wenn er die 64 aus 6.5 anhebt: Die übrigen braucht er für den ersten Stream und für
   `$ping`. Denn eine Gegenseite DARF beendete Streams gesammelt freigeben, spätestens wenn es 25 sind.
 - **Bündelung** (5) gibt es nur innerhalb eines Streams.
+- **Schnelle Daten** gehen an den Streams vorbei in Datagrammen (5.7, seit 0.187).
+
+### 5.7 Schnelle Daten (seit 0.187)
+
+Bei Bewegungen in einem Spiel oder Messwerten zählt nur der neueste Wert. Geht einer verloren, soll niemand auf
+seine Wiederholung warten. Wer eine Methode anbietet, sagt das in ihrer Beschreibung: `"delivery": "fast"` (7.2).
+Fehlt die Angabe, ist alles zuverlässig wie bisher.
+
+- **Was schnell ist:** die `ITEM`s ihrer Streams, in beide Richtungen, und bei kind 4 ihre `NOTIFY`s. `CALL`, `DONE`,
+  `ERROR` und Ergebnisse bleiben immer zuverlässig. Bei kind 0 ist die Angabe ein Fehler beim Anlegen des Dienstes.
+- **Was die Anwendung erwarten darf:** Schnelle Items und `NOTIFY`s können fehlen, auch die letzten vor dem Ende
+  eines Aufrufs. Items kommen nie doppelt und nie in falscher Reihenfolge, `NOTIFY`s nie doppelt. Was ankommen
+  MUSS, gehört ins Ergebnis oder in eine Methode ohne diese Angabe.
+- **Größe:** Der Frame eines schnellen Items oder `NOTIFY` hat höchstens 1024 Byte, gleich über welchen Transport. Ein
+  größerer ist beim Senden ein lokaler Fehler; er wird nie aufgeteilt.
+- **Der Aufrufer erfährt es** über `$fast [* methode]` (7.1), die IDs aller Methoden mit dieser Angabe, die eine Eingabe
+  haben oder kind 4. Der Knoten sendet das `NOTIFY` einmal je Verbindung, sobald der Peer zum ersten Mal eine davon
+  aufrufen durfte (8.5). Verbindungen, die keine brauchen, kosten so kein Byte. Bis es da ist, sendet der Aufrufer
+  zuverlässig; danach gilt es auch für Aufrufe, die schon laufen. Für die Items des Aufgerufenen braucht es nichts,
+  er kennt seine Methoden.
+
+**Über QUIC** gehen sie in Datagrammen (RFC 9221), wenn die Gegenseite welche annimmt (3.2):
+
+```
+datagram-key = BLAKE2s-256(key = k, "alligator/2 datagram")
+datagram     = uint64be(n) ‖ ChaCha20-Poly1305(datagram-key, nonce = 4 Null-Bytes ‖ uint64le(n), ad = leer, klartext)
+```
+
+- `k` ist der Schlüssel der Richtung wie in 5.5. `n` zählt die Datagramme einer Richtung ab 0; 2^64 − 1 bleibt frei.
+  Der Zähler steht dabei, weil Datagramme fehlen und sich überholen dürfen.
+- **Klartext:** genau ein `ITEM` oder `NOTIFY`, danach höchstens `PAD`s (5.3). An der Stelle der ID trägt das `ITEM` die
+  Nummer des Streams seines Aufrufs (5.5). Eine ID wird neu vergeben, die Nummer nie: So landet ein verspätetes Item
+  nicht in einem späteren Aufruf.
+- **Doppelte:** Der Empfänger MUSS sich merken, welche der letzten 1024 Zähler er schon hatte. Einen davon und alles
+  Ältere verwirft er. Dass QUIC selbst nichts doppelt abgibt, genügt nicht, denn sein TLS weist niemanden aus (5.5).
+- **Reihenfolge:** Ein Item mit kleinerem Zähler als das letzte desselben Aufrufs verwirft er.
+- **Fehler:** Ein Datagramm, das sich nicht entschlüsseln lässt, verwirft er. Stimmt sein Inhalt nicht (Frame, Form), ist
+  das ein Verbindungsfehler (5.1).
+- **Still verworfen** wird ein Item für einen Aufruf, den es nicht, noch nicht oder nicht mehr gibt, dessen Richtung zu ist
+  oder dessen Methode keine schnelle Eingabe hat, ebenso ein `NOTIFY` für eine Methode ohne die Angabe.
+- **Credits** (6.3) gelten hier nicht. Kann der Sender gerade nicht senden, ersetzt ein neues Item das wartende
+  desselben Aufrufs; von `NOTIFY`s warten höchstens 32, darüber verfällt das älteste. Holt die Anwendung beim Empfänger
+  nichts ab, behält er die neuesten 16 Items je Aufruf. So wächst die Verzögerung nicht.
+- **Wechsel:** Hat der Sender für einen Aufruf ein Datagramm benutzt, sendet er dessen Items nur noch so. Ein `ITEM`, das
+  danach noch auf dem Stream ankommt, ist älter und wird verworfen.
+
+**Ohne Datagramme** (TCP, WebSocket, lokaler Transport, über ein Relay oder zu einer Gegenseite, die keine annimmt) gehen
+sie wie alle anderen über die Verbindung, mit Credits. Nur wartet der Sender nicht: Hat er keinen Credit oder keinen
+Platz (6.5), ersetzt ein neues Item das wartende desselben Aufrufs, und ein `NOTIFY` verfällt. Was beim Ende der
+Richtung noch wartet, verfällt auch. Das Programm bleibt so überall gleich; es kann nachsehen, ob eine Verbindung
+Datagramme hat.
+
+**Rechte** sind die gewohnten: Der Aufruf wird zuverlässig geöffnet und dabei geprüft, seine Datagramme gehören zu ihm. Jedes
+`NOTIFY` wird einzeln geprüft (8.5). **Größe und Takt** verraten mehr als bei Streams, denn jedes Item ist ein eigenes
+Paket. Ab Metadaten-Stufe 1 wird es wie jede Nachricht aufgefüllt.
 
 ## 6. Aufrufmodell: ein Grundelement statt vier Typen
 
@@ -2191,6 +2249,8 @@ dort nur über `Drop`.
   hinausgeht), meldet ein Hook `onHandlerError(methode, fehler)` zum Protokollieren.
   Ein Absturz des Handlers (Exception, `panic`) geht als `ERROR 500` ohne Text hinaus
   und an den Hook.
+- Bei Methoden mit `"delivery": "fast"` (5.7, seit 0.187) sind es dieselben Funktionen; `out` und das Senden des Aufrufers warten dort nie. Ob eine
+  Verbindung Datagramme hat, sagt `hasDatagrams(conn)` (Go `HasDatagrams`, Rust `has_datagrams`), in TS immer `false`.
 - Die untere Ebene (Aufruf über die ID, Stream öffnen, einzelnes Item senden oder lesen)
   bleibt für Werkzeuge und Tests zugänglich.
 
@@ -2301,7 +2361,7 @@ ERROR [4,5,499]          ──────────▶
   Credits hat also der Aufrufer nur mit Input-Bit und der Aufgerufene nur mit
   Output-Bit; in der Gegenrichtung zählt jede Seite, wie viele Items sie noch annehmen
   muss.
-- Ohne Credit darf ein Sender kein `ITEM` senden.
+- Ohne Credit darf ein Sender kein `ITEM` senden. Nur Items in Datagrammen brauchen keinen (5.7, seit 0.187).
 - Der Empfänger vergibt mit `CREDIT [id, n]` neue Credits. Er SOLL das tun, sobald die
   Anwendung die Hälfte des Fensters verarbeitet hat (also 8 Items), und nur, solange
   die Richtung offen ist: nach dem `DONE` der Eingabe vergibt der Aufgerufene keine
@@ -2520,7 +2580,7 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen. Seit 0.84 (
 EL22) gehören auch die IDs **2^20 bis 2^21 − 1** (1 048 576 bis 2 097 151) dem Protokoll:
 Ein Manifest mit so einer ID ist ungültig (7), die Bibliotheken lehnen sie schon beim Start
 eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt `ERROR
-404`. 2^20 hat `$goaway`; die nächste Protokoll-Methode bekommt 2^20 + 1.
+404`. 2^20 hat `$goaway`, 2^20 + 1 `$fast`; die nächste Protokoll-Methode bekommt 2^20 + 2.
 
 | ID | Name          | kind | Argumente                   | Ergebnis                         | Berechtigung |
 |----|---------------|------|-----------------------------|----------------------------------|--------------|
@@ -2533,6 +2593,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` seit 0.85) | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
 | 2^20 | `$goaway`   | 4    | `[? reason: uint, ? calls: uint]` (6.6) | – (keine Antwort)                | immer (seit 0.111) |
+| 2^20 + 1 | `$fast` | 4    | `[* methode: uint]` (5.7)     | – (keine Antwort)                | immer (seit 0.187) |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
 ² Auch vor der Zulassung, mit eigenen Bremsen (9.2).
@@ -2571,6 +2632,9 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 - `$goaway` (seit 0.111, 6.6, PLANUNG VM11) verarbeitet ein Knoten immer, auch vor der
   Zulassung und ohne Prüfung der Rechte. Ein zweites auf derselben Verbindung übergeht er. Als
   `CALL` gibt die ID wie jede ohne Methode dieser Art `ERROR 404`.
+- `$fast` (seit 0.187, 5.7) gilt für die Verbindung, auf der es kommt. Ein zweites übergeht der Knoten, ebenso Einträge, die
+  keine ID sind, und alles nach dem 1024. Ältere Knoten kennen es nicht und verwerfen es still; sie senden weiter
+  zuverlässig.
 - `$describe` liefert die Beschreibungen, die nicht ins Manifest gehören (Abschnitt 7),
   z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern. Mit einer Sprache
   kommen `desc` und `usage` in dieser Sprache, soweit es sie gibt (7.2, seit 0.146).
@@ -2612,6 +2676,7 @@ description = {? "desc": tstr, ? "usage": tstr,
                 ? "result": schema,
                 ? "idempotent": bool, ; mehrfach ausführen schadet nicht (12.1, 12.5)
                 ? "needs": needs,   ; must, should, important (12.5)
+                ? "delivery": "fast", ; nur der neueste Wert zählt (5.7), nicht bei kind 0; seit 0.187
                 ? "timeoutS": 0..86400} ; Höchstdauer in s, 0 = nie (4)
 ```
 
@@ -2709,7 +2774,7 @@ sprache = tstr .size (1..35)          ; BCP 47: "de", "de-CH", "zh-Hant"
 - **Prüfung beim Anlegen**: Die Map ist nicht leer (sonst `value`). Ihre Schlüssel haben die Form
   `[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*` und höchstens 35 Byte, und keiner kommt doppelt vor, wenn groß
   und klein nicht zählt (sonst `key`). Ihre Werte sind Texte (sonst `value`). Die Sprache steht im
-  Pfad: `desc.de: value`. In der Beschreibung prüft die Bibliothek erst `timeoutS`, dann `desc` und
+  Pfad: `desc.de: value`. In der Beschreibung prüft die Bibliothek erst `timeoutS`, dann `delivery` (nur der Text `fast`, sonst `delivery: value`; seit 0.187), dann `desc` und
   `usage`, dann die Schemas.
 - **Datenschutz**: Die Sprache sagt etwas über den Menschen, der fragt (13.1). Ein Programm DARF sie nur
   senden, wenn ein Mensch die Beschreibungen ansieht (App, `alligator node methods`). Der Verteiler (12.5)
@@ -3446,6 +3511,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Bytes pro Verbindung, die auf das Senden warten (MUSS, 6.5, seit 0.170) | 1 MiB für Items und `NOTIFY`s der Anwendung, 16 MiB insgesamt | die Anwendung wartet; ab 16 MiB nicht mehr vom Socket lesen |
 | etwas wartet auf das Senden, und der Peer nimmt nichts ab (6.5, seit 0.170) | 30 s | Verbindung schließen |
 | eigene Aufrufe, abgebrochen und noch ohne Antwort (6.5, seit 0.171) | 1024 | weitere zählen als offene eigene Aufrufe |
+| schnelle Daten (5.7, seit 0.187) | Frame 1024 Byte; je Aufruf wartet beim Sender ein Item, beim Empfänger 16; 32 wartende `NOTIFY`s; Zähler der letzten 1024 Datagramme; 1024 Methoden in `$fast` | größerer Frame: lokaler Fehler; sonst verfällt das älteste. Methoden darüber gelten als zuverlässig |
 | Schritte einer Prüfung gegen ein Schema (7.2, seit 0.171) | 1 000 000 | Verstoß `work` |
 | Tokens pro Peer | 8 | weitere ignorieren |
 | Größe eines Tokens | 4 KB | Token ignorieren |
@@ -5719,7 +5785,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
    gesperrt ist.
 6. **Messung** des eigenen Traffics (A.4), dazu Lasttests über Sprachen hinweg
    (Byte-Budget mit großen Items, viele Verbindungen).
-7. QUIC in Go und Rust (3.2, in Arbeit; seit 0.167 lauschen und wählen Knoten darüber, seit 0.168 mit Hole Punching). Später: XX-Fallback, WebTransport für Browser.
+7. QUIC in Go und Rust (3.2, in Arbeit; seit 0.167 lauschen und wählen Knoten darüber, seit 0.168 mit Hole Punching, seit 0.187 mit schnellen Daten, 5.7). Später: XX-Fallback, WebTransport für Browser.
 
 ### A.3 Bibliotheken
 
@@ -7271,6 +7337,9 @@ Noch offen:
   Aufrufer und Aufgerufenen in kind 0 bis 3 mit Frames, Meldung an die Anwendung,
   Zustand und Credits nach jedem Schritt. Die Erwartungen berechnet ein eigenes Modell
   (`vectors/call-states.py`), nicht eine der drei Implementierungen.
+- Datagramme (5.7, `vectors/datagram.json`, erstellt, seit 0.187): 3 Schlüssel, 5 Datagramme, 11 abgelehnte, 10 Folgen von
+  Zählern (doppelt, vertauscht, zu alt) und 14 Inhalte. Die Erwartungen berechnet ein eigenes Modell in Python
+  (`vectors/datagram.py`).
 - Tabelle und Speicher der DHT (`vectors/dht-table.json`, erstellt, seit 0.122): 56 Folgen von
   Ereignissen (Kandidat, Antwort, Fehlversuch, Entfernen, Suche der nächsten Kontakte, `store`,
   Lesen, Aufräumen) mit dem nächsten Kontakt für `ping`, dem Ergebnis und dem Zustand danach (2.2);
@@ -7612,13 +7681,15 @@ goaway-args    = [? reason: uint, ? calls: uint]
                                            ; $goaway (6.6), NOTIFY an 2^20; 0 Ende, 1 Leerlauf, 2 doppelt,
                                            ; 3 Grenze, 4 direkt; fehlend oder unbekannt wie 0; seit 0.111
                                            ; calls: gesendete CALLs ohne $ping, nur über QUIC (5.6), seit 0.160
+fast-args      = [* method: uint]          ; $fast (5.7), NOTIFY an 2^20 + 1; seit 0.187
 describe-args   = [? language: tstr .size (0..35)]   ; seit 0.146; leer = Standardtext (7.2)
 describe-result = {* tstr => description}            ; hier ist jeder Text ein tstr, nie eine Map
 description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
                    ? "item" => schema, ? "input" => schema, ? "result" => schema,
                    ? "idempotent" => bool,
                    ? "needs" => needs,
-                   ? "timeoutS" => 0..86400}
+                   ? "timeoutS" => 0..86400,
+                   ? "delivery" => "fast"}                  ; 5.7, seit 0.187, nicht bei kind 0
 needs       = {? "must" => requirement, ? "should" => requirement, ? "important" => [* resource]}
             / {? "cpu" => 0..100, ? "ram" => uint, ? "net" => uint}      ; Form aus 0.8 = "should"
 requirement = {? "cpu" => {? "cores" => uint, ? "score" => uint, ? "free" => 0..100},

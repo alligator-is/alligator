@@ -256,6 +256,40 @@ Ausgabe:
 config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/0.0.0.0/tcp/4100,/ip4/0.0.0.0/udp/4100/quic-v1
 ```
 
+### 6. Wenn nur der neueste Wert zählt
+
+Bei Bewegungen in einem Spiel oder bei Messwerten soll niemand auf einen verlorenen Wert warten, wenn schon ein neuerer da ist. Dafür genügt eine Angabe in der Beschreibung der Methode: `delivery` mit dem Wert `fast`, für Streams und Notify. Über QUIC geht dann jedes Item einzeln und wird nicht wiederholt. Es kann fehlen, auch das letzte, kommt aber nie doppelt und nie in falscher Reihenfolge; mit seinem Rahmen hat es höchstens 1024 Byte. Was ankommen muss, gehört ins Ergebnis oder in eine andere Methode. In einer Messung mit Go gingen 5 von 100 Paketen verloren, hin und zurück brauchten sie 40 ms: 99 von 100 gewöhnlichen Items waren bei der Ankunft höchstens 119 ms alt, schnelle 21 ms. Über TCP, WebSocket und mit Node.js kommt weiter alles der Reihe nach über die Verbindung, nur wartet der Sender nicht: Ein neues Item ersetzt eines, das noch nicht hinausging. Das kommt mit der Alpha nach `2.0.0-alpha.2`.
+
+`main.rs`:
+
+```rust
+describe: Some(json_to_value(&json!({ "desc": "where the players are", "delivery": "fast" }))),
+```
+
+`main.go`:
+
+```go
+Describe: map[string]any{"desc": "where the players are", "delivery": "fast"},
+```
+
+`methods.ts`:
+
+```ts
+describe: { desc: "where the players are", delivery: "fast" },
+```
+
+Terminal 2:
+
+```sh
+alligator node methods --own
+```
+
+Ausgabe:
+
+```text
+positions  source fast  where the players are
+```
+
 ## Ausprobieren
 
 ### Ohne UDP geht es über TCP
@@ -303,6 +337,7 @@ target/
 
 - [SPEC 3.2 QUIC](../../spec/SPEC.md#32-quic)
 - [SPEC 5.6 Aufrufe über mehrere Streams (seit 0.160)](../../spec/SPEC.md#56-aufrufe-über-mehrere-streams-seit-0160)
+- [SPEC 5.7 Schnelle Daten (seit 0.187)](../../spec/SPEC.md#57-schnelle-daten-seit-0187)
 - [SPEC 12.1 Verbindungsmanager](../../spec/SPEC.md#121-verbindungsmanager)
 - Im Repository: [`interop/load-net.ts`](../../interop/load-net.ts)
 

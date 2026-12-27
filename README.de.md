@@ -1005,3 +1005,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Tests in TypeScript (2026-12-27): Sie hängen nicht mehr davon ab, wie schnell der Rechner gerade ist. Vorher scheiterte unter Last ab und zu einer.
 - Einmal-Schlüssel überschreiben (ES, 2026-12-27): Was nur der Handshake braucht, füllen TypeScript, Go und Rust danach im Speicher mit Nullen. Wer den
   Speicher später liest, findet diese Schlüssel dort nicht mehr. Am Protokoll ändert sich nichts. SPEC 0.186.
+- Schnell oder zuverlässig, je Methode (QU3, 2026-12-27): Zählt nur der neueste Wert, etwa bei Bewegungen oder Messwerten, steht in der Beschreibung
+  der Methode `"delivery": "fast"`. Zwischen Go und Rust gehen ihre Items über QUIC dann einzeln in Datagrammen; verlorene werden nicht wiederholt und
+  halten nichts auf. Überall sonst laufen sie wie bisher über die Verbindung. Alte und neue Knoten verstehen sich. SPEC 0.187.

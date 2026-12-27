@@ -128,7 +128,7 @@ func serve(addr string, cfg alligator.HandshakeConfig, profile alligator.Profile
 	fail(fmt.Sprint(err))
 }
 
-func client(addr string, cfg alligator.HandshakeConfig, local alligator.Hello, measure, phase2 bool, hisN int) {
+func client(addr string, cfg alligator.HandshakeConfig, local alligator.Hello, measure, phase2, fast bool, hisN int) {
 	svc := service()
 	local.ManifestHash = svc.ManifestHash
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -148,6 +148,14 @@ func client(addr string, cfg alligator.HandshakeConfig, local alligator.Hello, m
 			fail("phase 2: " + err.Error())
 		}
 		fmt.Println("ok phase2")
+		return
+	}
+	if fast {
+		seen, err := fastClient(ctx, c)
+		if err != nil {
+			fail("fast: " + err.Error())
+		}
+		fmt.Println("ok fast " + seen)
 		return
 	}
 	if hisN >= 0 {

@@ -14,6 +14,9 @@ export function methodDesc(method: Pick<MethodInfo, "name" | "desc">, t: Transla
 	return text === key ? method.desc : text
 }
 
+/** Fast data (SPEC 5.7): only the newest value counts. */
+export const isFast = (method: Pick<MethodInfo, "delivery">): boolean => method.delivery === "fast"
+
 /** Methods whose name or shown description contains `filter` (case ignored), sorted by name. */
 export function filterMethods(methods: MethodInfo[], filter: string, t: Translate): MethodInfo[] {
 	const f = filter.trim().toLowerCase()

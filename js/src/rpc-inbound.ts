@@ -7,6 +7,7 @@ import { describeLang, descriptionsIn } from "./describe-text.ts";
 import { decodeFrames, encodeFrames, type Frame } from "./frames.ts";
 import type { Value } from "./cbor.ts";
 import { isAlligatorError, alligatorError } from "./errors.ts";
+import { isFast, onFast, tellFast } from "./fast.ts";
 import { FIRST_APP_METHOD_ID, KIND, METHOD } from "./manifest.ts";
 import { MAX_PLAINTEXT, recv } from "./secure.ts";
 import { callActive, CODE, newCallState, sendableCode, type CallEvent } from "./callstate.ts";
@@ -166,7 +167,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		return true;
 	}
 	auditCall(c, m.name);
-	const e: CallEntry = { id, callee: true, st: newCallState(true, m.kind ?? KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [], ac: new AbortController(), input: m.describe?.["input"], ...(m.quiet ? { quiet: true } : {}), ...(countsAsLoad(m.name) ? { load: true } : {}) };
+	const e: CallEntry = { id, method, callee: true, st: newCallState(true, m.kind ?? KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [], ac: new AbortController(), input: m.describe?.["input"], ...(m.quiet ? { quiet: true } : {}), ...(countsAsLoad(m.name) ? { load: true } : {}), ...(isFast(m) ? { fast: true } : {}) };
 	if (c.checkOutput) {
 		e.itemSchema = m.describe?.["item"];
 		e.resultSchema = m.describe?.["result"];
@@ -179,6 +180,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	const limit = own ?? c.handlerTimeoutMs;
 	e.sendTimeoutMs = own ?? 0;
 	c.in.set(id, e);
+	if (e.fast && m.kind! & KIND.input) tellFast(c);
 	if (limit > 0 && (own !== undefined || !m.stream)) {
 		const t = setTimeout(() => {
 			stepEntry(c, e, { type: "fail", code: CODE.timeout }); // too long: ERROR 504 (SPEC 4)
@@ -246,6 +248,7 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
  */
 function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	if (method === METHOD.goaway) return onGoaway(c, args); // protocol: always, also before admission
+	if (method === METHOD.fast) return onFast(c, args);
 	if (c.goawaySent !== undefined) return; // after the own $goaway nothing more runs (VM11)
 	const m = c.service.handlers.get(method);
 	if (!m?.handler || m.kind !== KIND.notify || c.in.size + c.notes.size >= c.maxInbound) return;
@@ -259,6 +262,7 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	const schema = m.describe?.["args"];
 	if (schema !== undefined && checkSchema(schema, args)) return; // wrong arguments: silently discard (6.2, 9.3)
 	auditCall(c, m.name);
+	if (isFast(m)) tellFast(c);
 	const ac = new AbortController();
 	c.notes.add(ac);
 	const limit = timeoutOf(m) ?? c.handlerTimeoutMs;

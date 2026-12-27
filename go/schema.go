@@ -618,6 +618,9 @@ func DescribeFault(d any) string {
 			return "timeoutS: range"
 		}
 	}
+	if v, ok := schemaGet(d, "delivery"); ok && v != DeliveryFast {
+		return "delivery: value"
+	}
 	for _, k := range []string{"desc", "usage"} {
 		if text, ok := schemaGet(d, k); ok {
 			if f := textFault(text, nil); f != nil {

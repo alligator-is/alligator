@@ -24,9 +24,11 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::{Mutex, watch};
 use tokio::time::Sleep;
 
+use crate::datagram::{DatagramOpener, datagram_opener, datagram_sealer};
 use crate::dht_blind::blake2s_keyed;
 use crate::hello::Hello;
 use crate::noise::{HandshakeConfig, Transport};
+use crate::quic_datagram::{DatagramEndpoint, QuicDatagrams, datagrams_of};
 use crate::quic_socket::{ConnectionIds, DhtPackets, SharedIo, WakeAtEnd, open_shared_socket};
 use crate::quic_tls::{quic_client_tls, quic_server_tls};
 use crate::transport::{
@@ -183,6 +185,8 @@ fn start_client<const SEND: bool>(
         .expect(infallible)
         .with_stateless_reset_token(resets)
         .expect(infallible)
+        .with_datagram(DatagramEndpoint)
+        .expect(infallible)
         .start()
         .map_err(io::Error::other)
 }
@@ -209,6 +213,8 @@ fn start_server(
         .with_stateless_reset_token(resets)
         .expect(infallible)
         .with_endpoint_limits(half_open)
+        .expect(infallible)
+        .with_datagram(DatagramEndpoint)
         .expect(infallible)
         .start()
         .map_err(io::Error::other)
@@ -327,6 +333,8 @@ pub struct QuicStreams {
     /// Keys of the two directions after the handshake; they themselves encrypt nothing (5.5).
     send: [u8; 32],
     recv: [u8; 32],
+    /// for fast data (5.7)
+    pub(crate) datagrams: Arc<QuicDatagrams>,
 }
 
 /// The number of the first stream: the first one the dialing side opens (RFC 9000 2.1).
@@ -353,12 +361,15 @@ fn quic_conn(
     } else {
         (k2, k1)
     };
+    let datagrams = datagrams_of(&handle);
+    datagrams.out.lock().unwrap().sealer = Some(datagram_sealer(&send));
     let streams = Arc::new(QuicStreams {
         local,
         handle,
         acceptor: Mutex::new(acceptor),
         send,
         recv,
+        datagrams,
     });
     control.streams = Some(streams.clone());
     QuicConn { control, streams }
@@ -494,6 +505,11 @@ fn quic_stream(s: &QuicStreams, stream: BidirectionalStream) -> QuicStream {
             conn: s.handle.clone(),
         },
     }
+}
+
+/// For the datagrams of the other side.
+pub(crate) fn quic_datagram_opener(s: &QuicStreams) -> DatagramOpener {
+    datagram_opener(&s.recv)
 }
 
 /// Opens a stream; it waits while the other side allows no further one. The other side learns of it
