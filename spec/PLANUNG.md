@@ -1486,6 +1486,9 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   grün. Hat `$ping` wirklich keinen Stream, ist der Test weiter rot. (2) `interop/dht.ts`, einer von 132 Aufrufen zwischen zwölf Knoten endete mit `421`, siehe QU4zzj.
   (3) Beim Push danach `TestQUICAndDHTOnOnePort` in Go unter macOS: Der Test wartete, bis A den Knoten B in der DHT findet, rief ihn dann aber sofort von C aus auf, der gerade erst
   gestartet war und noch niemanden kannte. Unter Last nachgestellt: vorher 7 von 288 Läufen rot, mit dem Warten auch auf C 0 von 576. Rust hatte dieselbe Lücke im Test.
+- **CI23 Nach dem Push von `2d43fab` zwei Prüfungen rot, beide ohne Bezug zur Änderung (2026-12-27):** (1) `eight_searches_at_once` in Rust unter Windows: Acht Suchen
+  mussten binnen 280 ms laufen, weil der Server im Test nach 300 ms als stumm gilt. Jetzt sind es 1,5 s. (2) `interop/dht.ts`: Drei von zwölf Knoten kannten nach 20 s erst 9 oder 10 der
+  elf anderen. Wer zu wenige kennt, sucht nach 5, 10 und 20 s noch einmal; die Prüfung wartet jetzt bis zu 60 s darauf.
   Vielleicht dieselbe Ursache: Windows hat nur 16 384 Ports, und jede Verbindung belegt einen noch minutenlang.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)

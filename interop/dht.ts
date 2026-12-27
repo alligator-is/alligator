@@ -108,16 +108,17 @@ async function twelve(): Promise<void> {
 	};
 	await add(0, []);
 	await Promise.all(Array.from({ length: 11 }, (_, i) => add(i + 1, [`/ip4/127.0.0.1/udp/${all[0]!.node.port}`])));
-	const reached = async (what: string, some: Member[], want: RegExp) => {
+	const reached = async (what: string, some: Member[], want: RegExp, ms?: number) => {
 		let last: string[] = [];
 		const ok = async () => (last = await Promise.all(some.map((m) => m.node.send("status")))).every((s) => want.test(s));
-		await until(what, ok).catch((e: Error) => {
+		await until(what, ok, ms).catch((e: Error) => {
 			throw new Error(`${e.message}: ${some.map((m, i) => `${m.name} ${last[i]}`).join("; ")}`);
 		});
 	};
 	const day = 86_400_000;
 	const clock = (offset: number) => Promise.all(all.map((m) => m.node.send(`clock ${offset}`)));
-	await reached("all have published", all, /^ready contacts=11 .*published=[1-9]$/);
+	// a node that knows too few looks again after 5, 10 and 20 s
+	await reached("all have published", all, /^ready contacts=11 .*published=[1-9]$/, 60_000);
 	// the first ones have published while there were few: they do it again after a minute
 	await clock(61_000);
 	await reached("all have published at the nearest servers", all, NEAREST);

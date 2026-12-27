@@ -122,8 +122,8 @@ export function stop(child: ChildProcess): Promise<void> {
 	});
 }
 
-export async function until(what: string, ok: () => Promise<boolean>): Promise<void> {
-	for (const end = Date.now() + 20_000; !(await ok()); await sleep(100)) if (Date.now() > end) throw new Error(`not in time: ${what}`);
+export async function until(what: string, ok: () => Promise<boolean>, ms = 20_000): Promise<void> {
+	for (const end = Date.now() + ms; !(await ok()); await sleep(100)) if (Date.now() > end) throw new Error(`not in time: ${what}`);
 }
 
 /** Every node asks for every other one; the pairs that do not get what they should. */

@@ -246,7 +246,13 @@ mod tests {
     async fn eight_searches_at_once() {
         let on = Arc::new(AtomicBool::new(true));
         let server = on.clone();
-        let s = start_dht(options(1)).unwrap();
+        // long enough that a slow computer sees the ninth wait
+        let timeout = Duration::from_millis(1500);
+        let s = start_dht(DhtServiceOptions {
+            timeout: Some(timeout),
+            ..options(1)
+        })
+        .unwrap();
         let b = start_dht(DhtServiceOptions {
             server: Arc::new(move || server.load(Ordering::SeqCst)),
             ..options(2)
@@ -274,9 +280,9 @@ mod tests {
         let target = random();
         let waiting = tokio::time::timeout(Duration::from_millis(20), dht_find(&s, &target, None));
         assert!(waiting.await.is_err(), "the ninth waits");
-        assert!(t0.elapsed() < Duration::from_millis(280));
+        assert!(t0.elapsed() < timeout);
         assert_eq!(all.join_all().await, [0; DHT_SEARCHES + 2]);
-        assert!(t0.elapsed() >= Duration::from_millis(280));
+        assert!(t0.elapsed() >= timeout - Duration::from_millis(20));
         assert_eq!(s.searches.available_permits(), DHT_SEARCHES);
         close_dht(&s);
         assert!(dht_find(&s, &random(), None).await.is_empty());
