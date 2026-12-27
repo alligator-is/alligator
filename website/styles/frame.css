@@ -76,8 +76,9 @@
 	box-shadow: inset 0 -2px 0 var(--accent);
 }
 
-/* Narrower screens: logo and language on the first row, the navigation below. */
-@media (max-width: 52em) {
+/* Narrower screens: logo and language on the first row, the navigation below. 68em: up to there the
+   seven sections in French do not fit next to logo and language. */
+@media (max-width: 68em) {
 	.main-nav {
 		order: 2;
 		margin-left: 0;

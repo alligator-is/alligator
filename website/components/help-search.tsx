@@ -8,10 +8,11 @@ import { SearchInput } from "./search-input"
 /** A guide in the list: `text` is all its texts, folded, for searching. */
 export type GuideItem = { id: string; title: string; intro: string; foldedTitle: string; text: string }
 
-type Props = { lang: string; label: string; none: string; guides: GuideItem[] }
+/** `section`: where the guides are below `/<lang>/`, `app` or `cli`. */
+type Props = { lang: string; label: string; none: string; guides: GuideItem[]; section?: "app" | "cli" }
 
-/** The guides of a language with a filter, like the help of the app: every word must occur, title hits first. */
-export function HelpSearch({ lang, label, none, guides }: Props) {
+/** The guides of a language with a filter, like the help of the app: every word must occur, title hits first. Also for the guides of the command. */
+export function HelpSearch({ lang, label, none, guides, section = "app" }: Props) {
 	const [query, setQuery] = useState("")
 	const shown = useMemo(() => {
 		const words = toWords(query)
@@ -29,7 +30,7 @@ export function HelpSearch({ lang, label, none, guides }: Props) {
 				<ul className="tiles">
 					{shown.map((g) => (
 						<li key={g.id}>
-							<Link href={`/${lang}/app/${g.id}/`}>
+							<Link href={`/${lang}/${section}/${g.id}/`}>
 								<span className="tile-title">{g.title}</span>
 								<span className="tile-text">{g.intro}</span>
 							</Link>

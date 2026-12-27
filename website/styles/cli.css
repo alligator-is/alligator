@@ -1,0 +1,60 @@
+/* The overview of all commands of `alligator` (app/[lang]/cli/commands). */
+
+.cli-toc ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	list-style: none;
+	padding: 0;
+	margin: 1rem 0 1.5rem;
+}
+
+.cli-toc a {
+	display: inline-block;
+	padding: 0.2em 0.6em;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--raised);
+	text-decoration: none;
+}
+
+.cli-toc a:hover {
+	border-color: var(--accent);
+}
+
+.cli-commands {
+	margin: 0.75rem 0 1.5rem;
+}
+
+.cli-commands > div {
+	padding: 0.7rem 0;
+	border-top: 1px solid var(--border);
+}
+
+.cli-commands > div:target {
+	background: var(--raised);
+	box-shadow: -0.75rem 0 0 var(--raised), 0.75rem 0 0 var(--raised);
+}
+
+.cli-commands dt code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--strong);
+	background: none;
+	padding: 0;
+}
+
+.cli-commands dd {
+	margin: 0.35em 0 0;
+	color: var(--muted);
+	font-size: 0.95rem;
+}
+
+.cli-text {
+	color: var(--muted);
+}
+
+/* A guide's commands and output sit below its text, inside the step. */
+.steps > li > .code {
+	margin: 0.6rem 0 0.75rem;
+}

@@ -1,6 +1,6 @@
 /** English texts of the site; the other languages have the same keys (type `Dict`). */
 export const en = {
-	nav: { start: "Get started", spec: "Specification", api: "API", examples: "Guides", app: "App", downloads: "Downloads", main: "Main", language: "Language", repo: "Source code on GitHub" },
+	nav: { start: "Get started", spec: "Specification", api: "API", examples: "Guides", app: "App", cli: "Command", downloads: "Downloads", main: "Main", language: "Language", repo: "Source code on GitHub" },
 	skip: "Skip to content",
 	preview: "Preview: this site is not published yet.",
 	code: { copy: "Copy", copied: "Copied" },
@@ -19,6 +19,7 @@ export const en = {
 			api: "Every function and type of Rust, Go and TypeScript, from the code.",
 			start: "Install, a first project in Rust, Go and TS, streams.",
 			app: "Step-by-step guides for the desktop app.",
+			cli: "Short guides for the command alligator and an overview of all its commands.",
 			examples: "First node, methods in Rust, Go and TS, streams, invitations.",
 			downloads: "The app for Windows and Linux, the command, and the libraries for Rust, Go and npm.",
 		},
@@ -132,6 +133,137 @@ export const en = {
 	app: {
 		title: "Desktop app",
 		get: "The app is there as an alpha for Windows and Linux: {downloads}.",
+	},
+	cli: {
+		title: "The command alligator",
+		description: "Short guides for the command alligator: create a project, start and manage a node, give rights, invite, and an overview of all commands with their options.",
+		lead: "Short guides for the command alligator, one task each. Every command was run; what it prints is below it.",
+		get: "The command is in every installer of the app and also comes as a single file: {downloads}.",
+		guides: "Guides",
+		search: "Search the guides",
+		none: "No guide found.",
+		allGuides: "All guides",
+		tip: "Good to know",
+		related: "Related guides",
+		more: "In detail",
+		options: "All options: {list}",
+		overview: {
+			title: "All commands",
+			text: "What alligator prints without arguments, sorted by command, with all options.",
+			description: "All commands of alligator with their options, from the help of the command itself.",
+			lead: "The help of alligator {version}, as it prints it without arguments, sorted by command.",
+			untranslated: "{n} of these texts are not translated yet and are shown in English.",
+			toc: "Commands",
+		},
+		items: {
+			project: {
+				title: "Create a project and start it",
+				intro: "A project holds your services and the networks they run in. The command creates it, builds the services and starts them again after each change.",
+				steps: [
+					"Create the project and go into it. It gets the network `dev` for this computer, with a root of its own; the command asks for a passphrase for it.",
+					"Add a service in Go, Rust or TypeScript: code with example methods, tests and a Dockerfile, plus its settings in each network.",
+					"Build and start all services. After each change in the code, `alligator dev` builds and starts them again.",
+					"Call a method from a second terminal in the project folder.",
+				],
+				tip: "With `alligator node connect networks/dev/greeter` you leave out `--node` from then on. The root of `dev` is in `.alligator` in your user folder; keep its passphrase safe.",
+			},
+			node: {
+				title: "Start a node without code of your own",
+				intro: "A node from the command alone: with a root of your own, the built-in admin methods and no programming.",
+				steps: [
+					"Create a root key. The file is encrypted with a passphrase; next to it, `my-net.root.id` holds the public root ID.",
+					"Create the node in this folder: `node.seed`, `node.json` and `access.datalog`. Without an appKey this makes a new network.",
+					"Start the node. It runs until you stop it with Ctrl+C.",
+					"In a second terminal, list what the node offers.",
+				],
+				tip: "In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of commands with `/ip4/…`, otherwise Git Bash turns the address into a path. Never check in `*.root`, `node.seed` or `app.key`.",
+			},
+			manage: {
+				title: "Manage a running node",
+				intro: "State, connections, log, groups and settings of a node that runs, from a second terminal.",
+				steps: [
+					"Choose the node once. The command remembers it in `admin.target.json`, so the next commands need no `--node`.",
+					"Look at its state, its connections (with `--live` new ones follow) and the log of the last hour.",
+					"Set a group: a name for methods that are allowed together, here `hello` in the group `chat`.",
+					"Read the settings and change one. Changed settings take effect when the node starts next.",
+				],
+				tip: "Over the network instead of on this computer: `--peer` with a ticket or peer ID, plus `--token` and `--app-key-file`. With `--as node.json` the command talks as that node.",
+			},
+			token: {
+				title: "Give a device rights with a token",
+				intro: "A token says which methods a device may call, signed with your root. Here another device may read the state of your node.",
+				steps: [
+					"On the other device: create its identity and show its peer ID.",
+					"On your side: issue a token for that peer ID, with the right `admin.status`, valid for 30 days. Give the file to the other device.",
+					"Check the token: root, expiry, seal and what it allows.",
+					"On the other device: call the node with the token. It finds the node through the ticket and needs the appKey of the network.",
+					"Take the right back: sign a revocation and give it to the running node. From then on it refuses the token, copies included.",
+				],
+				tip: "A token lasts at most 90 days; issue a new one to extend it. `--group` gives the rights of a group instead of single methods, and `token attenuate` makes a restricted copy without the root key.",
+			},
+			ticket: {
+				title: "Share a node's address with a ticket",
+				intro: "A ticket says who a node is and where it can be reached, as text or QR code. It holds no secret and no rights.",
+				steps: [
+					"Create the ticket and give the public address with `--addr`; without it, the ticket holds the listen addresses.",
+					"Or show it as a QR code in the terminal, to scan with a phone (`--light` for light terminals).",
+					"On the other side: check the ticket and see what it holds.",
+					"Use it as the target of a command, in place of peer ID and address.",
+				],
+				tip: "Whoever has the ticket finds the node, but can call it only with a token and the appKey of the network.",
+			},
+			invite: {
+				title: "Invite someone",
+				intro: "An invitation brings a new device into your network: a text or link with a one-time code, without copying files.",
+				steps: [
+					"On your node: set the group the invitation gives, and allow invitations for it. Then start the node again.",
+					"Create the invitation. `--net` puts the appKey of the network into it, `--label` names it for you.",
+					"On the new device: create a node from the invitation. It takes appKey and profile from it and redeems it right away.",
+					"See who redeemed which invitation.",
+				],
+				tip: "Pass the invitation on as a QR code from the screen (`--qr`) or over a messenger with end-to-end encryption. With `--confirm` you confirm each redemption with a comparison number (`alligator invite confirm`). Someone who has a node already accepts with `alligator invite accept ali1… node.json`.",
+			},
+			allow: {
+				title: "Let one service call another",
+				intro: "In a project: one service may call the methods of another, with a token, and finds it by its name.",
+				steps: [
+					"Let `guests` call `greeter`. The command issues the token, gives it to `guests` and notes where `greeter` is.",
+					"See who may call whom and until when, and the rights of the groups.",
+					"Take it back. All tokens of the permission are revoked, copies included.",
+				],
+				tip: "A permission lasts 90 days; the same command again extends it. Note services on a server with `alligator network add` first and use `--network prod`.",
+			},
+			types: {
+				title: "Create types for calling a node",
+				intro: "The command asks a running node for its methods and writes a source file with typed functions to call them.",
+				steps: [
+					"Start the service, here with `alligator dev` in the project.",
+					"Write the types for TypeScript. `--prefix` takes only these methods, and the functions are named without it.",
+					"Check whether the file is still up to date, e.g. in CI: the exit code is 1 when it is outdated.",
+				],
+				tip: "`--lang go` or `--lang rust` for the other languages; `--all` also takes the built-in `admin.*` and `node.*`. The target can be a folder, a `node.json` or a ticket.",
+			},
+			key: {
+				title: "Renew the network key",
+				intro: "All nodes of a network share an appKey. A new one shuts out whoever should no longer find your nodes.",
+				steps: [
+					"See since when the key applies and who may renew it.",
+					"Renew it in the project. The new key applies in 7 days; running services get it by themselves.",
+					"Renew it and exclude a service or device: it gets no copy and is refused from then on.",
+				],
+				tip: "After a theft, `--fast` makes the new key apply within one hour. A server outside the project needs the file `renewals.key`; `--readmit` lets an excluded one back in.",
+			},
+			privacy: {
+				title: "See which personal data a node keeps",
+				intro: "Which data about people a node stores, where and for how long, and everything it holds about one peer ID.",
+				steps: [
+					"Make the overview from `node.json`, without starting the node; in a project for all nodes.",
+					"Export what the running node stores about one peer ID.",
+					"Delete it. The answer says what was deleted and what stays until the end of its period.",
+				],
+				tip: "The overview is a basis for the records of processing (Art. 30 GDPR, Art. 12 Swiss DSG), not legal advice. How long the log keeps entries: `log.keepDays` and `log.ipDays` in the settings.",
+			},
+		},
 	},
 	start: {
 		title: "Get started",

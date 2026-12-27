@@ -20,6 +20,8 @@ on:
       - "js/src/**"
       - "go/*.go"
       - "rust/src/**"
+      - "cli/src/messages.rs"
+      - "cli/Cargo.toml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

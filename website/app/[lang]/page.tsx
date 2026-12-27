@@ -1,4 +1,4 @@
-import { AppWindow, ArrowRight, BookOpen, Braces, Code, Download, Rocket } from "lucide-react"
+import { AppWindow, ArrowRight, BookOpen, Braces, Code, Download, Rocket, SquareTerminal } from "lucide-react"
 import Link from "next/link"
 import { Fill } from "@/components/fill"
 import { InstallList } from "@/components/install-list"
@@ -12,6 +12,7 @@ const ICONS: Record<Section, typeof Rocket> = {
 	start: Rocket,
 	examples: Code,
 	app: AppWindow,
+	cli: SquareTerminal,
 	api: Braces,
 	spec: BookOpen,
 	downloads: Download,

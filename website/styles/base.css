@@ -31,7 +31,8 @@ html {
 	scroll-padding-top: calc(var(--header) + 1rem);
 }
 
-@media (max-width: 52em) {
+/* The header has two rows here, see frame.css. */
+@media (max-width: 68em) {
 	html {
 		--header: 6rem;
 	}

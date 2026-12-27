@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const de: Dict = {
-	nav: { start: "Erste Schritte", spec: "Spezifikation", api: "API", examples: "Anleitungen", app: "App", downloads: "Downloads", main: "Hauptmenü", language: "Sprache", repo: "Quellcode auf GitHub" },
+	nav: { start: "Erste Schritte", spec: "Spezifikation", api: "API", examples: "Anleitungen", app: "App", cli: "Befehl", downloads: "Downloads", main: "Hauptmenü", language: "Sprache", repo: "Quellcode auf GitHub" },
 	skip: "Zum Inhalt springen",
 	preview: "Vorschau: Diese Website ist noch nicht veröffentlicht.",
 	code: { copy: "Kopieren", copied: "Kopiert" },
@@ -20,6 +20,7 @@ export const de: Dict = {
 			api: "Jede Funktion und jeder Typ von Rust, Go und TypeScript, aus dem Code.",
 			start: "Installieren, ein erstes Projekt in Rust, Go und TS, Streams.",
 			app: "Schritt-für-Schritt-Anleitungen für die Desktop-App.",
+			cli: "Kurze Anleitungen für den Befehl alligator und eine Übersicht aller Befehle.",
 			examples: "Erster Knoten, Methoden in Rust, Go und TS, Streams, Einladungen.",
 			downloads: "Die App für Windows und Linux, der Befehl und die Bibliotheken für Rust, Go und npm.",
 		},
@@ -132,6 +133,137 @@ export const de: Dict = {
 	app: {
 		title: "Desktop-App",
 		get: "Die App gibt es als Alpha für Windows und Linux: {downloads}.",
+	},
+	cli: {
+		title: "Der Befehl alligator",
+		description: "Kurze Anleitungen für den Befehl alligator: Projekt anlegen, Knoten starten und verwalten, Rechte geben, einladen, dazu eine Übersicht aller Befehle mit ihren Optionen.",
+		lead: "Kurze Anleitungen für den Befehl alligator, je eine Aufgabe. Jeder Befehl wurde ausgeführt; was er ausgibt, steht darunter.",
+		get: "Der Befehl steckt in jedem Installer der App und kommt auch als einzelne Datei: {downloads}.",
+		guides: "Anleitungen",
+		search: "Anleitungen durchsuchen",
+		none: "Keine Anleitung gefunden.",
+		allGuides: "Alle Anleitungen",
+		tip: "Gut zu wissen",
+		related: "Verwandte Anleitungen",
+		more: "Ausführlich",
+		options: "Alle Optionen: {list}",
+		overview: {
+			title: "Alle Befehle",
+			text: "Was alligator ohne Argumente ausgibt, nach Befehlen geordnet, mit allen Optionen.",
+			description: "Alle Befehle von alligator mit ihren Optionen, aus der Hilfe des Befehls selbst.",
+			lead: "Die Hilfe von alligator {version}, so wie er sie ohne Argumente ausgibt, nach Befehlen geordnet.",
+			untranslated: "{n} dieser Texte sind noch nicht übersetzt und stehen auf Englisch da.",
+			toc: "Befehle",
+		},
+		items: {
+			project: {
+				title: "Projekt anlegen und starten",
+				intro: "Ein Projekt enthält deine Services und die Netze, in denen sie laufen. Der Befehl legt es an, baut die Services und startet sie nach jeder Änderung neu.",
+				steps: [
+					"Projekt anlegen und hineingehen. Es bekommt das Netz `dev` für diesen Rechner mit eigenem Root; der Befehl fragt dafür nach einer Passphrase.",
+					"Einen Service in Go, Rust oder TypeScript hinzufügen: Code mit Beispielmethoden, Tests und Dockerfile, dazu seine Einstellungen in jedem Netz.",
+					"Alle Services bauen und starten. Nach jeder Änderung am Code baut und startet `alligator dev` sie neu.",
+					"In einem zweiten Terminal im Projektordner eine Methode aufrufen.",
+				],
+				tip: "Mit `alligator node connect networks/dev/greeter` lässt du `--node` danach weg. Der Root von `dev` liegt in `.alligator` in deinem Benutzerordner; bewahre seine Passphrase gut auf.",
+			},
+			node: {
+				title: "Knoten ohne eigenen Code starten",
+				intro: "Ein Knoten nur mit dem Befehl: mit eigenem Root, den eingebauten Admin-Methoden und ohne Programmieren.",
+				steps: [
+					"Einen Root-Schlüssel erzeugen. Die Datei ist mit einer Passphrase verschlüsselt; daneben steht in `my-net.root.id` die öffentliche Root-ID.",
+					"Den Knoten in diesem Ordner anlegen: `node.seed`, `node.json` und `access.datalog`. Ohne appKey entsteht dabei ein neues Netz.",
+					"Den Knoten starten. Er läuft, bis du ihn mit Strg+C beendest.",
+					"In einem zweiten Terminal anzeigen, was der Knoten anbietet.",
+				],
+				tip: "In Git Bash unter Windows setzt du `MSYS_NO_PATHCONV=1` vor Befehle mit `/ip4/…`, sonst macht Git Bash aus der Adresse einen Pfad. Checke `*.root`, `node.seed` und `app.key` nie ein.",
+			},
+			manage: {
+				title: "Laufenden Knoten verwalten",
+				intro: "Zustand, Verbindungen, Protokoll, Gruppen und Einstellungen eines laufenden Knotens, aus einem zweiten Terminal.",
+				steps: [
+					"Den Knoten einmal wählen. Der Befehl merkt ihn sich in `admin.target.json`, die nächsten Befehle brauchen kein `--node`.",
+					"Zustand, Verbindungen (mit `--live` folgen neue) und das Protokoll der letzten Stunde ansehen.",
+					"Eine Gruppe setzen: ein Name für Methoden, die man zusammen erlaubt, hier `hello` in der Gruppe `chat`.",
+					"Die Einstellungen lesen und eine ändern. Geänderte Einstellungen gelten ab dem nächsten Start des Knotens.",
+				],
+				tip: "Über das Netz statt auf diesem Rechner: `--peer` mit Ticket oder Peer-ID, dazu `--token` und `--app-key-file`. Mit `--as node.json` spricht der Befehl als dieser Knoten.",
+			},
+			token: {
+				title: "Einem Gerät Rechte mit einem Token geben",
+				intro: "Ein Token sagt, welche Methoden ein Gerät aufrufen darf, unterschrieben mit deinem Root. Hier darf ein anderes Gerät den Zustand deines Knotens lesen.",
+				steps: [
+					"Auf dem anderen Gerät: seine Identität anlegen und seine Peer-ID anzeigen.",
+					"Bei dir: ein Token für diese Peer-ID ausstellen, mit dem Recht `admin.status`, 30 Tage gültig. Die Datei gibst du dem anderen Gerät.",
+					"Das Token prüfen: Root, Ablauf, Siegel und was es erlaubt.",
+					"Auf dem anderen Gerät: den Knoten mit dem Token aufrufen. Es findet ihn über das Ticket und braucht den appKey des Netzes.",
+					"Das Recht zurücknehmen: einen Widerruf signieren und dem laufenden Knoten geben. Ab dann lehnt er das Token ab, auch Kopien davon.",
+				],
+				tip: "Ein Token gilt höchstens 90 Tage; zum Verlängern stellst du ein neues aus. `--group` gibt die Rechte einer Gruppe statt einzelner Methoden, und `token attenuate` erzeugt eine eingeschränkte Kopie ohne Root-Schlüssel.",
+			},
+			ticket: {
+				title: "Adresse eines Knotens mit einem Ticket teilen",
+				intro: "Ein Ticket sagt, wer ein Knoten ist und wo er erreichbar ist, als Text oder QR-Code. Es enthält kein Geheimnis und keine Rechte.",
+				steps: [
+					"Das Ticket erzeugen und die öffentliche Adresse mit `--addr` angeben; ohne sie enthält das Ticket die Listen-Adressen.",
+					"Oder es als QR-Code im Terminal zeigen, zum Scannen mit dem Handy (`--light` für helle Terminals).",
+					"Auf der anderen Seite: das Ticket prüfen und ansehen, was es enthält.",
+					"Es als Ziel eines Befehls nehmen, statt Peer-ID und Adresse.",
+				],
+				tip: "Wer das Ticket hat, findet den Knoten, kann ihn aber nur mit einem Token und dem appKey des Netzes aufrufen.",
+			},
+			invite: {
+				title: "Jemanden einladen",
+				intro: "Eine Einladung bringt ein neues Gerät in dein Netz: ein Text oder Link mit Einmalcode, ohne Dateien zu kopieren.",
+				steps: [
+					"Auf deinem Knoten: die Gruppe setzen, die die Einladung gibt, und Einladungen dafür erlauben. Danach den Knoten neu starten.",
+					"Die Einladung erstellen. `--net` legt den appKey des Netzes hinein, `--label` benennt sie für dich.",
+					"Auf dem neuen Gerät: einen Knoten aus der Einladung anlegen. Er übernimmt appKey und Profil daraus und löst sie gleich ein.",
+					"Ansehen, wer welche Einladung eingelöst hat.",
+				],
+				tip: "Gib die Einladung als QR-Code vom Bildschirm (`--qr`) oder über einen Messenger mit Ende-zu-Ende-Verschlüsselung weiter. Mit `--confirm` bestätigst du jede Einlösung mit einer Vergleichszahl (`alligator invite confirm`). Wer schon einen Knoten hat, nimmt mit `alligator invite accept ali1… node.json` an.",
+			},
+			allow: {
+				title: "Einem Service erlauben, einen anderen aufzurufen",
+				intro: "In einem Projekt: Ein Service darf die Methoden eines anderen aufrufen, mit einem Token, und findet ihn über seinen Namen.",
+				steps: [
+					"`guests` erlauben, `greeter` aufzurufen. Der Befehl stellt das Token aus, gibt es `guests` und trägt ein, wo `greeter` ist.",
+					"Ansehen, wer wen bis wann aufrufen darf, dazu die Rechte der Gruppen.",
+					"Die Erlaubnis zurücknehmen. Alle ihre Tokens werden widerrufen, auch Kopien.",
+				],
+				tip: "Eine Erlaubnis gilt 90 Tage; derselbe Befehl noch einmal verlängert sie. Services auf einem Server trägst du zuerst mit `alligator network add` ein und nimmst `--network prod`.",
+			},
+			types: {
+				title: "Typen zum Aufrufen eines Knotens erzeugen",
+				intro: "Der Befehl fragt einen laufenden Knoten nach seinen Methoden und schreibt eine Quelldatei mit typisierten Funktionen, um sie aufzurufen.",
+				steps: [
+					"Den Service starten, hier mit `alligator dev` im Projekt.",
+					"Die Typen für TypeScript schreiben. `--prefix` nimmt nur diese Methoden, und die Funktionen heißen ohne den Vorsatz.",
+					"Prüfen, ob die Datei noch aktuell ist, z. B. in der CI: Der Exit-Code ist 1, wenn sie veraltet ist.",
+				],
+				tip: "`--lang go` oder `--lang rust` für die anderen Sprachen; `--all` nimmt auch die eingebauten `admin.*` und `node.*`. Ziel kann ein Ordner, eine `node.json` oder ein Ticket sein.",
+			},
+			key: {
+				title: "Netzschlüssel erneuern",
+				intro: "Alle Knoten eines Netzes teilen einen appKey. Ein neuer sperrt aus, wer deine Knoten nicht mehr finden soll.",
+				steps: [
+					"Ansehen, seit wann der Schlüssel gilt und wer ihn erneuern darf.",
+					"Ihn im Projekt erneuern. Der neue gilt in 7 Tagen; laufende Services bekommen ihn von selbst.",
+					"Ihn erneuern und einen Service oder ein Gerät ausschließen: Es bekommt keine Kopie und wird ab dann abgewiesen.",
+				],
+				tip: "Nach einem Diebstahl lässt `--fast` den neuen Schlüssel schon nach einer Stunde gelten. Ein Server außerhalb des Projekts braucht die Datei `renewals.key`; `--readmit` lässt einen Ausgeschlossenen wieder herein.",
+			},
+			privacy: {
+				title: "Sehen, welche Personendaten ein Knoten speichert",
+				intro: "Welche Daten über Personen ein Knoten speichert, wo und wie lange, und alles, was er zu einer Peer-ID hat.",
+				steps: [
+					"Die Übersicht aus `node.json` erstellen, ohne den Knoten zu starten; in einem Projekt für alle Knoten.",
+					"Exportieren, was der laufende Knoten über eine Peer-ID speichert.",
+					"Es löschen. Die Antwort sagt, was gelöscht wurde und was bis zum Ende seiner Frist bleibt.",
+				],
+				tip: "Die Übersicht ist eine Grundlage für das Verzeichnis der Verarbeitungen (Art. 30 DSGVO, Art. 12 DSG), keine Rechtsberatung. Wie lange das Protokoll Einträge behält: `log.keepDays` und `log.ipDays` in den Einstellungen.",
+			},
+		},
 	},
 	start: {
 		title: "Erste Schritte",

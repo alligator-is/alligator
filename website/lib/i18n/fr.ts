@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const fr: Dict = {
-	nav: { start: "Premiers pas", spec: "Spécification", api: "API", examples: "Tutoriels", app: "App", downloads: "Téléchargements", main: "Menu principal", language: "Langue", repo: "Code source sur GitHub" },
+	nav: { start: "Premiers pas", spec: "Spécification", api: "API", examples: "Tutoriels", app: "App", cli: "Commande", downloads: "Téléchargements", main: "Menu principal", language: "Langue", repo: "Code source sur GitHub" },
 	skip: "Aller au contenu",
 	preview: "Aperçu : ce site n’est pas encore publié.",
 	code: { copy: "Copier", copied: "Copié" },
@@ -20,6 +20,7 @@ export const fr: Dict = {
 			api: "Chaque fonction et chaque type de Rust, Go et TypeScript, tirés du code.",
 			start: "Installer, un premier projet en Rust, Go et TS, les flux.",
 			app: "Guides pas à pas pour l’application de bureau.",
+			cli: "Guides courts pour la commande alligator et un aperçu de toutes ses commandes.",
 			examples: "Premier nœud, méthodes en Rust, Go et TS, flux, invitations.",
 			downloads: "L’application pour Windows et Linux, la commande et les bibliothèques pour Rust, Go et npm.",
 		},
@@ -134,6 +135,137 @@ export const fr: Dict = {
 	app: {
 		title: "Application de bureau",
 		get: "L’application existe en alpha pour Windows et Linux : {downloads}.",
+	},
+	cli: {
+		title: "La commande alligator",
+		description: "Guides courts pour la commande alligator : créer un projet, démarrer et gérer un nœud, donner des droits, inviter, et un aperçu de toutes les commandes avec leurs options.",
+		lead: "Guides courts pour la commande alligator, une tâche chacun. Chaque commande a été exécutée ; ce qu’elle affiche figure en dessous.",
+		get: "La commande se trouve dans chaque installeur de l’application et existe aussi en fichier seul : {downloads}.",
+		guides: "Guides",
+		search: "Chercher dans les guides",
+		none: "Aucun guide trouvé.",
+		allGuides: "Tous les guides",
+		tip: "Bon à savoir",
+		related: "Guides liés",
+		more: "En détail",
+		options: "Toutes les options : {list}",
+		overview: {
+			title: "Toutes les commandes",
+			text: "Ce qu’alligator affiche sans arguments, classé par commande, avec toutes les options.",
+			description: "Toutes les commandes d’alligator avec leurs options, d’après l’aide de la commande elle-même.",
+			lead: "L’aide d’alligator {version}, telle qu’il l’affiche sans arguments, classée par commande.",
+			untranslated: "{n} de ces textes ne sont pas encore traduits et s’affichent en anglais.",
+			toc: "Commandes",
+		},
+		items: {
+			project: {
+				title: "Créer un projet et le démarrer",
+				intro: "Un projet contient vos services et les réseaux où ils tournent. La commande le crée, construit les services et les redémarre après chaque modification.",
+				steps: [
+					"Créez le projet et entrez dans son dossier. Il reçoit le réseau `dev` pour cet ordinateur, avec son propre root ; la commande demande une phrase secrète pour lui.",
+					"Ajoutez un service en Go, Rust ou TypeScript : du code avec des méthodes d’exemple, des tests et un Dockerfile, plus ses réglages dans chaque réseau.",
+					"Construisez et démarrez tous les services. Après chaque modification du code, `alligator dev` les reconstruit et les redémarre.",
+					"Appelez une méthode depuis un deuxième terminal, dans le dossier du projet.",
+				],
+				tip: "Avec `alligator node connect networks/dev/greeter`, vous pouvez ensuite omettre `--node`. Le root de `dev` se trouve dans `.alligator`, dans votre dossier utilisateur ; gardez bien sa phrase secrète.",
+			},
+			node: {
+				title: "Démarrer un nœud sans code à vous",
+				intro: "Un nœud avec la seule commande : avec votre propre root, les méthodes d’administration intégrées et sans programmer.",
+				steps: [
+					"Créez une clé root. Le fichier est chiffré par une phrase secrète ; à côté, `my-net.root.id` contient l’ID public du root.",
+					"Créez le nœud dans ce dossier : `node.seed`, `node.json` et `access.datalog`. Sans clé d’application, cela crée un nouveau réseau.",
+					"Démarrez le nœud. Il tourne jusqu’à ce que vous l’arrêtiez avec Ctrl+C.",
+					"Dans un deuxième terminal, affichez ce que le nœud offre.",
+				],
+				tip: "Dans Git Bash sous Windows, mettez `MSYS_NO_PATHCONV=1` devant les commandes avec `/ip4/…`, sinon Git Bash transforme l’adresse en chemin. Ne versionnez jamais `*.root`, `node.seed` ni `app.key`.",
+			},
+			manage: {
+				title: "Gérer un nœud en marche",
+				intro: "État, connexions, journal, groupes et réglages d’un nœud qui tourne, depuis un deuxième terminal.",
+				steps: [
+					"Choisissez le nœud une fois. La commande le retient dans `admin.target.json`, les commandes suivantes n’ont plus besoin de `--node`.",
+					"Regardez son état, ses connexions (avec `--live`, les nouvelles suivent) et le journal de la dernière heure.",
+					"Définissez un groupe : un nom pour des méthodes qu’on autorise ensemble, ici `hello` dans le groupe `chat`.",
+					"Lisez les réglages et changez-en un. Un réglage modifié s’applique au prochain démarrage du nœud.",
+				],
+				tip: "Par le réseau plutôt que sur cet ordinateur : `--peer` avec un ticket ou un ID de pair, plus `--token` et `--app-key-file`. Avec `--as node.json`, la commande parle en tant que ce nœud.",
+			},
+			token: {
+				title: "Donner des droits à un appareil avec un jeton",
+				intro: "Un jeton dit quelles méthodes un appareil peut appeler, signé par votre root. Ici, un autre appareil peut lire l’état de votre nœud.",
+				steps: [
+					"Sur l’autre appareil : créez son identité et affichez son ID de pair.",
+					"De votre côté : émettez un jeton pour cet ID de pair, avec le droit `admin.status`, valable 30 jours. Donnez le fichier à l’autre appareil.",
+					"Vérifiez le jeton : root, expiration, sceau et ce qu’il permet.",
+					"Sur l’autre appareil : appelez le nœud avec le jeton. Il trouve le nœud grâce au ticket et a besoin de la clé d’application du réseau.",
+					"Retirez le droit : signez une révocation et donnez-la au nœud en marche. Dès lors il refuse le jeton, copies comprises.",
+				],
+				tip: "Un jeton vaut au plus 90 jours ; pour le prolonger, émettez-en un nouveau. `--group` donne les droits d’un groupe plutôt que des méthodes isolées, et `token attenuate` crée une copie restreinte sans la clé root.",
+			},
+			ticket: {
+				title: "Partager l’adresse d’un nœud avec un ticket",
+				intro: "Un ticket dit qui est un nœud et où le joindre, en texte ou en code QR. Il ne contient aucun secret et aucun droit.",
+				steps: [
+					"Créez le ticket et indiquez l’adresse publique avec `--addr` ; sans elle, le ticket contient les adresses d’écoute.",
+					"Ou affichez-le comme code QR dans le terminal, à scanner avec un téléphone (`--light` pour les terminaux clairs).",
+					"De l’autre côté : vérifiez le ticket et regardez ce qu’il contient.",
+					"Utilisez-le comme cible d’une commande, à la place de l’ID de pair et de l’adresse.",
+				],
+				tip: "Qui a le ticket trouve le nœud, mais ne peut l’appeler qu’avec un jeton et la clé d’application du réseau.",
+			},
+			invite: {
+				title: "Inviter quelqu’un",
+				intro: "Une invitation fait entrer un nouvel appareil dans votre réseau : un texte ou un lien avec un code à usage unique, sans copier de fichiers.",
+				steps: [
+					"Sur votre nœud : définissez le groupe que donne l’invitation et autorisez les invitations pour lui. Puis redémarrez le nœud.",
+					"Créez l’invitation. `--net` y met la clé d’application du réseau, `--label` la nomme pour vous.",
+					"Sur le nouvel appareil : créez un nœud à partir de l’invitation. Il en reprend la clé d’application et le profil et l’utilise aussitôt.",
+					"Regardez qui a utilisé quelle invitation.",
+				],
+				tip: "Transmettez l’invitation en code QR à l’écran (`--qr`) ou par une messagerie chiffrée de bout en bout. Avec `--confirm`, vous confirmez chaque utilisation par un nombre de comparaison (`alligator invite confirm`). Qui a déjà un nœud accepte avec `alligator invite accept ali1… node.json`.",
+			},
+			allow: {
+				title: "Permettre à un service d’en appeler un autre",
+				intro: "Dans un projet : un service peut appeler les méthodes d’un autre, avec un jeton, et le trouve par son nom.",
+				steps: [
+					"Permettez à `guests` d’appeler `greeter`. La commande émet le jeton, le donne à `guests` et note où se trouve `greeter`.",
+					"Regardez qui peut appeler qui et jusqu’à quand, ainsi que les droits des groupes.",
+					"Retirez la permission. Tous ses jetons sont révoqués, copies comprises.",
+				],
+				tip: "Une permission vaut 90 jours ; la même commande la prolonge. Pour des services sur un serveur, inscrivez-les d’abord avec `alligator network add` et utilisez `--network prod`.",
+			},
+			types: {
+				title: "Créer des types pour appeler un nœud",
+				intro: "La commande demande ses méthodes à un nœud en marche et écrit un fichier source avec des fonctions typées pour les appeler.",
+				steps: [
+					"Démarrez le service, ici avec `alligator dev` dans le projet.",
+					"Écrivez les types pour TypeScript. `--prefix` ne prend que ces méthodes, et les fonctions sont nommées sans le préfixe.",
+					"Vérifiez si le fichier est encore à jour, par exemple en CI : le code de sortie est 1 s’il est périmé.",
+				],
+				tip: "`--lang go` ou `--lang rust` pour les autres langages ; `--all` prend aussi les méthodes intégrées `admin.*` et `node.*`. La cible peut être un dossier, un `node.json` ou un ticket.",
+			},
+			key: {
+				title: "Renouveler la clé du réseau",
+				intro: "Tous les nœuds d’un réseau partagent une clé d’application. Une nouvelle exclut ceux qui ne doivent plus trouver vos nœuds.",
+				steps: [
+					"Regardez depuis quand la clé s’applique et qui peut la renouveler.",
+					"Renouvelez-la dans le projet. La nouvelle s’applique dans 7 jours ; les services en marche la reçoivent d’eux-mêmes.",
+					"Renouvelez-la en excluant un service ou un appareil : il ne reçoit pas de copie et est refusé dès lors.",
+				],
+				tip: "Après un vol, `--fast` fait s’appliquer la nouvelle clé dès une heure. Un serveur hors du projet a besoin du fichier `renewals.key` ; `--readmit` fait revenir un exclu.",
+			},
+			privacy: {
+				title: "Voir quelles données personnelles un nœud garde",
+				intro: "Quelles données sur des personnes un nœud enregistre, où et combien de temps, et tout ce qu’il a sur un ID de pair.",
+				steps: [
+					"Faites l’aperçu à partir de `node.json`, sans démarrer le nœud ; dans un projet, pour tous les nœuds.",
+					"Exportez ce que le nœud en marche enregistre sur un ID de pair.",
+					"Supprimez-le. La réponse dit ce qui a été supprimé et ce qui reste jusqu’à la fin de son délai.",
+				],
+				tip: "L’aperçu est une base pour le registre des activités de traitement (art. 30 RGPD, art. 12 LPD suisse), pas un conseil juridique. Combien de temps le journal garde ses entrées : `log.keepDays` et `log.ipDays` dans les réglages.",
+			},
+		},
 	},
 	start: {
 		title: "Premiers pas",

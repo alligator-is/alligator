@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const es: Dict = {
-	nav: { start: "Primeros pasos", spec: "Especificación", api: "API", examples: "Guías", app: "App", downloads: "Descargas", main: "Menú principal", language: "Idioma", repo: "Código fuente en GitHub" },
+	nav: { start: "Primeros pasos", spec: "Especificación", api: "API", examples: "Guías", app: "App", cli: "Comando", downloads: "Descargas", main: "Menú principal", language: "Idioma", repo: "Código fuente en GitHub" },
 	skip: "Ir al contenido",
 	preview: "Vista previa: este sitio aún no está publicado.",
 	code: { copy: "Copiar", copied: "Copiado" },
@@ -20,6 +20,7 @@ export const es: Dict = {
 			api: "Cada función y cada tipo de Rust, Go y TypeScript, a partir del código.",
 			start: "Instalar, un primer proyecto en Rust, Go y TS, flujos.",
 			app: "Guías paso a paso para la aplicación de escritorio.",
+			cli: "Guías breves para el comando alligator y un resumen de todos sus comandos.",
 			examples: "Primer nodo, métodos en Rust, Go y TS, streams, invitaciones.",
 			downloads: "La app para Windows y Linux, el comando y las bibliotecas para Rust, Go y npm.",
 		},
@@ -134,6 +135,137 @@ export const es: Dict = {
 	app: {
 		title: "Aplicación de escritorio",
 		get: "La app existe como alfa para Windows y Linux: {downloads}.",
+	},
+	cli: {
+		title: "El comando alligator",
+		description: "Guías breves para el comando alligator: crear un proyecto, arrancar y gestionar un nodo, dar derechos, invitar, y un resumen de todos los comandos con sus opciones.",
+		lead: "Guías breves para el comando alligator, una tarea cada una. Cada comando se ejecutó; lo que muestra aparece debajo.",
+		get: "El comando viene en cada instalador de la app y también como archivo suelto: {downloads}.",
+		guides: "Guías",
+		search: "Buscar en las guías",
+		none: "No se encontró ninguna guía.",
+		allGuides: "Todas las guías",
+		tip: "Bueno saberlo",
+		related: "Guías relacionadas",
+		more: "En detalle",
+		options: "Todas las opciones: {list}",
+		overview: {
+			title: "Todos los comandos",
+			text: "Lo que alligator muestra sin argumentos, ordenado por comando, con todas las opciones.",
+			description: "Todos los comandos de alligator con sus opciones, de la ayuda del propio comando.",
+			lead: "La ayuda de alligator {version}, tal como la muestra sin argumentos, ordenada por comando.",
+			untranslated: "{n} de estos textos aún no están traducidos y aparecen en inglés.",
+			toc: "Comandos",
+		},
+		items: {
+			project: {
+				title: "Crear un proyecto y arrancarlo",
+				intro: "Un proyecto contiene tus servicios y las redes en las que funcionan. El comando lo crea, compila los servicios y los vuelve a arrancar tras cada cambio.",
+				steps: [
+					"Crea el proyecto y entra en su carpeta. Recibe la red `dev` para este equipo, con un root propio; el comando te pide una frase de contraseña para él.",
+					"Añade un servicio en Go, Rust o TypeScript: código con métodos de ejemplo, pruebas y un Dockerfile, además de su configuración en cada red.",
+					"Compila y arranca todos los servicios. Tras cada cambio en el código, `alligator dev` los vuelve a compilar y arrancar.",
+					"Llama a un método desde un segundo terminal, en la carpeta del proyecto.",
+				],
+				tip: "Con `alligator node connect networks/dev/greeter` a partir de entonces puedes omitir `--node`. El root de `dev` está en `.alligator`, en tu carpeta de usuario; guarda bien su frase de contraseña.",
+			},
+			node: {
+				title: "Arrancar un nodo sin código propio",
+				intro: "Un nodo solo con el comando: con un root propio, los métodos de administración integrados y sin programar.",
+				steps: [
+					"Crea una clave root. El archivo está cifrado con una frase de contraseña; al lado, `my-net.root.id` contiene el ID público del root.",
+					"Crea el nodo en esta carpeta: `node.seed`, `node.json` y `access.datalog`. Sin app key se crea una red nueva.",
+					"Arranca el nodo. Funciona hasta que lo detengas con Ctrl+C.",
+					"En un segundo terminal, muestra lo que ofrece el nodo.",
+				],
+				tip: "En Git Bash en Windows pon `MSYS_NO_PATHCONV=1` delante de los comandos con `/ip4/…`; si no, Git Bash convierte la dirección en una ruta. Nunca subas al repositorio `*.root`, `node.seed` ni `app.key`.",
+			},
+			manage: {
+				title: "Gestionar un nodo en marcha",
+				intro: "Estado, conexiones, registro, grupos y configuración de un nodo que funciona, desde un segundo terminal.",
+				steps: [
+					"Elige el nodo una vez. El comando lo recuerda en `admin.target.json`, y los comandos siguientes no necesitan `--node`.",
+					"Mira su estado, sus conexiones (con `--live` siguen las nuevas) y el registro de la última hora.",
+					"Define un grupo: un nombre para métodos que se permiten juntos, aquí `hello` en el grupo `chat`.",
+					"Lee la configuración y cambia un valor. Lo que cambias vale desde el próximo arranque del nodo.",
+				],
+				tip: "Por la red en lugar de en este equipo: `--peer` con un ticket o un ID de par, más `--token` y `--app-key-file`. Con `--as node.json` el comando habla como ese nodo.",
+			},
+			token: {
+				title: "Dar derechos a un dispositivo con un token",
+				intro: "Un token dice qué métodos puede llamar un dispositivo, firmado con tu root. Aquí otro dispositivo puede leer el estado de tu nodo.",
+				steps: [
+					"En el otro dispositivo: crea su identidad y muestra su ID de par.",
+					"En tu lado: emite un token para ese ID de par, con el derecho `admin.status`, válido 30 días. Dale el archivo al otro dispositivo.",
+					"Comprueba el token: root, caducidad, sello y lo que permite.",
+					"En el otro dispositivo: llama al nodo con el token. Lo encuentra por el ticket y necesita la app key de la red.",
+					"Retira el derecho: firma una revocación y dásela al nodo en marcha. Desde entonces rechaza el token, copias incluidas.",
+				],
+				tip: "Un token vale como mucho 90 días; para alargarlo emites uno nuevo. `--group` da los derechos de un grupo en lugar de métodos sueltos, y `token attenuate` crea una copia restringida sin la clave root.",
+			},
+			ticket: {
+				title: "Compartir la dirección de un nodo con un ticket",
+				intro: "Un ticket dice quién es un nodo y dónde encontrarlo, como texto o código QR. No contiene secretos ni derechos.",
+				steps: [
+					"Crea el ticket e indica la dirección pública con `--addr`; sin ella, el ticket contiene las direcciones de escucha.",
+					"O muéstralo como código QR en el terminal, para escanearlo con el móvil (`--light` para terminales claros).",
+					"Al otro lado: comprueba el ticket y mira lo que contiene.",
+					"Úsalo como destino de un comando, en lugar del ID de par y la dirección.",
+				],
+				tip: "Quien tiene el ticket encuentra el nodo, pero solo puede llamarlo con un token y la app key de la red.",
+			},
+			invite: {
+				title: "Invitar a alguien",
+				intro: "Una invitación lleva un dispositivo nuevo a tu red: un texto o enlace con un código de un solo uso, sin copiar archivos.",
+				steps: [
+					"En tu nodo: define el grupo que da la invitación y permite invitaciones para él. Después vuelve a arrancar el nodo.",
+					"Crea la invitación. `--net` le añade la app key de la red, `--label` le pone un nombre para ti.",
+					"En el dispositivo nuevo: crea un nodo a partir de la invitación. Toma de ella la app key y el perfil y la canjea enseguida.",
+					"Mira quién canjeó qué invitación.",
+				],
+				tip: "Pasa la invitación como código QR en la pantalla (`--qr`) o por un mensajero con cifrado de extremo a extremo. Con `--confirm` confirmas cada canje con un número de comparación (`alligator invite confirm`). Quien ya tiene un nodo acepta con `alligator invite accept ali1… node.json`.",
+			},
+			allow: {
+				title: "Permitir que un servicio llame a otro",
+				intro: "En un proyecto: un servicio puede llamar a los métodos de otro, con un token, y lo encuentra por su nombre.",
+				steps: [
+					"Permite que `guests` llame a `greeter`. El comando emite el token, se lo da a `guests` y anota dónde está `greeter`.",
+					"Mira quién puede llamar a quién y hasta cuándo, además de los derechos de los grupos.",
+					"Retira el permiso. Todos sus tokens se revocan, copias incluidas.",
+				],
+				tip: "Un permiso vale 90 días; el mismo comando lo alarga. Los servicios en un servidor los anotas primero con `alligator network add` y usas `--network prod`.",
+			},
+			types: {
+				title: "Crear tipos para llamar a un nodo",
+				intro: "El comando pregunta a un nodo en marcha por sus métodos y escribe un archivo fuente con funciones tipadas para llamarlos.",
+				steps: [
+					"Arranca el servicio, aquí con `alligator dev` en el proyecto.",
+					"Escribe los tipos para TypeScript. `--prefix` toma solo estos métodos, y las funciones se llaman sin el prefijo.",
+					"Comprueba si el archivo sigue al día, por ejemplo en la CI: el código de salida es 1 si está desfasado.",
+				],
+				tip: "`--lang go` o `--lang rust` para los otros lenguajes; `--all` toma también los métodos integrados `admin.*` y `node.*`. El destino puede ser una carpeta, un `node.json` o un ticket.",
+			},
+			key: {
+				title: "Renovar la clave de red",
+				intro: "Todos los nodos de una red comparten una app key. Una nueva deja fuera a quien ya no deba encontrar tus nodos.",
+				steps: [
+					"Mira desde cuándo vale la clave y quién puede renovarla.",
+					"Renuévala en el proyecto. La nueva vale dentro de 7 días; los servicios en marcha la reciben solos.",
+					"Renuévala y excluye un servicio o un dispositivo: no recibe copia y desde entonces se rechaza.",
+				],
+				tip: "Tras un robo, `--fast` hace que la clave nueva valga ya en una hora. Un servidor fuera del proyecto necesita el archivo `renewals.key`; `--readmit` deja volver a un excluido.",
+			},
+			privacy: {
+				title: "Ver qué datos personales guarda un nodo",
+				intro: "Qué datos sobre personas guarda un nodo, dónde y cuánto tiempo, y todo lo que tiene sobre un ID de par.",
+				steps: [
+					"Crea el resumen a partir de `node.json`, sin arrancar el nodo; en un proyecto, para todos los nodos.",
+					"Exporta lo que el nodo en marcha guarda sobre un ID de par.",
+					"Bórralo. La respuesta dice qué se borró y qué queda hasta el final de su plazo.",
+				],
+				tip: "El resumen es una base para el registro de actividades de tratamiento (art. 30 RGPD, art. 12 LPD suiza), no asesoramiento legal. Cuánto tiempo guarda el registro sus entradas: `log.keepDays` y `log.ipDays` en la configuración.",
+			},
+		},
 	},
 	start: {
 		title: "Primeros pasos",
