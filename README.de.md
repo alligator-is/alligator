@@ -975,4 +975,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Knoten verstehen sich, die SPEC ist unverändert.
 - Schritt FP (2026-12-26): Der Befehl `alligator` kommt mit der nächsten Version auch als fertiges Programm für jedes Linux
   (x86_64 und ARM64), auch für Alpine, und `cargo binstall` findet es. Für die Bibliothek braucht es weiter einen C-Compiler.
-  Vorbereitet, noch nichts veröffentlicht. Am Protokoll ändert sich nichts.
+  Am Protokoll ändert sich nichts.
+- Zweite Alpha veröffentlicht (2026-12-27): `2.0.0-alpha.2` auf crates.io und npm (unter `next`), `v0.1.0-alpha.2` für Go, die App `0.2.0`, und zum ersten Mal
+  der Befehl als fertiges Programm für Windows und jedes Linux. Neu sind vor allem QUIC, der Netzschlüssel, der sich im Betrieb erneuern lässt, und viele
+  behobene Fehler aus den Durchsichten. Was alte und neue Knoten miteinander können, steht im Text zum Release der App. SPEC 0.175.

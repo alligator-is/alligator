@@ -1280,7 +1280,7 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 
 1. ✅ Den Branch `alpha` nach `master` pushen und die CI abwarten. Bis dahin bleibt er lokal (PUB3).
 2. ✅ Die Crates, beim ersten Mal von Hand: `cargo login`, `cargo publish -p alligator-is`, danach `cargo publish -p alligator-is-cli`.
-3. ✅ In beiden Crates auf crates.io „Trusted Publishing“ eintragen, dieselben Angaben wie bei npm. Das Token braucht es danach nicht mehr; der Nutzer behält es (2026-12-25).
+3. ✅ In beiden Crates auf crates.io „Trusted Publishing“ eintragen, dieselben Angaben wie bei npm (wirklich gespeichert erst seit 2026-12-27, PUB16). Das Token braucht es danach nicht mehr; der Nutzer behält es (2026-12-25).
 4. ✅ Bei npm nachsehen, ob der „Trusted Publisher“ noch gilt; ist er abgelaufen, löschen und mit denselben Angaben neu anlegen (PUB11). Dann den Tag `v2.0.0-alpha.1` pushen und den Lauf in GitHub freigeben: npm erscheint unter `next`, die Crates überspringt er (PUB5).
 5. ✅ Tag `go/v0.1.0-alpha.1` pushen.
 6. ✅ Von einem leeren Ordner aus nachprüfen: `cargo install`, `npm install`, `go get` und die Anleitung „Erste Schritte“.
@@ -1299,12 +1299,12 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
 | PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. **Erledigt 2026-12-25**, die Alpha ging darüber hinaus. |
 
-#### Nächste Alpha (entschieden 2026-12-25)
+#### Zweite Alpha (entschieden 2026-12-25, veröffentlicht 2026-12-27)
 
 Bibliotheken, Befehl und App erscheinen zusammen, alle als Alpha, sobald GS fertig und gemessen ist. Jede Version bekommt eine neue
 Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal vergeben.
 
-| Teil | Jetzt | Nächste | Tag |
+| Teil | Erste | Zweite | Tag |
 |---|---|---|---|
 | npm, crates.io | `2.0.0-alpha.1` | `2.0.0-alpha.2` | `v2.0.0-alpha.2` |
 | Go | `v0.1.0-alpha.1` | `v0.1.0-alpha.2` | `go/v0.1.0-alpha.2` |
@@ -1324,17 +1324,26 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
   Probelauf der Crates mit derselben Nummer in einem leeren Bauordner starten (`CARGO_TARGET_DIR`) und vorher die Kopie von `alligator-is` in
   `~/.cargo/registry/src/-*/` entfernen: Cargo nimmt sonst den Stand des ersten. Auf GitHub ist beides immer leer.
 
-**Am Tag der Veröffentlichung**, in dieser Reihenfolge. Gepusht wird nur auf das Wort des Nutzers; freigeben und die App veröffentlichen
-kann nur der Nutzer selbst:
+**Am Tag der Veröffentlichung**, in dieser Reihenfolge, für die nächste mit den neuen Nummern. Gepusht wird nur auf das Wort des Nutzers; freigeben
+und die Entwürfe veröffentlichen kann nur der Nutzer selbst:
 
-1. `alpha-2` nach `master` pushen und die CI abwarten.
-2. Tag `v2.0.0-alpha.2` pushen. **Nutzer:** den Lauf „Release“ in GitHub freigeben, für npm und für crates.io. Diesmal gehen auch die
-   Crates über „Trusted Publishing“ hinaus, ein Token braucht es nicht.
-   Derselbe Lauf legt einen Entwurf mit den fertigen Programmen des Befehls an (FP). **Nutzer:** ausprobieren, veröffentlichen.
-3. Tag `go/v0.1.0-alpha.2` pushen.
-4. Tag `app/v0.2.0` pushen. Der Lauf legt einen Entwurf mit den Installern an. **Nutzer:** herunterladen, ausprobieren, veröffentlichen.
-5. `APP_NUMBER` auf `0.2.0`, `node website/scripts/docs.ts`, dazu README.de.md und `uebersicht.html`, dann pushen.
-6. Aus leeren Ordnern nachprüfen: `cargo install`, `cargo binstall`, `npm install`, `go get` und die Anleitung „Erste Schritte“.
+1. Den vorbereiteten Branch nach `master` pushen und die CI abwarten.
+2. Tag `v2.…` pushen. **Nutzer:** den Lauf „Release“ in GitHub freigeben, für npm und für crates.io. Derselbe Lauf legt einen Entwurf mit den
+   fertigen Programmen des Befehls an (FP). **Nutzer:** ausprobieren, veröffentlichen.
+3. Tag `go/v0.…` pushen.
+4. Tag `app/v0.…` pushen. Der Lauf legt einen Entwurf mit den Installern an. **Nutzer:** herunterladen, ausprobieren, veröffentlichen.
+5. `APP_NUMBER`, `node website/scripts/docs.ts`, dazu README.de.md und `uebersicht.html`, dann pushen.
+6. Aus leeren Ordnern nachprüfen: `cargo install`, die fertigen Programme, `npm install`, `go get` und die Anleitung „Erste Schritte“.
+
+**Veröffentlicht 2026-12-27**, alles aus Commit 1046109: `alligator-is` und `alligator-is-cli` 2.0.0-alpha.2 auf crates.io, `alligator` 2.0.0-alpha.2 auf npm unter
+`next`, `alligator.is/go` v0.1.0-alpha.2, der Befehl als fertiges Programm und die App 0.2.0 auf GitHub. Aus leeren Ordnern nachgeprüft: npm mit
+Herkunftsnachweis, Go über den Proxy, `cargo install`, und das Programm für Linux aus dem Release unter Alpine und Debian mit Prüfsumme. `cargo binstall` selbst lief
+nicht, nur die Adressen, die es bildet, sind geprüft.
+
+| Nr. | Befund |
+|---|---|
+| PUB16 | **crates.io lehnte ab:** „Trusted Publishing“ stand hier als eingetragen, war bei beiden Crates aber nicht gespeichert. Bei der ersten Alpha fiel es nicht auf, weil der Lauf die von Hand veröffentlichten Crates übersprang. Am selben Tag eingetragen (`alligator-is/alligator`, `release.yml`, Umgebung `release`), dann nur diesen Teil wiederholt. npm war schon hinaus, das schadet nicht: Der Lauf überspringt, was es gibt. |
+| PUB17 | **Drei Tags zugleich starten dreimal alle Prüfungen.** Bei zweien war ein knapper Test rot (CI22), die roten Teile ließen sich mit „Re-run failed jobs“ wiederholen, der Tag blieb. |
 
 #### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
@@ -1487,7 +1496,7 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Tabellen, Listen und Sätze, in allen fünf Sprachen. „Mehrere Services“ zeigt den neuen Service jetzt in Rust und danach in Go
   und TypeScript. „Streams“ und „Lastverteilung“ haben ihren Code weiter nur in TypeScript.
 
-### FP Fertige Programme des Befehls für jedes Linux (vorbereitet 2026-12-26)
+### FP Fertige Programme des Befehls für jedes Linux (veröffentlicht 2026-12-27)
 
 **Anlass:** die Frage des Nutzers, ob es mit `cargo-binstall` und GitHub fertige Programme für Alpine und andere Linux-Systeme
 geben kann. Seit QU4.3 braucht die Bibliothek in Rust zum Bauen einen C-Compiler (`aws-lc`). Für den Befehl `alligator` geht es,
@@ -1515,9 +1524,9 @@ Tag `v2.…`, und den setzt nur der Nutzer.
 - **Noch einmal 2026-12-27** mit dem Stand der Alpha `2.0.0-alpha.2`, in dem auch der Befehl QUIC benutzt: x86_64 ist jetzt 32 MB groß. Unter Alpine 3,
   Debian 11 und Debian 13, ohne Netz und als einfacher Benutzer, läuft je ein Knoten über TCP und einer nur über QUIC, `node peers` erreicht
   beide, sauberes Ende. ARM64 wieder nur als Probe im Emulator, mit demselben Ergebnis.
-- **Nicht ausprobiert:** der Ablauf auf GitHub selbst. Er läuft zum ersten Mal beim nächsten Tag `v2.…`; geht dabei etwas schief,
-  sind die Crates und npm nicht betroffen, und `cargo binstall` übersetzt.
+- **Der Ablauf auf GitHub** lief am 2026-12-27 zum ersten Mal und gleich ohne Fehler, ARM64 auf einem echten ARM-Rechner gebaut und dort unter Alpine und
+  Debian gestartet.
 
 **Am Tag der Veröffentlichung:** Das Release zu `v2.…` ist zuerst ein Entwurf, den nur der Nutzer sieht. Bis er ihn veröffentlicht,
 übersetzt `cargo binstall`. Website und `docs/` nennen den Weg von selbst, sobald `VERSION` in `website/lib/install.ts` neuer ist
-als `2.0.0-alpha.1` (`READY_MADE`), danach `node website/scripts/docs.ts`. In die READMEs kam die Zeile von Hand, im Branch `alpha-2`.
+als `2.0.0-alpha.1`; seit der Veröffentlichung am 2026-12-27 ist diese Bedingung weg. In die READMEs kam die Zeile von Hand.

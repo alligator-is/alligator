@@ -7,7 +7,7 @@ import { InlineCode } from "@/components/inline-code"
 import { Tabs } from "@/components/tabs"
 import { sourceUrl } from "@/lib/api"
 import { alternates, dict, fill, guideText } from "@/lib/i18n"
-import { BINSTALL, BINSTALL_CLI, READY_MADE } from "@/lib/install"
+import { BINSTALL, BINSTALL_CLI } from "@/lib/install"
 import { services, STEPS } from "@/lib/start"
 
 type Props = { params: Promise<{ lang: string }> }
@@ -49,14 +49,10 @@ export default async function Start({ params }: Props) {
 				<Fill text={t.installText} values={{ cmd: <code>alligator</code> }} />
 			</p>
 			<CodeBlock label="Shell" lang="shell" code={STEPS.cli} {...copy} />
-			{READY_MADE && (
-				<>
-					<p>
-						<Fill text={t.installBinstall} values={{ tool: <a href={BINSTALL}>cargo-binstall</a> }} />
-					</p>
-					<CodeBlock label="Shell" lang="shell" code={BINSTALL_CLI} {...copy} />
-				</>
-			)}
+			<p>
+				<Fill text={t.installBinstall} values={{ tool: <a href={BINSTALL}>cargo-binstall</a> }} />
+			</p>
+			<CodeBlock label="Shell" lang="shell" code={BINSTALL_CLI} {...copy} />
 			<p>
 				<Fill text={t.installReady} values={{ downloads: page("downloads", all.nav.downloads) }} />
 			</p>

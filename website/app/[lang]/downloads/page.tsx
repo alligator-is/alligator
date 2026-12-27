@@ -4,7 +4,7 @@ import { Fill } from "@/components/fill"
 import { InlineCode } from "@/components/inline-code"
 import { InstallList } from "@/components/install-list"
 import { alternates, dict } from "@/lib/i18n"
-import { APP_FILES, APP_NUMBER, APP_RELEASE, CLI_FILES, CLI_RELEASE, fileUrl, READY_MADE } from "@/lib/install"
+import { APP_FILES, APP_NUMBER, APP_RELEASE, CLI_FILES, CLI_RELEASE, fileUrl } from "@/lib/install"
 
 type Props = { params: Promise<{ lang: string }> }
 
@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 	return { title: t.title, description: t.description, alternates: alternates(lang, "downloads/") }
 }
 
-const FILES = [...APP_FILES.map((f) => ({ ...f, release: APP_RELEASE })), ...(READY_MADE ? CLI_FILES.map((f) => ({ ...f, release: CLI_RELEASE })) : [])]
+const FILES = [...APP_FILES.map((f) => ({ ...f, release: APP_RELEASE })), ...CLI_FILES.map((f) => ({ ...f, release: CLI_RELEASE }))]
 
 /** The files of the releases on GitHub, then the libraries and the command from the registries. */
 export default async function Downloads({ params }: Props) {

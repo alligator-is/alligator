@@ -5,7 +5,7 @@ export const VERSION = "2.0.0-alpha.2"
  * The app has a number of its own. This is the one that is published, so it changes only once the draft of the
  * release is public.
  */
-export const APP_NUMBER = "0.1.0"
+export const APP_NUMBER = "0.2.0"
 export const APP_RELEASE = `https://github.com/alligator-is/alligator/releases/tag/app/v${APP_NUMBER}`
 
 /** The files of the release of the app (`release.yml`); the systems are named in `lib/i18n`. */
@@ -25,12 +25,7 @@ export const fileUrl = (release: string, file: string) => release.replace("/tag/
 /** How to get the command; Cargo takes a pre-release only by its number. */
 export const INSTALL_CLI = `cargo install alligator-is-cli@${VERSION}`
 
-/**
- * From the version after `2.0.0-alpha.1` on, each release has the command as a ready-made program under the tag
- * of the version (`release.yml`, spec/PLANUNG.md, FP). The website and `docs/` name it as soon as `VERSION` is
- * a newer one; once that is out, the condition can go.
- */
-export const READY_MADE = (VERSION as string) !== "2.0.0-alpha.1"
+/** Each release also has the command as a ready-made program, under the tag of the version (`release.yml`, spec/PLANUNG.md, FP). */
 export const BINSTALL = "https://github.com/cargo-bins/cargo-binstall"
 export const BINSTALL_CLI = `cargo binstall alligator-is-cli@${VERSION}`
 export const CLI_RELEASE = `https://github.com/alligator-is/alligator/releases/tag/v${VERSION}`
