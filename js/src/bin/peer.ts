@@ -145,6 +145,7 @@ const { values: a } = parseArgs({
 		load: { type: "boolean", default: false },
 		balance: { type: "string" },
 		calls: { type: "string", default: "9" },
+		"until-paused": { type: "string" },
 		held: { type: "string" },
 		group: { type: "string" },
 		describe: { type: "string" },
@@ -657,6 +658,8 @@ async function revocationClient(addr: { host: string; port: number }, hc: typeof
  * `lb.work` round robin over exactly these providers (dialed when needed) and prints the
  * answers and the state of each provider, e.g. a busy one `avoid` and an unreachable one `paused`.
  * With `--group a,b` only providers that prove one of the groups with a token of `--root` (4e.6).
+ * With `--until-paused <peer>` it then goes on calling until that provider is paused: no call
+ * waits for a dial when others answer.
  */
 async function balanceClient(list: string, calls: number): Promise<string> {
 	const providers = list.split(",").map((x) => {
@@ -682,11 +685,22 @@ async function balanceClient(list: string, calls: number): Promise<string> {
 	});
 	const names = new Set<string>();
 	let ok = 0;
+	const work = () => balancedCall(b, "lb.work", [], { mode: "roundRobin", ...(needs ? { needs } : {}) });
 	for (let i = 0; i < calls; i++) {
-		names.add(String(await balancedCall(b, "lb.work", [], { mode: "roundRobin", ...(needs ? { needs } : {}) }).catch((e: Error) => fail(`lb.work: ${e.message}`))));
+		names.add(String(await work().catch((e: Error) => fail(`lb.work: ${e.message}`))));
 		ok++;
 	}
-	const states = providers.map((p) => `${peerIdText(p.peer)}:${providerState(b, p.peer)}`).sort();
+	const state = new Map(providers.map((p) => [peerIdText(p.peer), providerState(b, p.peer)]));
+	if (a["until-paused"]) {
+		const down = parsePeerIdText(a["until-paused"]);
+		for (const end = Date.now() + 20_000; providerState(b, down) !== "paused" && Date.now() < end; ) {
+			await work().catch(() => undefined);
+			await new Promise((res) => setTimeout(res, 50));
+		}
+		// only this one: 5 s after its 429 the busy one may be asked again
+		state.set(a["until-paused"], providerState(b, down));
+	}
+	const states = [...state].map(([p, s]) => `${p}:${s}`).sort();
 	await closeBalancer(b);
 	return `balance ok=${ok} answered=${[...names].sort().join(",")} states=${states.join(",")}`;
 }

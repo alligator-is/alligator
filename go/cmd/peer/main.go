@@ -102,6 +102,7 @@ func main() {
 	flag.BoolVar(&loadFlag, "load", false, "server: offer node.load.get and node.load.watch (12.5)")
 	balance := flag.String("balance", "", "client: host:port=peer,… distribute -calls calls of lb.work over them")
 	calls := flag.Int("calls", 9, "client with -balance: number of calls")
+	untilPaused := flag.String("until-paused", "", "client with -balance: after the calls go on until this provider is paused")
 	heldText := flag.String("held", "", "server: own token (hex or text form alt1…), its ref goes into HELLO_R (PLANUNG 4e.6)")
 	scopedRoot := flag.String("scoped-root", "", "client with -balance: another root <hex>=<g1,g2> that only confirms these groups (PLANUNG BR9)")
 	groupFlag := flag.String("group", "", "client with -balance: must prove one of these groups (comma-separated) with a token of -root")
@@ -254,7 +255,7 @@ func main() {
 				alligator.SetRootScope(access.Authorizer, id, &alligator.RootScope{Prefixes: []string{}, Groups: groups})
 			}
 		}
-		fmt.Println(balanceClient(cfg, local, *balance, *calls, access, *groupFlag))
+		fmt.Println(balanceClient(cfg, local, *balance, *calls, access, *groupFlag, *untilPaused))
 	case *pkarrFind != "":
 		target, err := alligator.ParsePeerIDText(*pkarrFind)
 		if err != nil {

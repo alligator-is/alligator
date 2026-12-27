@@ -6941,6 +6941,7 @@ Dabei aufgefallen, offen:
 | SA7 | Niemand sah auf einen Blick, wer in einem Projekt wen aufrufen darf und bis wann. | erledigt (0.117): `alligator allow ls`, siehe unten |
 | SA8 | Das `.from`, mit dem `allow` das Token an den aufgerufenen Service bindet, hat eine Nebenwirkung: Der Aufrufer lässt diesen Service zu, ohne Token (SPEC 8.10, gedacht für einladende Knoten). Rechte hat er dadurch keine, jeder Aufruf bekommt `403`; er sieht aber, welche Methoden es gibt. | So lassen: Der Aufrufer hat diesen Service selbst gewählt. In SPEC 11.4 festgehalten. |
 | SA9 | Tokens, die `allow` vor 0.117 ausgestellt und dann ersetzt hat, stehen in keiner Liste und lassen sich nicht mehr einzeln widerrufen. | Betrifft nur Projekte vom 23.12.2026 mit der Fassung 0.112; sie laufen spätestens im März 2027 ab. Sonst ein neuer Root. |
+| SA11 | Seit SA5 wartet kein Aufruf mehr auf eine Instanz, die nicht erreichbar ist. In `interop/balance.ts` waren die neun Aufrufe unter Windows darum fertig, bevor drei Versuche von Rust gescheitert waren: Dort dauert jeder rund 2 s, bis Windows die Verbindung ablehnt; in Go und Node.js geht es auf dem eigenen Rechner sofort. | erledigt (2026-12-28), nur die Prüfung: Nach den neun Aufrufen folgen weitere, bis die Instanz pausiert ist (`--until-paused`) |
 
 Erledigt SA6 und SA7 (2026-12-23, SPEC 0.117): `alligator deny` (`cli/src/deny.rs`) und
 `alligator allow ls` (`cli/src/allow_ls.rs`), dazu die Liste der ausgestellten Tokens

@@ -175,7 +175,9 @@ pub(crate) async fn revocation_client(
 }
 
 /// Distributes `calls` calls of `lb.work` round robin over exactly the given providers
-/// (`host:port=peer,…`, dialed when needed) and prints the answers and each provider's state.
+/// (`host:port=peer,…`, dialed when needed) and prints the answers and each provider's state. Then it
+/// goes on calling until `paused` is paused: Windows needs 2 s to refuse a connection, and no call
+/// waits for that when others answer.
 pub(crate) async fn balance_client(
     cfg: HandshakeConfig<'static>,
     hello: Hello,
@@ -183,6 +185,7 @@ pub(crate) async fn balance_client(
     calls: usize,
     access: Option<Arc<Access>>,
     group: Option<String>,
+    paused: Option<String>,
 ) -> String {
     let provs: Vec<(String, PeerId)> = list
         .split(',')
@@ -252,9 +255,25 @@ pub(crate) async fn balance_client(
             Err(e) => fail(&format!("lb.work: {}", e.code)),
         }
     }
-    let mut states: Vec<String> = provs
+    let mut states: Vec<(&PeerId, &str)> = provs
         .iter()
-        .map(|(_, p)| format!("{}:{}", peer_id_text(p), provider_state(&b, p)))
+        .map(|(_, p)| (p, provider_state(&b, p)))
+        .collect();
+    if let Some(down) = paused {
+        let down = parse_peer_id_text(&down).unwrap_or_else(|_| fail("--until-paused invalid"));
+        let end = tokio::time::Instant::now() + Duration::from_secs(20);
+        while provider_state(&b, &down) != "paused" && tokio::time::Instant::now() < end {
+            let _ = balanced_call(&b, "lb.work", vec![], &rr).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // only this one: 5 s after its 429 the busy one may be asked again
+        for (_, s) in states.iter_mut().filter(|(p, _)| **p == down) {
+            *s = provider_state(&b, &down);
+        }
+    }
+    let mut states: Vec<String> = states
+        .iter()
+        .map(|(p, s)| format!("{}:{s}", peer_id_text(p)))
         .collect();
     states.sort();
     close_balancer(&b).await;

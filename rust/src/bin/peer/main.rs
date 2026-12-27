@@ -407,9 +407,10 @@ async fn main() {
             set_root_scope(&mut az, &id, Some(&scope));
         }
         let group = arg(&args, "--group");
+        let paused = arg(&args, "--until-paused");
         println!(
             "{}",
-            balance_client(cfg, hello, &list, calls, access, group).await
+            balance_client(cfg, hello, &list, calls, access, group, paused).await
         );
     } else if let Some(t) = arg(&args, "--pkarr-find") {
         let target = parse_peer_id_text(&t).unwrap_or_else(|_| fail("peer ID invalid"));

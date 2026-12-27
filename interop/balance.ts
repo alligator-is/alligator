@@ -7,7 +7,8 @@
  *   unreachable one (a port nobody listens on).
  * - Every caller (`--balance host:port=peer,… --calls 9`, round robin, exactly these providers)
  *   must get 9 answers from ts, go and rust, avoid the busy one after its 429 and pause the
- *   unreachable one after 3 failed dials. The line must be the same in all languages.
+ *   unreachable one after 3 failed dials. The 9 calls do not wait for these dials (PLANUNG SA5), so
+ *   the caller goes on until then (`--until-paused <peer>`). The line must be the same in all languages.
  * - Zones (step 4e.6): providers in all three languages hold a token with `group("zone:…")`
  *   (`--held`, its ref goes into HELLO_R): ts and go `zone:ch` from the trusted root, rust
  *   `zone:us`, a fourth (go) `zone:ch` from a root the caller does not trust. Every caller
@@ -125,7 +126,7 @@ try {
 	const want = `balance ok=9 answered=go,rust,ts states=${states.join(",")}`;
 	console.log("Load balancing (4e.4): caller, result");
 	for (const lang of langs) {
-		const r = await runCaller(lang, list);
+		const r = await runCaller(lang, list, ["--until-paused", down.peer]);
 		const ok = r.code === 0 && r.out === want;
 		if (!ok) failed++;
 		console.log(`${lang.padEnd(6)}${ok ? "ok" : `ERROR ✗  ${r.out}`}`);

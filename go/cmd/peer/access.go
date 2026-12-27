@@ -162,8 +162,9 @@ func tokenArg(t string) alligator.TokenBundle {
 
 // balanceClient distributes calls of lb.work round robin over exactly the given providers
 // (dialed when needed) and prints the answers and the state of each provider. With group
-// only providers that prove one of the groups with a token of the roots of access (4e.6).
-func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list string, calls int, access *alligator.Access, group string) string {
+// only providers that prove one of the groups with a token of the roots of access (4e.6). Then it
+// goes on calling until the provider paused is paused: no call waits for a dial when others answer.
+func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list string, calls int, access *alligator.Access, group, paused string) string {
 	type prov struct {
 		addr string
 		peer alligator.PeerID
@@ -202,11 +203,11 @@ func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list st
 	defer cancel()
 	names := map[string]bool{}
 	ok := 0
+	o := alligator.BalanceOptions{Mode: "roundRobin"}
+	if group != "" {
+		o.Needs = &alligator.Needs{Must: &alligator.Requirement{Groups: [][]string{strings.Split(group, ",")}}}
+	}
 	for range calls {
-		o := alligator.BalanceOptions{Mode: "roundRobin"}
-		if group != "" {
-			o.Needs = &alligator.Needs{Must: &alligator.Requirement{Groups: [][]string{strings.Split(group, ",")}}}
-		}
 		v, err := alligator.BalancedCall(ctx, b, "lb.work", nil, o)
 		if err != nil {
 			fail("lb.work: " + err.Error())
@@ -214,12 +215,28 @@ func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list st
 		names[fmt.Sprint(v)] = true
 		ok++
 	}
+	state := map[string]string{}
+	for _, p := range ps {
+		state[alligator.PeerIDText(p.peer)] = alligator.ProviderState(b, p.peer)
+	}
+	if paused != "" {
+		down, err := alligator.ParsePeerIDText(paused)
+		if err != nil {
+			fail("invalid peer ID")
+		}
+		for end := time.Now().Add(20 * time.Second); alligator.ProviderState(b, down) != "paused" && time.Now().Before(end); {
+			_, _ = alligator.BalancedCall(ctx, b, "lb.work", nil, o)
+			time.Sleep(50 * time.Millisecond)
+		}
+		// only this one: 5 s after its 429 the busy one may be asked again
+		state[paused] = alligator.ProviderState(b, down)
+	}
 	var answered, states []string
 	for n := range names {
 		answered = append(answered, n)
 	}
-	for _, p := range ps {
-		states = append(states, alligator.PeerIDText(p.peer)+":"+alligator.ProviderState(b, p.peer))
+	for p, s := range state {
+		states = append(states, p+":"+s)
 	}
 	slices.Sort(answered)
 	slices.Sort(states)
