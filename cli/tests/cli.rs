@@ -2459,6 +2459,60 @@ fn invite_create_warns_when_the_relay_does_not_fit() {
     );
 }
 
+/// A public address with a long DNS name does not fit, the short one from `listen` does: the command
+/// says that the other device cannot get through from outside (PLANUNG RF20).
+#[test]
+fn invite_create_warns_when_only_local_addresses_fit() {
+    let d = temp_dir("alligator-invite-local");
+    let dir = d.0.as_path();
+    const KEY: &str = "alligator-test";
+    invite_node(dir, "a", "pq", KEY, Some(false));
+    let path = dir.join("a").join("node.json");
+    let long = format!("{}.{}", "a".repeat(60), "b".repeat(60));
+    let create = |lang: &str, host: &str| {
+        let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        j["announce"] = serde_json::json!([format!("/dns/{host}/tcp/4001")]);
+        std::fs::write(&path, j.to_string()).unwrap();
+        let a = start(dir, &["run", "a/node.json"]);
+        a.started();
+        let args = ["invite", "create", "--group", "chat", "--node"];
+        let r = cmd(dir, lang, &[&args[..], &["a/node.json"]].concat());
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(!r.err.contains(KEY) && !r.err.contains("ali1"), "{}", r.err);
+        let addrs = parse_invite(r.out.lines().next().unwrap()).unwrap().addrs;
+        let hosts = addrs.iter().map(|a| multiaddr_text(a).unwrap());
+        let hosts: Vec<String> = hosts
+            .map(|a| a.split('/').nth(2).unwrap().to_string())
+            .collect();
+        (hosts, r)
+    };
+    let (hosts, r) = create("en", &format!("{long}.example.org"));
+    assert_eq!(hosts, ["127.0.0.1"]);
+    assert!(
+        r.last_err()
+            .starts_with("warning: The public address of this node does not fit")
+            && r.last_err().contains("from outside")
+            && r.last_err()
+                .contains("a shorter name or the public IP address"),
+        "{}",
+        r.err
+    );
+    let (_, r) = create("de", &format!("{long}.example.org"));
+    assert!(
+        r.last_err()
+            .starts_with("Warnung: Die öffentliche Adresse dieses Knotens"),
+        "{}",
+        r.err
+    );
+    // a short name fits; a name of the local network is no public address
+    let (hosts, r) = create("en", "node.example.org");
+    assert_eq!(hosts, ["node.example.org", "127.0.0.1"]);
+    assert!(!r.err.contains("warning"), "{}", r.err);
+    let (hosts, r) = create("en", &format!("{long}.local"));
+    assert_eq!(hosts, ["127.0.0.1"]);
+    assert!(!r.err.contains("warning"), "{}", r.err);
+}
+
 #[test]
 fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
     let d = temp_dir("alligator-invite");

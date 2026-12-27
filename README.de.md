@@ -984,3 +984,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   gleich, versucht er es nach 3 min noch einmal statt nach 30 min. Alte und neue Knoten verstehen sich. SPEC 0.176.
 - `alligator dev` hält Typ-Dateien aktuell (PN21, 2026-12-27): Ändert ein Service seine Methoden, schreibt `dev` die Dateien von `alligator types` im Projekt
   neu, die nicht mehr passen. Aus welchem Service eine Datei stammt, steht in ihrer dritten Zeile. Am Protokoll ändert sich nichts. SPEC 0.177.
+- Einladung mit zu langem Namen (RF20, 2026-12-27): Passt die öffentliche Adresse nicht in die Einladung und stehen nur Adressen aus dem lokalen Netz darin,
+  warnen der Befehl und die App jetzt und nennen die Abhilfe. Am Protokoll ändert sich nichts. SPEC 0.177.

@@ -1,7 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import {
-	acceptProblem, countdown, createArg, defaultForm, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, omittedWarning, peerArg, peerText, pendingLeft,
+	acceptProblem, countdown, createArg, defaultForm, formProblem, inviteConfig, inviteLink, inviteRows, isPublicAddr, looksLikeInvite, omittedWarning, peerArg, peerText, pendingLeft,
 	acceptArgs, closable, olderAccept, pendingNext, qrText, removable, type InviteInfo, type Pending,
 } from "./invitations.ts"
 import { peerFromHex } from "./token-view.ts"
@@ -44,7 +45,7 @@ test("invitations: link, QR text and what looks like an invitation", () => {
 	for (const t of ["", "alg1abc", "https://example.org/ali1abc", "alg1abc alt1def key:xyz", "ali1ab!"]) assert.ok(!looksLikeInvite(t), t)
 })
 
-test("invitations: a warning only if an address is missing that counts (RF19)", () => {
+test("invitations: a warning only if an address is missing that counts (RF19, RF20)", () => {
 	const relay = "/ip4/203.0.113.10/tcp/4100/alg-relay/bpeer"
 	const direct = "/ip4/203.0.113.5/tcp/4001"
 	const warn = (addrs: string[], omitted: string[] | undefined, o: { net?: boolean, device?: boolean } = {}) =>
@@ -59,12 +60,32 @@ test("invitations: a warning only if an address is missing that counts (RF19)", 
 	assert.deepEqual(warn([direct], [relay], { net: true, device: true }), ["relay", "router", "device"])
 	assert.deepEqual(warn([direct], [relay]), ["relay", "router", "shorter"])
 	assert.deepEqual(warn([], [direct], { net: true, device: true }), ["direct", "none", "shorter"])
+	// only addresses of the own network or computer are in it, a public one is missing (RF20)
+	const host = "/dns/node.example.org/tcp/4001", lan = "/ip4/192.168.1.5/tcp/4001", loopback = "/ip4/127.0.0.1/tcp/4001", linkLocal = "/ip6/fe80::1/tcp/4001"
+	for (const addrs of [[lan], [loopback], [linkLocal], [lan, loopback]]) {
+		assert.deepEqual(warn(addrs, [host]), ["public", "local", "announce"], addrs.join(" "))
+		assert.deepEqual(warn(addrs, [lan, direct], { net: true, device: true }), ["public", "local", "announce"])
+	}
+	// a public one or a relay is in it as well
+	for (const reached of [direct, host, relay]) assert.deepEqual(warn([loopback, reached], [host]), [], reached)
+	// the node has no public one
+	assert.deepEqual(warn([loopback], [lan, linkLocal], { net: true }), [])
+	assert.deepEqual(warn([lan], ["/dns/nas.local/tcp/1"]), [])
+	// the relay counts more: it helps the other device behind any router
+	assert.deepEqual(warn([loopback], [relay, host]), ["relay", "router", "shorter"])
 	// every part has a text that names neither the key nor the invitation as a placeholder
-	for (const k of ["relay", "direct", "router", "none", "net", "device", "shorter"])
+	for (const k of ["relay", "direct", "public", "router", "none", "local", "net", "device", "shorter", "announce"])
 		for (const texts of [DE, EN, FR, IT, ES]) {
 			const text = texts[`inv.omitted.${k}`]
 			assert.ok(text && !/[{}]/.test(text), k)
 		}
+})
+
+test("invitations: which addresses are public, as the nodes decide it (vectors of SPEC 2)", () => {
+	const { scopes } = JSON.parse(readFileSync(new URL("../../../spec/vectors/lookup.json", import.meta.url), "utf8")) as { scopes: [string, string][] }
+	assert.ok(scopes.length > 30)
+	for (const [addr, scope] of scopes) assert.equal(isPublicAddr(addr), scope === "public", addr)
+	for (const odd of ["", "/", "node.example.org:4001"]) assert.equal(isPublicAddr(odd), false, odd)
 })
 
 test("invitations: countdown", () => {
