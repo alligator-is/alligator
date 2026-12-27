@@ -1,6 +1,8 @@
 //! `alligator types` as a program: against a node in the same test, which listens only on its
 //! local transport. That the generated code works is checked in `interop/types.ts`.
 
+mod common;
+
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -25,7 +27,7 @@ fn temp_dir() -> Dir {
     let mut b = [0u8; 4];
     getrandom::fill(&mut b).expect("random");
     let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let p = std::env::temp_dir().join(format!("al-types-{name}"));
+    let p = common::base().join(format!("al-types-{name}"));
     std::fs::create_dir_all(&p).expect("temp dir");
     Dir(p)
 }
@@ -306,6 +308,7 @@ async fn dev_writes_outdated_types_again() {
     write("services/greeter/main.ts", "setInterval(() => {}, 1000)\n");
     let settings = d.join("networks/dev/greeter");
     std::fs::create_dir_all(&settings).expect("folder");
+    common::socket_fits_macos(&settings.join("node.json"));
     let n = node(&settings).await;
 
     let types = async |lang: &str, out: &str| {

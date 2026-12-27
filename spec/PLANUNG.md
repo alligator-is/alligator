@@ -1485,6 +1485,9 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   mussten binnen 280 ms laufen, weil der Server im Test nach 300 ms als stumm gilt. Jetzt sind es 1,5 s. (2) `interop/dht.ts`: Drei von zwölf Knoten kannten nach 20 s erst 9 oder 10 der
   elf anderen. Wer zu wenige kennt, sucht nach 5, 10 und 20 s noch einmal; die Prüfung wartet jetzt bis zu 60 s darauf.
   Vielleicht dieselbe Ursache: Windows hat nur 16 384 Ports, und jede Verbindung belegt einen noch minutenlang.
+- **CI24 Nach dem Push von `27cde00` eine Prüfung rot, Rust unter macOS (2026-12-27):** Der neue Test zu PN21 startete seinen Knoten im üblichen Temp-Ordner. Der ist unter macOS so
+  lang, dass der Pfad des Sockets 105 statt höchstens 103 Zeichen hat (CI16). Der Test nimmt jetzt den kurzen Ordner aus `cli/tests/common` und prüft die Länge auf jedem System.
+  **Befund:** Der Knoten sagt beim Start, dass der Pfad zu lang ist; der Befehl, der ihn dann ruft, nennt nur `Handshake` und rät, Peer-ID, `appKey` und Profil zu prüfen. Offen.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 
