@@ -368,6 +368,8 @@ pub struct RpcInner {
     pub(crate) audit: Option<Arc<Mutex<AuditLog>>>,
     /// address of the other side (for the audit log and admin.peers)
     pub(crate) remote_addr: Option<std::net::SocketAddr>,
+    /// own address over TCP, WebSocket included
+    pub(crate) local_addr: Option<std::net::SocketAddr>,
     /// own tokens by token-ref
     pub(crate) own: Mutex<HashMap<Vec<u8>, TokenBundle>>,
     /// refs of the own tokens presented here with `$present`: the peer may fetch them (8.7)
@@ -397,6 +399,7 @@ pub fn own_tokens(cfg: &RpcConfig, peer: Option<&PeerId>) -> Vec<TokenBundle> {
 /// own methods.
 pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig) -> RpcConn {
     let remote_addr = conn.remote_addr;
+    let local_addr = conn.local_addr;
     let relayed = conn.relayed;
     let web_socket = crate::message::is_message_stream(&conn.stream);
     let invite_from = cfg.invite_from.clone().or_else(|| match relayed {
@@ -491,6 +494,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         revocations: cfg.revocations,
         audit: cfg.audit,
         remote_addr,
+        local_addr,
         own: Mutex::new(own),
         shown: Mutex::default(),
         lookup: cfg.lookup,

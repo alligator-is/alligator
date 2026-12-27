@@ -6,7 +6,7 @@
 use crate::limits::{
     COUNTER_SWEEP, NodeShared, admit_or_close, invite_key, release, serve_admitted, with_sweep,
 };
-use crate::message::{MessageRead, MessageWrite, message_stream};
+use crate::message::{MessageRead, MessageWrite, message_stream_from};
 use crate::multiaddr::WsTarget;
 use crate::transport::{BoxStream, MAX_NOISE_MESSAGE, TransportError};
 use rustls::crypto::CryptoProvider;
@@ -437,6 +437,7 @@ fn ws_stream_io(
     rest: Vec<u8>,
     timers: WsTimers,
 ) -> BoxStream {
+    let local = sock.local_addr().ok().and_then(|a| a.as_socket());
     let (rd, wr) = tokio::io::split(io);
     let sh = Arc::new(WsShared {
         st: Mutex::new(WsState {
@@ -468,7 +469,7 @@ fn ws_stream_io(
         sh: sh.clone(),
         pings: VecDeque::new(),
     };
-    message_stream(reader, WsWriter { sh })
+    message_stream_from(reader, WsWriter { sh }, local)
 }
 
 /// A parsed HTTP head.

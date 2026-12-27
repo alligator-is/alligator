@@ -157,7 +157,7 @@ fn punch_retry_in_is_the_rest_of_the_waiting_time() {
     let mut waits = PunchWaits::new();
     let b = peer_of(41);
     let t = 1_000_000u64;
-    let delay = punch_failed(&mut waits, &b, t);
+    let delay = punch_failed(&mut waits, &b, t, None);
     assert_eq!(punch_retry_in(&waits, &b, t), delay);
     // the timer fires after `delay`, but the clock went back 1 s meanwhile: 1 s more, not 30 min
     let end = t + delay.as_millis() as u64;

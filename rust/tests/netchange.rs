@@ -113,6 +113,19 @@ fn ticket(n: &RunningNode) -> String {
     .unwrap()
 }
 
+/// As `ticket`, for a node that listens on WebSocket.
+fn ws_ticket(n: &RunningNode) -> String {
+    let url = n.web_sockets[0].trim_end_matches('/');
+    let port = url.rsplit(':').next().unwrap();
+    let addr = format!("/ip4/127.0.0.1/tcp/{port}/ws");
+    ticket_text(&Ticket {
+        peer_id: n.peer_id.clone(),
+        addrs: vec![parse_multiaddr(&addr).unwrap()],
+        static_ek: None,
+    })
+    .unwrap()
+}
+
 /// The open connection of `n` to `peer` that does not go away.
 fn live(n: &RunningNode, peer: &PeerId) -> Option<RpcConn> {
     node_conns(n, peer)
@@ -375,6 +388,120 @@ async fn net_change_new_record_reach_and_kept_peers_anew() {
     *ifs.lock().unwrap() = strs(&["192.0.2.10"]);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(changes.lock().unwrap().len(), 1);
+}
+
+/// Connections over TCP from an address the machine no longer has end at once, also within the
+/// hold-off, and count neither as lost ones nor against the kept peer (NW2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn net_change_closes_conns_from_a_gone_address() {
+    // loopback is there, 192.0.2.123 is not
+    assert!(own_addr("127.0.0.1:1".parse().unwrap()));
+    assert!(own_addr("[::ffff:127.0.0.1]:1".parse().unwrap()));
+    assert!(!own_addr("192.0.2.123:1".parse().unwrap()));
+    let b = node("gone-b", 45, json!({}), &[], RunOptions::default()).await;
+    // C only over WebSocket, which knows its own address too
+    let ws = json!({"listen": ["/ip4/127.0.0.1/tcp/0/ws"]});
+    let c = node("gone-c", 46, ws, &[], RunOptions::default()).await;
+    let ifs: Ifs = Arc::new(Mutex::new(strs(&["192.0.2.1"])));
+    let changes: Changes = Arc::default();
+    let (gone, ahead) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let mut opts = watched(&ifs, &changes);
+    let g = gone.clone();
+    opts.own_addr = Some(Arc::new(move |a: std::net::SocketAddr| {
+        g.load(Ordering::SeqCst) == 0 || !a.ip().is_loopback()
+    }));
+    let h = ahead.clone();
+    let start = Instant::now();
+    let base = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    opts.now = Some(Arc::new(move || {
+        (base + start.elapsed()).as_millis() as u64 + h.load(Ordering::SeqCst) as u64
+    }));
+    let keep = json!({"connect": {"keep": [ticket(&b.n), ws_ticket(&c.n)]}});
+    let a = node("gone-a", 47, keep, &[], opts).await;
+    let both = |not: &[RpcConn]| {
+        [&b, &c].iter().all(|x| {
+            live(&a.n, &x.n.peer_id).is_some_and(|l| !not.iter().any(|o| Arc::ptr_eq(o, &l)))
+        })
+    };
+    let now = || [&b, &c].map(|x| live(&a.n, &x.n.peer_id).unwrap());
+    until("A keeps B and C", || both(&[])).await;
+    let first = now();
+    gone.store(1, Ordering::SeqCst);
+    *ifs.lock().unwrap() = strs(&["192.0.2.2"]);
+    until("A acts on the change", || {
+        changes.lock().unwrap().len() == 1
+    })
+    .await;
+    assert!(first.iter().all(rpc_closed), "closed at once");
+    let t = Instant::now();
+    until("B and C are there again", || both(&first)).await;
+    assert!(
+        t.elapsed() < Duration::from_millis(700),
+        "without the 1 s after a loss: {:?}",
+        t.elapsed()
+    );
+    // within the hold-off: closed too, without a second change
+    let second = now();
+    *ifs.lock().unwrap() = strs(&["192.0.2.3"]);
+    until("closed within the hold-off", || {
+        second.iter().all(rpc_closed)
+    })
+    .await;
+    gone.store(0, Ordering::SeqCst);
+    *ifs.lock().unwrap() = strs(&["192.0.2.2"]);
+    until("B and C are there once more", || both(&second)).await;
+    // both closed within 5 s, but not lost: after the hold-off no change on their account
+    ahead.store(3 * 60 * S as usize, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(changes.lock().unwrap().len(), 1);
+}
+
+/// A connection from before the watch starts, e.g. to a relay, belongs to it too (NW6).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn net_change_knows_conns_from_before_the_watch() {
+    let serve = json!({"relay": {"serve": true}});
+    let r = node("early-r", 50, serve, &[], RunOptions::default()).await;
+    let r = Arc::new(r);
+    let me = create_identity(&[51; 32], Profile::Classic)
+        .unwrap()
+        .peer_id;
+    let relay = format!(
+        "/ip4/127.0.0.1/tcp/{}/alg-relay/{}",
+        port(&r.n),
+        peer_id_text(&r.n.peer_id)
+    );
+    let ifs: Ifs = Arc::new(Mutex::new(strs(&["192.0.2.1"])));
+    let mut opts = watched(&ifs, &Arc::default());
+    // the start of the watch waits until the relay is connected
+    let (relay_node, list, first) = (r.clone(), ifs.clone(), AtomicUsize::new(0));
+    opts.interfaces = Some(Arc::new(move || {
+        if first.fetch_add(1, Ordering::SeqCst) == 0 {
+            let end = Instant::now() + Duration::from_secs(8);
+            while live(&relay_node.n, &me).is_none() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // the relay knows the connection a moment before A does
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        list.lock().unwrap().clone()
+    }));
+    let gone = Arc::new(AtomicUsize::new(0));
+    let g = gone.clone();
+    opts.own_addr = Some(Arc::new(move |_| g.load(Ordering::SeqCst) == 0));
+    let a = node(
+        "early-a",
+        51,
+        json!({"relay": {"use": [relay]}}),
+        &["node.relay.reserve"],
+        opts,
+    )
+    .await;
+    let before = live(&a.n, &r.n.peer_id).expect("connected before the watch");
+    gone.store(1, Ordering::SeqCst);
+    *ifs.lock().unwrap() = strs(&["192.0.2.2"]);
+    until("the connection to the relay ends", || rpc_closed(&before)).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

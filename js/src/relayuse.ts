@@ -97,8 +97,10 @@ export function startRelays(o: {
 	// waiting loops; `wake` resolves them early (VM14)
 	const sleepers = new Set<() => void>();
 	let woken = 0;
-	const sleep = (ms: number): Promise<void> =>
+	// not at all when a wake came after `seen` was counted: the loop was busy then (NW4)
+	const sleep = (ms: number, seen: number): Promise<void> =>
 		new Promise((res) => {
+			if (woken !== seen) return res();
 			const done = () => {
 				clearTimeout(t);
 				sleepers.delete(done);
@@ -117,7 +119,7 @@ export function startRelays(o: {
 				wait = RELAY_RETRY_MIN_MS; // a network change: waiting times back (VM14)
 			}
 			if (isPublic()) {
-				await sleep(REACH_TICK_MS);
+				await sleep(REACH_TICK_MS, seen);
 				continue;
 			}
 			const ac = new AbortController();
@@ -156,7 +158,7 @@ export function startRelays(o: {
 				wait = RELAY_RETRY_MIN_MS;
 				continue;
 			}
-			await sleep(withJitter(wait, o.random ?? Math.random)); // 10 s to 5 min, ±20 % (VM8)
+			await sleep(withJitter(wait, o.random ?? Math.random), seen); // 10 s to 5 min, ±20 % (VM8)
 			wait = Math.min(wait * 2, RELAY_RETRY_MAX_MS);
 		}
 	};

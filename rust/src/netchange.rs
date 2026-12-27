@@ -4,7 +4,8 @@
 //! next to their open connections (5.2 keeps the newer one), waiting times back (VM8) and hole
 //! punching again (VM7). mDNS answers read the interfaces each time; peers asked by mDNS without
 //! an answer are asked again at once (VM22). What is switched off stays quiet. Open connections
-//! stay as long as they live.
+//! stay as long as they live; those over TCP from an address the machine no longer has end at once
+//! (NW2), the keepalive would take a minute.
 //!
 //! Same in TS (`netchange.ts`) and Go (`netchange.go`).
 
@@ -19,9 +20,12 @@ use crate::connmgr_net::manager_net_changed;
 use crate::discover::Clock;
 use crate::identity::PeerId;
 use crate::lookup::{Lookup, renew_own_record};
-use crate::netwatch::{NET_TICK, NetWatch, create_net_watch, interface_addrs, net_check, net_lost};
+use crate::netwatch::{
+    NET_TICK, NetWatch, create_net_watch, interface_addrs, net_check, net_lost, net_settled,
+    own_addr,
+};
 use crate::pool::local_conn;
-use crate::rpc::{RpcConn, going_away, rpc_done, rpc_relayed};
+use crate::rpc::{RpcConn, close_rpc, going_away, rpc_closed, rpc_done, rpc_relayed};
 
 /// Something a part of the node does at once when the network changes.
 pub type NetHook = Arc<dyn Fn() + Send + Sync>;
@@ -83,12 +87,17 @@ type ReadFn = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
 /// Reports a network change the node acted on with the parts reached.
 pub type OnNetChange = Arc<dyn Fn(Vec<String>) + Send + Sync>;
 
-/// Settings of `start_net_watch`; `interfaces`, `tick` and `clock` for tests.
+/// Does the machine still have this address?
+pub type OwnAddrFn = Arc<dyn Fn(std::net::SocketAddr) -> bool + Send + Sync>;
+
+/// Settings of `start_net_watch`; `interfaces`, `own_addr`, `tick` and `clock` for tests.
 #[derive(Clone, Default)]
 pub struct NetWatchOptions {
     /// the addresses of the own interfaces; default `interface_addrs`
     pub interfaces: Option<Arc<dyn Fn() -> Vec<String> + Send + Sync>>,
-    /// how often it reads them; default `NET_TICK` (30 s)
+    /// default `own_addr` of `netwatch.rs` (NW2)
+    pub own_addr: Option<OwnAddrFn>,
+    /// how often it reads them; default `NET_TICK` (5 s)
     pub tick: Option<Duration>,
     /// clock in ms of the hold-off and of lost connections; default monotonic (CI13)
     pub clock: Option<Clock>,
@@ -101,8 +110,9 @@ struct NetShared {
     read: ReadFn,
     clock: Clock,
     on_change: Option<OnNetChange>,
-    /// the watch and the number of open direct connections over the network
-    state: Mutex<(NetWatch, usize)>,
+    own_addr: OwnAddrFn,
+    /// the watch and the open direct connections over the network
+    state: Mutex<(NetWatch, Vec<RpcConn>)>,
     stopped: AtomicBool,
 }
 
@@ -113,18 +123,38 @@ pub struct NetWatcher {
     task: tokio::task::AbortHandle,
 }
 
+/// Ends the connections over TCP from addresses that are gone (NW2). They count neither as open nor
+/// as lost ones: the change is known already.
+fn close_gone(s: &NetShared) {
+    let gone: Vec<RpcConn> = {
+        let mut own: HashMap<std::net::IpAddr, bool> = HashMap::new();
+        let mut is_gone =
+            |a: std::net::SocketAddr| !*own.entry(a.ip()).or_insert_with(|| (s.own_addr)(a));
+        let mut g = s.state.lock().unwrap();
+        g.1.extract_if(.., |c| c.local_addr.is_some_and(&mut is_gone))
+            .collect()
+    };
+    for c in &gone {
+        close_rpc(c);
+    }
+}
+
 /// Reads the interfaces and acts on a change (`netwatch.rs`).
 fn net_tick(s: &NetShared) {
     if s.stopped.load(Ordering::SeqCst) {
         return;
     }
     let read = (s.read)();
-    let act = {
+    let (settled, act) = {
         let mut g = s.state.lock().unwrap();
         // not readable: no change
         let list = read.unwrap_or_else(|| g.0.last.clone());
-        net_check(&mut g.0, &list, (s.clock)())
+        let settled = net_settled(&g.0, &list);
+        (settled, net_check(&mut g.0, &list, (s.clock)()))
     };
+    if settled || act {
+        close_gone(s);
+    }
     if act {
         let done = node_net_changed(&s.parts);
         if let Some(f) = &s.on_change {
@@ -133,7 +163,7 @@ fn net_tick(s: &NetShared) {
     }
 }
 
-/// Reads the interfaces every 30 s and acts on a change (`netwatch.rs`); `o.on_change` gets
+/// Reads the interfaces every 5 s and acts on a change (`netwatch.rs`); `o.on_change` gets
 /// the parts reached. Needs a Tokio runtime.
 pub fn start_net_watch(p: NetParts, o: NetWatchOptions) -> NetWatcher {
     let read: ReadFn = match o.interfaces {
@@ -148,7 +178,8 @@ pub fn start_net_watch(p: NetParts, o: NetWatchOptions) -> NetWatcher {
             .clock
             .unwrap_or_else(|| Arc::new(crate::clock::monotonic_now)),
         on_change: o.on_change,
-        state: Mutex::new((create_net_watch(&first), 0)),
+        own_addr: o.own_addr.unwrap_or_else(|| Arc::new(own_addr)),
+        state: Mutex::new((create_net_watch(&first), Vec::new())),
         stopped: AtomicBool::new(false),
     });
     let (w, tick) = (Arc::downgrade(&shared), o.tick.unwrap_or(NET_TICK));
@@ -166,7 +197,8 @@ pub fn start_net_watch(p: NetParts, o: NetWatchOptions) -> NetWatcher {
 }
 
 /// A new connection of the node: a direct one over the network (not local, not relayed) that
-/// ends without `$goaway` sent or received may mean a network change. Needs a Tokio runtime.
+/// ends without `$goaway` sent or received may mean a network change. A second time without effect.
+/// Needs a Tokio runtime.
 pub fn net_watch_conn(w: &NetWatcher, c: &RpcConn) {
     watch_conn(&Arc::downgrade(&w.shared), c);
 }
@@ -175,10 +207,16 @@ fn watch_conn(w: &Weak<NetShared>, c: &RpcConn) {
     let Some(s) = w.upgrade() else {
         return;
     };
-    if local_conn(c) || rpc_relayed(c) {
+    if local_conn(c) || rpc_relayed(c) || rpc_closed(c) {
         return;
     }
-    s.state.lock().unwrap().1 += 1;
+    {
+        let mut g = s.state.lock().unwrap();
+        if g.1.iter().any(|x| Arc::ptr_eq(x, c)) {
+            return;
+        }
+        g.1.push(c.clone());
+    }
     let (w, c) = (w.clone(), c.clone());
     tokio::spawn(async move {
         rpc_done(&c).await;
@@ -187,11 +225,14 @@ fn watch_conn(w: &Weak<NetShared>, c: &RpcConn) {
         };
         let lost = {
             let mut g = s.state.lock().unwrap();
-            g.1 -= 1;
+            let Some(i) = g.1.iter().position(|x| Arc::ptr_eq(x, &c)) else {
+                return; // closed by `close_gone`
+            };
+            g.1.swap_remove(i);
             if s.stopped.load(Ordering::SeqCst) || going_away(&c) {
                 return;
             }
-            let open = g.1;
+            let open = g.1.len();
             net_lost(&mut g.0, (s.clock)(), open)
         };
         if lost {

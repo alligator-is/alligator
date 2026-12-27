@@ -105,9 +105,13 @@ func relayWoken(w *relayWake) (uint64, <-chan struct{}) {
 	return w.woken, w.ch
 }
 
-// relaySleep waits d or until the next wake; false when ctx ended.
-func relaySleep(ctx context.Context, w *relayWake, d time.Duration) bool {
-	_, woken := relayWoken(w)
+// relaySleep waits d or until a wake, also one that came after seen was counted (the loop was busy
+// then, NW4); false when ctx ended.
+func relaySleep(ctx context.Context, w *relayWake, seen uint64, d time.Duration) bool {
+	n, woken := relayWoken(w)
+	if n != seen {
+		return ctx.Err() == nil
+	}
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
@@ -158,7 +162,7 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, u *relayUse,
 			wait = RelayRetryMin // a network change: waiting times back (VM14)
 		}
 		if rec.public() {
-			if !relaySleep(ctx, wake, ReachTick) {
+			if !relaySleep(ctx, wake, seen, ReachTick) {
 				return
 			}
 			continue
@@ -175,7 +179,7 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, u *relayUse,
 			wait = RelayRetryMin
 			continue
 		}
-		if !relaySleep(ctx, wake, WithJitter(wait, random)) { // 10 s to 5 min, ±20 % (VM8)
+		if !relaySleep(ctx, wake, seen, WithJitter(wait, random)) { // 10 s to 5 min, ±20 % (VM8)
 			return
 		}
 		wait = min(wait*2, RelayRetryMax)

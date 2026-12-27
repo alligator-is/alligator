@@ -1,5 +1,5 @@
 /**
- * Noticing a network change (PLANUNG VM14, step 4f.7): every 30 s the node reads the addresses
+ * Noticing a network change (PLANUNG VM14, step 4f.7): every 5 s the node reads the addresses
  * of its interfaces, without network traffic. A change is a different set of addresses (their
  * order does not count) that is still there at the next read, so a short flap causes nothing;
  * or that all direct connections over the network were lost within 5 s (at least two, without
@@ -9,10 +9,13 @@
  *
  * Same in Go (`netwatch.go`) and Rust (`netwatch.rs`).
  */
+import { createSocket } from "node:dgram";
+import { isIPv6 } from "node:net";
 import { networkInterfaces } from "node:os";
+import { canonicalIp } from "./audit-entry.ts";
 
-/** How often the node reads its interfaces (VM14, the tick of the reachability). */
-export const NET_TICK_MS = 30_000;
+/** How often the node reads its interfaces (VM14); a change counts at the second read, so after 5 to 10 s (NW1). */
+export const NET_TICK_MS = 5_000;
 /** All direct connections lost within this time count as a network change (VM14). */
 export const NET_LOST_WINDOW_MS = 5_000;
 /** At least this many lost connections for that (one alone says nothing about the own network). */
@@ -36,6 +39,26 @@ export function interfaceAddrs(): string[] {
 	return normAddrs(out);
 }
 
+/**
+ * Does the machine still have this address? A socket can only be bound to one it has; nothing is
+ * sent. True when that cannot be told, as for a link-local one without its zone.
+ */
+export function ownAddr(address: string): Promise<boolean> {
+	const ip = canonicalIp(address) ?? address;
+	if (/^(127\.|::1$|::$|0\.0\.0\.0$)/.test(ip) || (/^fe[89ab]/i.test(ip) && !ip.includes("%"))) return Promise.resolve(true);
+	return new Promise((resolve) => {
+		const s = createSocket(isIPv6(ip) ? "udp6" : "udp4");
+		s.once("error", (e: NodeJS.ErrnoException) => {
+			s.close();
+			resolve(e.code !== "EADDRNOTAVAIL");
+		});
+		s.bind({ address: ip, port: 0, exclusive: true }, () => {
+			s.close();
+			resolve(true);
+		});
+	});
+}
+
 /** Sorted and without duplicates: the order of the interfaces does not count. */
 export function normAddrs(list: string[]): string[] {
 	return [...new Set(list)].sort();
@@ -51,6 +74,14 @@ export function sameAddrs(a: string[], b: string[]): boolean {
 /** A watch that starts with the given addresses (no change at the start). */
 export function createNetWatch(list: string[]): NetWatch {
 	return { last: normAddrs(list), at: Number.NEGATIVE_INFINITY, hold: NET_HOLD_MIN_MS, lostPending: false, lost: [] };
+}
+
+/**
+ * Is this set of addresses, different from the one last acted on, read a second time? Then addresses
+ * that are gone are gone, also while the hold-off runs (NW2). Asked before `netCheck`.
+ */
+export function netSettled(w: NetWatch, list: string[]): boolean {
+	return w.seen !== undefined && sameAddrs(list, w.seen);
 }
 
 /**

@@ -22,6 +22,10 @@ type kept struct {
 	retry      *time.Timer
 	lost       bool
 	connecting bool
+	// gone: when the connection was set up that ended here last without $goaway. The other side may
+	// not know yet and refuse a new one as a duplicate (NW5)
+	gone    time.Time
+	refused bool
 }
 
 // keepStatus is a kept peer in admin.status (VM18): retryInS only with retry (in backoff).
@@ -73,6 +77,23 @@ func managerKeepStatus(m *manager) []keepStatus {
 	return out
 }
 
+// keepEnded: the connection c of a kept peer has ended or goes away (m.kmu is locked). If the other side
+// refuses c as a duplicate while there is none here, it still counts on the one that ended here without
+// $goaway, e.g. from an address that is gone. It gives that up for a connection newer by ReplaceAfter
+// (5.2): trying again earlier is of no use (NW5).
+func keepEnded(m *manager, k *kept, c *RPCConn) {
+	reason, away := goawayReason(c)
+	if away && reason == GoawayLimit {
+		failed(m, k.peer, k.hints, nil)
+		return
+	}
+	k.lost = !away || reason != GoawayEnd
+	k.refused = away && (reason == GoawayDuplicate || reason == GoawayDirect)
+	if !away {
+		k.gone = c.opened
+	}
+}
+
 // keepTick: what a kept peer needs now, a hold on its preferred connection or a new setup.
 // After a loss without $goaway or an idle close it waits 1 s ±20 % (state table), after a
 // failure or a $goaway for a limit until the waiting time is over (the timer of failed
@@ -86,6 +107,7 @@ func keepTick(m *manager, k *kept) {
 	closed := p.closed
 	_, dialing := p.dialing[key]
 	best := preferred(p, p.conns[key])
+	after := replaceAfter(p)
 	p.mu.Unlock()
 	if closed || m.ending.Load() || m.keep[k.peer] != k {
 		return
@@ -104,12 +126,7 @@ func keepTick(m *manager, k *kept) {
 	// other node ends. A limit of the other side counts as a failure with a waiting time, else a
 	// peer that closes at once would be dialed without pause.
 	if k.hold != nil && (Closed(k.hold.Conn) || GoingAway(k.hold.Conn)) {
-		reason, away := goawayReason(k.hold.Conn)
-		if away && reason == GoawayLimit {
-			failed(m, k.peer, k.hints, nil)
-		} else {
-			k.lost = !away || reason != GoawayEnd
-		}
+		keepEnded(m, k, k.hold.Conn)
 		k.hold.End()
 		k.hold = nil
 	}
@@ -117,8 +134,12 @@ func keepTick(m *manager, k *kept) {
 		return
 	}
 	if k.lost {
-		k.lost = false
-		k.retry = time.AfterFunc(WithJitter(BackoffMin, m.random), func() {
+		delay := WithJitter(BackoffMin, m.random)
+		if k.refused {
+			delay = max(delay, time.Until(k.gone.Add(after+BackoffMin)))
+		}
+		k.lost, k.refused = false, false
+		k.retry = time.AfterFunc(delay, func() {
 			m.kmu.Lock()
 			k.retry = nil
 			m.kmu.Unlock()
@@ -128,9 +149,12 @@ func keepTick(m *manager, k *kept) {
 	}
 	k.connecting = true
 	go func() {
-		_, err := connectWith(context.Background(), m, k.peer, ConnectOptions{Addrs: k.hints}, dialHow{search: m.search, slot: true})
+		c, err := connectWith(context.Background(), m, k.peer, ConnectOptions{Addrs: k.hints}, dialHow{search: m.search, slot: true})
 		m.kmu.Lock()
 		k.connecting = false
+		if err == nil && k.hold == nil && PoolPeek(p, k.peer) == nil {
+			keepEnded(m, k, c) // refused before it was held
+		}
 		// no waiting time from this failure (e.g. a limit): try again in 1 s ±20 %
 		if err != nil && waitingFor(m, k.peer) == nil {
 			k.lost = true

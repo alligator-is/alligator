@@ -49,6 +49,7 @@ func managerNetChanged(m *manager) []string {
 	}
 	m.pmu.Lock()
 	PunchNetChanged(m.punchWaits)
+	m.netChanged = m.now()
 	for _, t := range m.punchTimers {
 		t.Stop()
 	}
@@ -93,7 +94,12 @@ func keepRenew(m *manager, k *kept) {
 		k.retry.Stop()
 		k.retry = nil
 	}
-	k.lost = false
+	if k.hold != nil && Closed(k.hold.Conn) { // from an address that is gone (NW2): not after 1 s
+		keepEnded(m, k, k.hold.Conn)
+		k.hold.End()
+		k.hold = nil
+	}
+	k.lost, k.refused = false, false
 	connecting := k.connecting
 	p.mu.Lock()
 	_, dialing := p.dialing[key]

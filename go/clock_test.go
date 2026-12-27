@@ -69,7 +69,7 @@ func TestDefaultClocksAreMonotonic(t *testing.T) {
 	m.bmu.Unlock()
 	mono("a waiting time", until)
 	waits := map[PeerID]PunchWait{}
-	PunchFailed(waits, peer, m.now())
+	PunchFailed(waits, peer, m.now(), time.Time{})
 	mono("a waiting time of hole punching", waits[peer].Until)
 	mono("the dial limits' clock", NewDialLimits(1, 1, nil).Now())
 	mono("the node's clock (network watch, mDNS)", newNodeFinder(NodeConfigFile{}, NewNodeKeys(CreateKeyRing("test"), nil), RunOptions{}).now())
@@ -79,7 +79,7 @@ func TestPunchRetryIn(t *testing.T) {
 	waits := map[PeerID]PunchWait{}
 	b := PeerID(peerOf(41))
 	now := time.UnixMilli(1_000_000)
-	delay := PunchFailed(waits, b, now)
+	delay := PunchFailed(waits, b, now, time.Time{})
 	if got := PunchRetryIn(waits, b, now); got != delay {
 		t.Fatal("at the start:", got)
 	}

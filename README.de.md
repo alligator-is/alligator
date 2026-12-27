@@ -571,7 +571,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Initiator Hole Punching von selbst (neuer Zustand `punching`), abschaltbar mit
   `"connect": {"punch": false}`. Nach einem Fehlschlag wartet er je Peer 30 min, verdoppelt bis
   24 h; dauerhafte Peers versuchen es danach von selbst. SPEC 0.108.
-- Netzwechsel (Schritt 4f.7): Der Knoten liest alle 30 s die Adressen seiner Schnittstellen,
+- Netzwechsel (Schritt 4f.7): Der Knoten liest alle 30 s (seit SPEC 0.176: 5 s) die Adressen seiner Schnittstellen,
   ohne Netzverkehr. Bei einem Wechsel (beim nächsten Lesen bestätigt, oder alle direkten
   Verbindungen binnen 5 s verloren) veröffentlicht er einen neuen Record, prüft die
   Erreichbarkeit sofort, veröffentlicht pkarr neu, reserviert bei Relays und baut dauerhafte
@@ -979,3 +979,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Zweite Alpha veröffentlicht (2026-12-27): `2.0.0-alpha.2` auf crates.io und npm (unter `next`), `v0.1.0-alpha.2` für Go, die App `0.2.0`, und zum ersten Mal
   der Befehl als fertiges Programm für Windows und jedes Linux. Neu sind vor allem QUIC, der Netzschlüssel, der sich im Betrieb erneuern lässt, und viele
   behobene Fehler aus den Durchsichten. Was alte und neue Knoten miteinander können, steht im Text zum Release der App. SPEC 0.175.
+- Netzwechsel über TCP schneller (2026-12-27): Wechselt ein Rechner das Netz, etwa vom WLAN ans Kabel, bemerkt der Knoten es nach 5 bis 10 s statt nach
+  bis zu 60 s. Verbindungen von der alten Adresse beendet er sofort, statt auf das Keepalive zu warten. Klappt die direkte Verbindung danach nicht
+  gleich, versucht er es nach 3 min noch einmal statt nach 30 min. Alte und neue Knoten verstehen sich. SPEC 0.176.

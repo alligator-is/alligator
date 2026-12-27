@@ -3,7 +3,8 @@ package alligator
 // Waiting time of the automatic hole punching per peer (PLANUNG VM7, VM-F6, step 4f.6):
 // after a failed hole punching (3 attempts) 30 min, doubled after each further failure up to
 // 24 h. Back to 30 min after a network change (then a new attempt at once) and once it has
-// worked with this peer. No detection of the NAT type: behind a symmetric NAT a node tries it
+// worked with this peer. Right after a network change the first failure waits only 3 min (NW3): the
+// router may still hold the own port for the old address. No detection of the NAT type: behind a symmetric NAT a node tries it
 // about once a day per peer after the first day.
 //
 // Same in TS (punch-wait.ts) and Rust (punch_wait.rs).
@@ -15,6 +16,8 @@ const (
 	PunchWaitMin = 30 * time.Minute
 	// PunchWaitMax: the waiting time grows up to this.
 	PunchWaitMax = 24 * time.Hour
+	// PunchWaitChanged: the waiting time after a failure within this time after a network change.
+	PunchWaitChanged = 3 * time.Minute
 )
 
 // PunchWait is a peer's failed hole punchings in a row and until when the next one waits.
@@ -46,8 +49,14 @@ func PunchRetryIn(waits map[PeerID]PunchWait, peer PeerID, now time.Time) time.D
 	return w.Until.Sub(now)
 }
 
-// PunchFailed records a failed hole punching and returns the next waiting time.
-func PunchFailed(waits map[PeerID]PunchWait, peer PeerID, now time.Time) time.Duration {
+// PunchFailed records a failed hole punching and returns the next waiting time. changed is when the
+// network changed last (zero = never): a failure right after it waits 3 min and does not count, the
+// one after that waits 30 min.
+func PunchFailed(waits map[PeerID]PunchWait, peer PeerID, now, changed time.Time) time.Duration {
+	if waits[peer].Failures == 0 && !changed.IsZero() && now.Sub(changed) < PunchWaitChanged {
+		waits[peer] = PunchWait{Until: now.Add(PunchWaitChanged)}
+		return PunchWaitChanged
+	}
 	failures := waits[peer].Failures + 1
 	delay := PunchWaitDelay(failures)
 	waits[peer] = PunchWait{Failures: failures, Until: now.Add(delay)}
@@ -59,8 +68,8 @@ func PunchSucceeded(waits map[PeerID]PunchWait, peer PeerID) {
 	delete(waits, peer)
 }
 
-// PunchNetChanged: a network change (VM14) ends all waiting times, the next failure waits
-// 30 min again.
+// PunchNetChanged: a network change (VM14) ends all waiting times, the failures count from the start
+// again.
 func PunchNetChanged(waits map[PeerID]PunchWait) {
 	clear(waits)
 }

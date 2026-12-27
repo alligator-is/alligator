@@ -126,6 +126,7 @@ type manager struct {
 	// after failures, the running ones and the timers of kept peers for the next one
 	pmu         sync.Mutex
 	punchWaits  map[PeerID]PunchWait
+	netChanged  time.Time // of the last network change (NW3)
 	punching    map[PeerID]context.CancelFunc
 	punchTimers map[PeerID]*time.Timer
 	punchClosed bool

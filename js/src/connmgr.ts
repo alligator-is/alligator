@@ -25,7 +25,7 @@ import { relayReason } from "./guests.ts";
 import type { PeerId } from "./identity.ts";
 import { createPool, poolAdd, poolAll, poolConns, poolPeek, probeConn, relayedConn, type Pool } from "./pool.ts";
 import { monotonicNow } from "./clock.ts";
-import { punchFailed, punchNetChanged, punchRetryIn, punchSucceeded, type PunchWait } from "./punch-wait.ts";
+import { PUNCH_WAIT_CHANGED_MS, punchFailed, punchNetChanged, punchRetryIn, punchSucceeded, type PunchWait } from "./punch-wait.ts";
 import { appCalls } from "./goaway.ts";
 import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
 
@@ -94,6 +94,8 @@ export type Manager = {
 	punch?: (relayed: RpcConn, signal: AbortSignal) => Promise<RpcConn>;
 	/** waiting times of hole punching per peer (hex) after failures (VM7) */
 	punchWaits: Map<string, PunchWait>;
+	/** when the network changed last (NW3) */
+	netChanged: number;
 	/** running hole punchings per peer (hex) and the timers of kept peers for the next one */
 	punching: Map<string, AbortController>;
 	punchTimers: Map<string, ReturnType<typeof setTimeout>>;
@@ -105,7 +107,19 @@ export type Manager = {
  * A kept peer (VM9): its hints (from tickets), the hold on its preferred connection (VM10)
  * and a pending new setup after a loss.
  */
-export type Kept = { peer: PeerId; hints: Uint8Array[]; hold?: Hold; retry?: ReturnType<typeof setTimeout>; lost?: boolean };
+export type Kept = {
+	peer: PeerId;
+	hints: Uint8Array[];
+	hold?: Hold;
+	retry?: ReturnType<typeof setTimeout>;
+	lost?: boolean;
+	/**
+	 * When the connection was set up that ended here last without `$goaway`. The other side may not know
+	 * yet and refuse a new one as a duplicate (NW5).
+	 */
+	gone?: number;
+	refused?: boolean;
+};
 
 /**
  * Waiting time of a peer (VM8): failures in a row, until when, what was known then, and what a
@@ -132,6 +146,7 @@ export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOpt
 		search: o.search ?? true,
 		...(o.punch ? { punch: o.punch } : {}),
 		punchWaits: new Map(),
+		netChanged: Number.NEGATIVE_INFINITY,
 		punching: new Map(),
 		punchTimers: new Map(),
 		keep: new Map(),
@@ -268,9 +283,10 @@ export function autoPunch(m: Manager, peer: PeerId): void {
 		} catch {
 			// the relayed connection went away meanwhile: no failure of the hole punching
 			if (ac.signal.aborted || m.pool.closed || best.closed || goingAway(best)) return;
-			const delay = punchFailed(m.punchWaits, key, m.now());
-			// a kept peer that stays relayed tries again by itself once the waiting time is over
-			if (m.keep.has(key)) punchLater(m, peer, delay);
+			const delay = punchFailed(m.punchWaits, key, m.now(), m.netChanged);
+			// a kept peer that stays relayed tries again by itself once the waiting time is over, any
+			// peer after the short one that follows a network change (NW3)
+			if (m.keep.has(key) || delay === PUNCH_WAIT_CHANGED_MS) punchLater(m, peer, delay);
 		} finally {
 			m.punching.delete(key);
 			report(m, peer);
@@ -305,6 +321,7 @@ export function managerNetChanged(m: Manager): string[] {
 	for (const key of waited) if (!m.keep.has(key)) report(m, fromHex(key));
 	for (const k of m.keep.values()) keepRenew(m, k);
 	punchNetChanged(m.punchWaits);
+	m.netChanged = m.now();
 	for (const t of m.punchTimers.values()) clearTimeout(t);
 	m.punchTimers.clear();
 	for (const c of poolAll(m.pool)) if (c.peer && relayedConn(c)) autoPunch(m, c.peer);
@@ -318,7 +335,12 @@ export function managerNetChanged(m: Manager): string[] {
 function keepRenew(m: Manager, k: Kept): void {
 	clearTimeout(k.retry);
 	k.retry = undefined;
-	k.lost = false;
+	if (k.hold?.conn.closed) {
+		keepEnded(m, k, k.hold.conn); // from an address that is gone (NW2): not after 1 s
+		k.hold.end();
+		k.hold = undefined;
+	}
+	k.lost = k.refused = false;
 	const key = toHex(k.peer);
 	if (m.pool.dialing.has(key)) return;
 	if (!poolPeek(m.pool, k.peer)) return keepTick(m, k);
@@ -408,9 +430,7 @@ function keepTick(m: Manager, k: Kept): void {
 		// waiting time, else a peer that closes at once would be dialed without pause.
 		const c = k.hold.conn;
 		if (c.closed || goingAway(c)) {
-			const reason = c.goawayRecv ?? c.goawaySent;
-			if (reason === GOAWAY.limit) failed(m, k.peer, k.hints);
-			else k.lost = reason !== GOAWAY.end;
+			keepEnded(m, k, c);
 			k.hold.end();
 			k.hold = undefined;
 		}
@@ -418,19 +438,41 @@ function keepTick(m: Manager, k: Kept): void {
 	const key = toHex(k.peer);
 	if (m.pool.dialing.has(key) || k.retry || waiting(m, key)) return;
 	if (k.lost) {
-		k.lost = false;
+		const left = k.refused && k.gone !== undefined ? k.gone + m.pool.replaceAfterMs + BACKOFF_MIN_MS - monotonicNow() : 0;
+		k.lost = k.refused = false;
 		k.retry = setTimeout(() => {
 			k.retry = undefined;
 			keepTick(m, k);
-		}, withJitter(BACKOFF_MIN_MS, m.random));
+		}, Math.max(withJitter(BACKOFF_MIN_MS, m.random), left));
 		k.retry.unref?.();
 		return;
 	}
-	connectWith(m, k.peer, { addrs: k.hints }, { search: m.search, slot: true }).catch(() => {
-		// no waiting time from this failure (e.g. `limit`): try again in 1 s ±20 %
-		if (!waiting(m, key)) k.lost = true;
-		queueMicrotask(() => keepTick(m, k));
-	});
+	connectWith(m, k.peer, { addrs: k.hints }, { search: m.search, slot: true }).then(
+		(c) => {
+			if (k.hold || poolPeek(m.pool, k.peer)) return;
+			keepEnded(m, k, c); // refused before it was held
+			queueMicrotask(() => keepTick(m, k));
+		},
+		() => {
+			// no waiting time from this failure (e.g. `limit`): try again in 1 s ±20 %
+			if (!waiting(m, key)) k.lost = true;
+			queueMicrotask(() => keepTick(m, k));
+		},
+	);
+}
+
+/**
+ * The connection `c` of a kept peer has ended or goes away. If the other side refuses `c` as a duplicate
+ * while there is none here, it still counts on the one that ended here without `$goaway`, e.g. from an
+ * address that is gone. It gives that up for a connection newer by `replaceAfterMs` (5.2): trying again
+ * earlier is of no use (NW5).
+ */
+function keepEnded(m: Manager, k: Kept, c: RpcConn): void {
+	const reason = c.goawayRecv ?? c.goawaySent;
+	if (reason === GOAWAY.limit) return failed(m, k.peer, k.hints);
+	k.lost = reason !== GOAWAY.end;
+	k.refused = reason === GOAWAY.duplicate || reason === GOAWAY.direct;
+	if (reason === undefined) k.gone = c.opened;
 }
 
 async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, how: DialHow): Promise<RpcConn> {

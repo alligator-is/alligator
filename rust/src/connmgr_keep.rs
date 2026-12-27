@@ -6,6 +6,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::connmgr::{
     ConnectOptions, Manager, PEER_BACKOFF, connect_with, dial_how, failed, peer_state, waiting,
@@ -13,8 +14,11 @@ use crate::connmgr::{
 use crate::dial_limits::{BACKOFF_MIN, with_jitter};
 use crate::hold::{Hold, hold_end, open_hold};
 use crate::identity::PeerId;
-use crate::pool::pool_peek;
-use crate::rpc::{GOAWAY_END, GOAWAY_LIMIT, goaway_reason, going_away, rpc_closed};
+use crate::pool::{pool_peek, pool_replace_after};
+use crate::rpc::{
+    GOAWAY_DIRECT, GOAWAY_DUPLICATE, GOAWAY_END, GOAWAY_LIMIT, RpcConn, goaway_reason, going_away,
+    rpc_closed,
+};
 
 /// A kept peer (VM9): its hints (from tickets), the hold on its preferred connection (VM10)
 /// and a pending new setup after a loss.
@@ -33,6 +37,34 @@ pub(crate) struct KeptState {
     pub(crate) lost: bool,
     /// an own setup for the kept peer runs
     connecting: bool,
+    /// when the connection was set up that ended here last without `$goaway`. The other side may
+    /// not know yet and refuse a new one as a duplicate (NW5)
+    gone: Option<Instant>,
+    pub(crate) refused: bool,
+}
+
+/// The connection `c` of a kept peer has ended or goes away. If the other side refuses `c` as a
+/// duplicate while there is none here, it still counts on the one that ended here without `$goaway`,
+/// e.g. from an address that is gone (NW5).
+pub(crate) fn keep_ended(m: &Arc<Manager>, k: &Kept, g: &mut KeptState, c: &RpcConn) {
+    let reason = goaway_reason(c);
+    if reason == Some(GOAWAY_LIMIT) {
+        return failed(m, &k.peer, &k.hints, None);
+    }
+    g.lost = reason != Some(GOAWAY_END);
+    g.refused = matches!(reason, Some(GOAWAY_DUPLICATE | GOAWAY_DIRECT));
+    if reason.is_none() {
+        g.gone = Some(c.opened);
+    }
+}
+
+/// How long a kept peer waits before the next setup after a loss: `usual`, but after a refusal until
+/// the other side gives the connection set up at `gone` up for one newer by `after` (5.2): trying again
+/// earlier is of no use (NW5).
+fn retry_delay(usual: Duration, refused: bool, gone: Option<Instant>, after: Duration) -> Duration {
+    let given_up = gone.filter(|_| refused).map(|t| t + after + BACKOFF_MIN);
+    let left = given_up.map(|t| t.saturating_duration_since(Instant::now()));
+    usual.max(left.unwrap_or_default())
 }
 
 /// State of a kept peer for `admin.status` (VM18): one of the `PEER_*` and, while waiting
@@ -144,13 +176,9 @@ pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
         .hold
         .as_ref()
         .filter(|h| rpc_closed(&h.conn) || going_away(&h.conn))
-        .map(|h| goaway_reason(&h.conn));
-    if let Some(reason) = ended {
-        if reason == Some(GOAWAY_LIMIT) {
-            failed(m, &k.peer, &k.hints, None);
-        } else {
-            g.lost = reason != Some(GOAWAY_END);
-        }
+        .map(|h| h.conn.clone());
+    if let Some(c) = ended {
+        keep_ended(m, k, &mut g, &c);
         if let Some(h) = g.hold.take() {
             hold_end(&h);
         }
@@ -160,8 +188,9 @@ pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
         return;
     }
     if g.lost {
-        g.lost = false;
-        let delay = with_jitter(BACKOFF_MIN, m.random.as_ref());
+        let usual = with_jitter(BACKOFF_MIN, m.random.as_ref());
+        let delay = retry_delay(usual, g.refused, g.gone, pool_replace_after(&m.pool));
+        (g.lost, g.refused) = (false, false);
         let (w, k2) = (Arc::downgrade(m), k.clone());
         g.retry = Some(
             tokio::spawn(async move {
@@ -186,6 +215,12 @@ pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
         {
             let mut g = k.state.lock().unwrap();
             g.connecting = false;
+            if let Ok(c) = &r
+                && g.hold.is_none()
+                && pool_peek(&m.pool, &k.peer).is_none()
+            {
+                keep_ended(&m, &k, &mut g, c); // refused before it was held
+            }
             // no waiting time from this failure (e.g. Limit): again in 1 s ±20 %
             if r.is_err() && waiting(&m, &k.peer).is_none() {
                 g.lost = true;
@@ -193,4 +228,24 @@ pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
         }
         keep_tick(&m, &k);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn after_a_refusal_it_waits_until_the_old_connection_is_given_up() {
+        let (s, after) = (Duration::from_secs(1), Duration::from_secs(20));
+        let gone = Instant::now().checked_sub(Duration::from_secs(5));
+        // a loss: the usual second, whatever was there before
+        assert_eq!(retry_delay(s, false, gone, after), s);
+        // refused: 20 s after the setup of the one that is gone, and 1 s more
+        let d = retry_delay(s, true, gone, after);
+        assert!(d > 15 * s && d <= 16 * s, "{d:?}");
+        // given up already, or none was there: the usual second
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(40));
+        assert_eq!(retry_delay(s, true, long_ago, after), s);
+        assert_eq!(retry_delay(s, true, None, after), s);
+    }
 }

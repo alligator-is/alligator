@@ -68,7 +68,7 @@ import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, 
 import { closeRpc, createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { KIND } from "./manifest.ts";
-import { localConn, poolConns, poolPeek } from "./pool.ts";
+import { localConn, poolAll, poolConns, poolPeek } from "./pool.ts";
 import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerDrain, managerKeep, managerKept, managerKeepStatus, managerRelay, managerTicket, type ConnectOptions, type DialHow, type PeerState } from "./connmgr.ts";
 
 /**
@@ -118,7 +118,9 @@ export type RunOptions = {
 	mainlineTest?: MainlineTest;
 	/** Tests only: the addresses of the own interfaces instead of the real ones (network change, PLANUNG VM14). */
 	interfaces?: () => string[];
-	/** Tests only: read the interfaces after this many ms instead of 30 s (VM14). */
+	/** Tests only: does the machine still have this address (NW2)? */
+	ownAddr?: (ip: string) => Promise<boolean>;
+	/** Tests only: read the interfaces after this many ms instead of 5 s (VM14). */
 	netTickMs?: number;
 	/** Reports a network change the node acted on (VM14) with the parts reached: record, reach, pkarr, mdns, relays, keep, punch. */
 	onNetChange?: (parts: string[]) => void;
@@ -790,12 +792,13 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		renewTimer.unref();
 		stops.push(() => clearInterval(renewTimer));
 		const syncNow = () => syncInvites(setup, admin.conns.keys());
-		// network change (VM14): interfaces every 30 s, without traffic; what is off stays quiet
+		// network change (VM14): interfaces every 5 s, without traffic; what is off stays quiet
 		const net = startNetWatch(
 			{ mgr, lookup: setup.lookup, admin, now, reach: reachLoop, ...(pkarrPublish ? { pkarr: pkarrPublish } : {}), ...(mdnsPort !== undefined ? { mdns: true } : {}), ...(c.mdns.ask ? { mdnsQuiet: quiet } : {}), ...(relayLoops ? { relays: relayLoops } : {}) },
-			{ clock, ...(opts.interfaces ? { interfaces: opts.interfaces } : {}), ...(opts.netTickMs ? { tickMs: opts.netTickMs } : {}), ...(opts.onNetChange ? { onChange: opts.onNetChange } : {}) },
+			{ clock, ...(opts.interfaces ? { interfaces: opts.interfaces } : {}), ...(opts.ownAddr ? { ownAddr: opts.ownAddr } : {}), ...(opts.netTickMs ? { tickMs: opts.netTickMs } : {}), ...(opts.onNetChange ? { onChange: opts.onNetChange } : {}) },
 		);
 		netConn = net.conn;
+		for (const conn of poolAll(mgr.pool)) net.conn(conn); // open before the watch (NW6)
 		stops.push(net.stop);
 		// kept peers (VM9): set up now and held
 		for (const k of connect?.keep ?? []) managerKeep(mgr, keepPeer(k));

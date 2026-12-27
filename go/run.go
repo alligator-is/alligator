@@ -66,7 +66,9 @@ type RunOptions struct {
 	// Interfaces: tests only, the addresses of the own interfaces instead of the real ones
 	// (network change, PLANUNG VM14).
 	Interfaces func() []string
-	// NetTick: tests only, read the interfaces after this long instead of 30 s (VM14).
+	// OwnAddr: tests only, does the machine still have this address? nil = the real ones (NW2).
+	OwnAddr func(ip net.IP, zone string) bool
+	// NetTick: tests only, read the interfaces after this long instead of 5 s (VM14).
 	NetTick time.Duration
 	// KeyTick: tests only, look at renewals.key after this long instead of 10 s; its clock is Now.
 	KeyTick time.Duration
@@ -380,8 +382,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		CloseNode(n)
 		return nil, err
 	}
-	// network change (VM14): interfaces every 30 s, without traffic; what is off stays quiet
-	w := startNetWatch(parts, netWatchOptions{interfaces: opts.Interfaces, tick: opts.NetTick, onChange: opts.OnNetChange})
+	// network change (VM14): interfaces every 5 s, without traffic; what is off stays quiet
+	w := startNetWatch(parts, netWatchOptions{interfaces: opts.Interfaces, ownAddr: opts.OwnAddr, tick: opts.NetTick, onChange: opts.OnNetChange})
 	n.mu.Lock()
 	if n.closed {
 		w.stop()
@@ -389,6 +391,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		n.net = &w
 	}
 	n.mu.Unlock()
+	for _, conn := range PoolAll(n.mgr.pool) { // e.g. to a relay, open before the watch (NW6)
+		w.conn(conn)
+	}
 	// kept peers (VM9): set up now and held
 	for _, k := range c.Connect.Keep {
 		peer, _ := KeepPeer(k)

@@ -35,7 +35,7 @@ export type MessageLink = {
 };
 
 /** Address of the other side as a socket shows it (undefined without IP). */
-export type MessageAddress = { remoteAddress?: string; remotePort?: number; remoteFamily?: string };
+export type MessageAddress = { localAddress?: string; remoteAddress?: string; remotePort?: number; remoteFamily?: string };
 
 function lengthError(): Error {
 	return alligatorError("connection", "connection error");

@@ -174,7 +174,7 @@ async function worksAgain(d: Driver, peer: string, ms: number): Promise<number> 
 /**
  * A has no network for 3 seconds and then another address. Over QUIC the connections to H1 and to the relay
  * go on. Over TCP, or if H1 does not allow it (refused), they are set up anew once the node has seen the change
- * (it looks every 30 s).
+ * (it looks every 5 s).
  */
 function netChange(p: Init, a: Engine, h: Engine, over: "tcp" | "quic", refused = false): Scenario {
 	const { a: A, h1: H1, r: R } = p.peers as Record<"a" | "h1" | "r", string>;
@@ -195,7 +195,11 @@ function netChange(p: Init, a: Engine, h: Engine, over: "tcp" | "quic", refused 
 			const fromH1 = await worksAgain(dh, A, 20_000);
 			await until(da, "network change", 90_000, () => da.states.find((s) => s.peer === "net" && s.at >= t0));
 			await sleep(6_000); // longer than the $ping may take
-			const c = ((await conns(da, H1)) as unknown as { conns: Conns }).conns;
+			// one that did not go on over QUIC is there until it has heard nothing for 60 s
+			const c = await poll("one connection to H1", 70_000, 500, async () => {
+				const list = ((await conns(da, H1)) as unknown as { conns: Conns }).conns;
+				return list.length === 1 ? list : undefined;
+			});
 			const still = (await echo(da, H1)) && (await echo(dh, A)) && (await echo(da, R));
 			const states = { h1: names(of(da, H1, t0)), r: names(of(da, R, t0)) };
 			const result = { during: none.echo, echoMs, relayMs, fromH1Ms: fromH1, noticedMs: da.states.findLast((s) => s.peer === "net")!.at - back, states, conns: c, still };

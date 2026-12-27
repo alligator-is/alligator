@@ -105,6 +105,8 @@ pub struct SecureConn {
     pub stream: BoxStream,
     /// Address of the other side; `None` for the local transport (11.1) and over a relay.
     pub remote_addr: Option<SocketAddr>,
+    /// Own address over TCP, WebSocket included; `None` for everything else.
+    pub local_addr: Option<SocketAddr>,
     /// Runs over a relay (12.3); both sides know it (PLANUNG VM6b).
     pub relayed: bool,
     /// Over QUIC (3.2): `stream` is only the first one, every call has one of its own.
@@ -270,6 +272,7 @@ pub async fn initiate_stream(
     cfg: &HandshakeConfig<'_>,
     hello: &[u8],
 ) -> Result<(SecureConn, Vec<u8>), TransportError> {
+    let local_addr = crate::message::stream_addr(&stream);
     let hs_err = |_| TransportError::Handshake;
     let mut hs = create_initiator(cfg).map_err(hs_err)?;
     let m1 = write_handshake(&mut hs, hello).map_err(hs_err)?;
@@ -286,6 +289,7 @@ pub async fn initiate_stream(
         SecureConn {
             stream,
             remote_addr,
+            local_addr,
             relayed: false,
             streams: None,
             relay: None,
@@ -333,11 +337,13 @@ pub async fn accept_stream<F>(
 where
     F: FnOnce(&[u8], &[u8]) -> Result<Vec<u8>, ()>,
 {
+    let local_addr = crate::message::stream_addr(&stream);
     let r = tokio::time::timeout(opts.timeout, respond_handshake(&mut stream, cfg, respond)).await;
     match r {
         Ok(Ok((transport, remote_static, app_key))) => Ok(SecureConn {
             stream,
             remote_addr,
+            local_addr,
             relayed: false,
             streams: None,
             relay: None,

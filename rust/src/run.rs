@@ -81,7 +81,9 @@ pub struct RunOptions {
     /// Tests only: the addresses of the own interfaces instead of the real ones (network
     /// change, PLANUNG VM14).
     pub interfaces: Option<Arc<dyn Fn() -> Vec<String> + Send + Sync>>,
-    /// Tests only: read the interfaces this often instead of every 30 s (VM14).
+    /// Tests only: does the machine still have this address (NW2)?
+    pub own_addr: Option<crate::netchange::OwnAddrFn>,
+    /// Tests only: read the interfaces this often instead of every 5 s (VM14).
     pub net_tick: Option<std::time::Duration>,
     /// Reports a network change the node acted on (VM14) with the parts reached: record,
     /// reach, pkarr, mdns, relays, keep, punch.
@@ -518,6 +520,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let mut methods = opts.methods;
     let net_opts = crate::netchange::NetWatchOptions {
         interfaces: opts.interfaces,
+        own_addr: opts.own_addr,
         tick: opts.net_tick,
         clock: Some(clock.clone()),
         on_change: opts.on_net_change,
@@ -1036,7 +1039,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             pkarr.clone(),
             opts.key_tick,
         ));
-        // network change (VM14): interfaces every 30 s, without traffic; what is off stays
+        // network change (VM14): interfaces every 5 s, without traffic; what is off stays
         // quiet. Every connection the manager gets goes to the watch.
         let net_parts = crate::netchange::NetParts {
             mgr: mgr.clone(),
@@ -1051,6 +1054,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         };
         let net = crate::netchange::start_net_watch(net_parts, net_opts);
         let _ = mgr.net_conn.set(crate::netchange::net_watch_hook(&net));
+        // e.g. to a relay, open before the watch (NW6)
+        for c in crate::pool::pool_all(&mgr.pool) {
+            crate::netchange::net_watch_conn(&net, &c);
+        }
         n.net = Some(net);
         // kept peers (VM9): set up now and held
         manager_keep_all(&mgr, keep.as_deref().unwrap_or_default());

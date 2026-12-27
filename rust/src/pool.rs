@@ -174,6 +174,11 @@ pub fn pool_set_replace_after(p: &Pool, after: Duration) {
     *p.replace_after.lock().unwrap() = after;
 }
 
+/// A connection newer by more than this replaces another one.
+pub(crate) fn pool_replace_after(p: &Pool) -> Duration {
+    *p.replace_after.lock().unwrap()
+}
+
 /// Did the smaller peer ID dial this connection? (bytewise, SPEC 5.2)
 fn smaller_initiated(p: &Pool, c: &RpcConn) -> bool {
     let peer = c.peer.as_ref().expect("connection without peer ID");

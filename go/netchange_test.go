@@ -6,6 +6,8 @@ package alligator
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -261,6 +263,135 @@ func TestNetChangeRenewsRecordAndKeptPeers(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if cs := netChanges(x); len(cs) != 1 {
 		t.Fatal("changes:", cs)
+	}
+}
+
+// Connections over TCP from an address the machine no longer has end at once, also within the hold-off,
+// and count neither as lost ones nor against the kept peer, which is there again without waiting (NW2).
+func TestNetChangeClosesConnsFromGoneAddress(t *testing.T) {
+	var ahead atomic.Int64
+	gone := atomic.Bool{}
+	b := findNode(t, 45, nil, `right("echo");`, RunOptions{})
+	// C only over WebSocket, which knows its own address too
+	c := findNode(t, 46, map[string]any{"listen": []string{"/ip4/127.0.0.1/tcp/0/ws"}}, `right("echo");`, RunOptions{})
+	wsURL, err := url.Parse(c.WebSockets[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsTicket, err := TicketText(Ticket{PeerID: c.PeerID, Addrs: [][]byte{mustMA(t, "/ip4/127.0.0.1/tcp/"+wsURL.Port()+"/ws")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &netTest{ifs: []string{"192.0.2.1"}}
+	o := netOpts(x, RunOptions{Now: func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }})
+	o.OwnAddr = func(ip net.IP, _ string) bool { return !gone.Load() || !ip.IsLoopback() }
+	a := findNode(t, 47, map[string]any{"connect": map[string]any{"keep": []string{ticketOf(t, b), wsTicket}}}, `right("echo");`, o)
+	both := func(not ...*RPCConn) func() bool {
+		return func() bool {
+			for _, p := range []*RunningNode{b, c} {
+				if l := liveConn(a, p.PeerID); l == nil || slices.Contains(not, l) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	until(t, "A keeps B and C", both())
+	b1, c1 := liveConn(a, b.PeerID), liveConn(a, c.PeerID)
+	// the address is there: a change closes nothing by itself
+	if !OwnAddr(net.IPv4(127, 0, 0, 1), "") || OwnAddr(net.IPv4(192, 0, 2, 123), "") {
+		t.Fatal("OwnAddr: loopback is there, 192.0.2.123 is not")
+	}
+	gone.Store(true)
+	setIfs(x, "192.0.2.2")
+	until(t, "A acts on the change", func() bool { return len(netChanges(x)) == 1 })
+	if !Closed(b1) || !Closed(c1) {
+		t.Fatal("connections from the address that is gone are still open")
+	}
+	start := time.Now()
+	until(t, "B and C are there again", both(b1, c1))
+	if d := time.Since(start); d > 700*time.Millisecond {
+		t.Fatal("waited like after a loss:", d)
+	}
+	// within the hold-off: closed too, without a second change
+	b2, c2 := liveConn(a, b.PeerID), liveConn(a, c.PeerID)
+	setIfs(x, "192.0.2.3")
+	until(t, "closed within the hold-off", func() bool { return Closed(b2) && Closed(c2) })
+	gone.Store(false)
+	setIfs(x, "192.0.2.2")
+	until(t, "B and C are there once more", both(b2, c2))
+	// both closed within 5 s, but not lost: after the hold-off no change on their account
+	ahead.Store(int64(3 * time.Minute))
+	time.Sleep(200 * time.Millisecond)
+	if n := len(netChanges(x)); n != 1 {
+		t.Fatal("changes:", n)
+	}
+}
+
+// A connection from before the watch starts, e.g. to a relay, belongs to it too (NW6).
+func TestNetChangeKnowsConnsFromBeforeTheWatch(t *testing.T) {
+	r := findNode(t, 50, map[string]any{"relay": map[string]any{"serve": true}}, `right("echo");`, RunOptions{})
+	relay := "/ip4/127.0.0.1/tcp/" + strconv.Itoa(portOfNode(r)) + "/alg-relay/" + r.Peer
+	x := &netTest{ifs: []string{"192.0.2.1"}}
+	o := netOpts(x, RunOptions{})
+	list, me := o.Interfaces, PeerID(peerOf(51))
+	var first sync.Once
+	o.Interfaces = func() []string { // the start of the watch waits until the relay is connected
+		first.Do(func() {
+			for end := time.Now().Add(8 * time.Second); liveConn(r, me) == nil && time.Now().Before(end); {
+				time.Sleep(5 * time.Millisecond)
+			}
+			time.Sleep(200 * time.Millisecond) // the relay knows the connection a moment before A does
+		})
+		return list()
+	}
+	gone := atomic.Bool{}
+	o.OwnAddr = func(net.IP, string) bool { return !gone.Load() }
+	a := findNode(t, 51, map[string]any{"relay": map[string]any{"use": []string{relay}}}, `right("echo"); right("node.relay.reserve");`, o)
+	before := liveConn(a, r.PeerID)
+	if before == nil {
+		t.Fatal("no connection to the relay before the watch")
+	}
+	gone.Store(true)
+	setIfs(x, "192.0.2.2")
+	until(t, "the connection to the relay ends", func() bool { return Closed(before) })
+}
+
+// The other side refuses a new connection as a duplicate, because it still counts on the one that is gone
+// here: the kept peer waits until that one is given up (5.2) instead of trying every second (NW5).
+func TestKeptPeerWaitsUntilTheOldConnIsGivenUp(t *testing.T) {
+	b := findNode(t, 48, nil, `right("echo");`, RunOptions{})
+	a := findNode(t, 49, map[string]any{"connect": map[string]any{"keep": []string{ticketOf(t, b)}}}, `right("echo");`, RunOptions{})
+	p := a.mgr.pool
+	p.mu.Lock()
+	p.ReplaceAfter = 2 * time.Second
+	p.mu.Unlock()
+	until(t, "A keeps B", func() bool { return liveConn(a, b.PeerID) != nil && liveConn(b, a.PeerID) != nil })
+	first, firstB := liveConn(a, b.PeerID), liveConn(b, a.PeerID)
+	CloseRPC(first)
+	other := func(not ...*RPCConn) *RPCConn {
+		if c := liveConn(b, a.PeerID); c != nil && !slices.Contains(not, c) && MayInitiate(c.SC) {
+			return c
+		}
+		return nil
+	}
+	until(t, "A connects again", func() bool { return other(firstB) != nil })
+	second := other(firstB)
+	GoawayRPC(second, GoawayDuplicate, 0, 0)
+	until(t, "A connects once more", func() bool { return other(firstB, second) != nil })
+	if d := time.Since(first.opened); d < 2900*time.Millisecond || d > 4500*time.Millisecond {
+		t.Fatal("not 3 s after the setup of the old one:", d)
+	}
+}
+
+// A wake of the relay loops counts also when it comes while a loop is busy (NW4).
+func TestRelaySleepSeesAnEarlierWake(t *testing.T) {
+	w := newRelayWake()
+	seen, _ := relayWoken(w)
+	wakeRelays(w)
+	start := time.Now()
+	if !relaySleep(context.Background(), w, seen, 5*time.Second) || time.Since(start) > time.Second {
+		t.Fatal("slept through the wake")
 	}
 }
 

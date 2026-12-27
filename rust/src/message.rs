@@ -6,6 +6,7 @@
 
 use crate::transport::{BoxStream, MAX_NOISE_MESSAGE, TransportError};
 use std::future::Future;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,6 +44,8 @@ const BUFFER: usize = MAX_NOISE_MESSAGE + 2;
 /// The connection's end of the adapter; dropping it ends the transport too.
 struct MessageStreamEnd {
     inner: DuplexStream,
+    /// own address of the TCP connection below
+    local: Option<SocketAddr>,
     _gone: oneshot::Sender<()>,
     dropped: Arc<AtomicBool>,
 }
@@ -50,6 +53,15 @@ struct MessageStreamEnd {
 /// Was the stream made by [`message_stream`], as for WebSocket?
 pub(crate) fn is_message_stream(s: &BoxStream) -> bool {
     (**s).as_any().is::<MessageStreamEnd>() // not the box itself, which is a stream too
+}
+
+/// The own address of a stream over TCP, WebSocket included.
+pub(crate) fn stream_addr(s: &BoxStream) -> Option<SocketAddr> {
+    let any = (**s).as_any();
+    match any.downcast_ref::<tokio::net::TcpStream>() {
+        Some(tcp) => tcp.local_addr().ok(),
+        None => any.downcast_ref::<MessageStreamEnd>()?.local,
+    }
 }
 
 impl Drop for MessageStreamEnd {
@@ -89,7 +101,16 @@ impl AsyncWrite for MessageStreamEnd {
 /// `initiate_stream`, `accept_hello_stream` and `connect_hello_with`. A message of the other
 /// side with length 0 or above 65535 bytes is passed on as length 0, which the connection
 /// treats as a connection error (5.1), like over TCP.
-pub fn message_stream<R: MessageRead, W: MessageWrite>(mut r: R, mut w: W) -> BoxStream {
+pub fn message_stream<R: MessageRead, W: MessageWrite>(r: R, w: W) -> BoxStream {
+    message_stream_from(r, w, None)
+}
+
+/// [`message_stream`] over a TCP connection with this own address.
+pub(crate) fn message_stream_from<R: MessageRead, W: MessageWrite>(
+    mut r: R,
+    mut w: W,
+    local: Option<SocketAddr>,
+) -> BoxStream {
     let (app, pumps) = tokio::io::duplex(BUFFER);
     let (mut rd, mut wr) = tokio::io::split(pumps);
     let (gone_tx, mut gone_rx) = oneshot::channel::<()>();
@@ -161,6 +182,7 @@ pub fn message_stream<R: MessageRead, W: MessageWrite>(mut r: R, mut w: W) -> Bo
     });
     Box::new(MessageStreamEnd {
         inner: app,
+        local,
         _gone: gone_tx,
         dropped,
     })

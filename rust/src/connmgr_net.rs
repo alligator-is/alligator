@@ -11,11 +11,13 @@ use std::sync::Arc;
 use tokio::sync::watch;
 
 use crate::connmgr::{CONNECT_TIMEOUT, ConnectError, Manager, report};
-use crate::connmgr_keep::{Kept, keep_tick, manager_kept};
+use crate::connmgr_keep::{Kept, keep_ended, keep_tick, manager_kept};
 use crate::connmgr_punch::punch_net_renew;
+use crate::hold::hold_end;
 use crate::identity::PeerId;
 use crate::pool::{PoolError, dial_state, pool_all, preferred};
 use crate::quic_punch::goes_on;
+use crate::rpc::rpc_closed;
 
 /// The node's network changed (VM14): every waiting time ends (VM8, VM7), kept peers are set
 /// up anew at once, also next to an open connection (5.2 keeps the newer one, the open one
@@ -67,7 +69,12 @@ fn keep_renew(m: &Arc<Manager>, k: &Arc<Kept>) {
         if let Some(t) = g.retry.take() {
             t.abort();
         }
-        g.lost = false;
+        // from an address that is gone (NW2): not after 1 s
+        if let Some(h) = g.hold.take_if(|h| rpc_closed(&h.conn)) {
+            keep_ended(m, k, &mut g, &h.conn);
+            hold_end(&h);
+        }
+        (g.lost, g.refused) = (false, false);
     }
     let Some(dial) = m.dial.get().cloned() else {
         return;

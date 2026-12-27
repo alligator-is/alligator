@@ -20,7 +20,8 @@ use crate::identity::PeerId;
 use crate::pool::{pool_all, pool_peek};
 use crate::punch::{PunchCtx, PunchError, hole_punch};
 use crate::punch_wait::{
-    PunchWaits, punch_failed, punch_net_changed, punch_retry_in, punch_succeeded,
+    PUNCH_WAIT_CHANGED, PunchWaits, punch_failed, punch_net_changed, punch_retry_in,
+    punch_succeeded,
 };
 use crate::rpc::{RpcConn, going_away, remote_manifest, rpc_closed, rpc_relayed};
 
@@ -40,6 +41,8 @@ pub(crate) struct AutoPunch {
     running: HashMap<PeerId, tokio::task::AbortHandle>,
     /// kept peers: the next hole punching once the waiting time is over
     timers: HashMap<PeerId, tokio::task::AbortHandle>,
+    /// when the network changed last (ms of the clock, NW3)
+    changed: Option<u64>,
 }
 
 /// Is a hole punching to the peer running?
@@ -137,9 +140,14 @@ pub fn auto_punch(m: &Arc<Manager>, peer: &PeerId) {
             if m2.pool.state.lock().unwrap().closed || rpc_closed(&best) || going_away(&best) {
                 return;
             }
-            let delay = punch_failed(&mut m2.punching.lock().unwrap().waits, &peer2, (m2.now)());
-            // a kept peer that stays relayed tries again by itself once the waiting time is over
-            if manager_kept(&m2, &peer2) {
+            let delay = {
+                let mut g = m2.punching.lock().unwrap();
+                let changed = g.changed;
+                punch_failed(&mut g.waits, &peer2, (m2.now)(), changed)
+            };
+            // a kept peer that stays relayed tries again by itself once the waiting time is over,
+            // any peer after the short one that follows a network change (NW3)
+            if delay == PUNCH_WAIT_CHANGED || manager_kept(&m2, &peer2) {
                 punch_later(&m2, &peer2, delay);
             }
         });
@@ -187,6 +195,7 @@ pub(crate) fn punch_net_renew(m: &Arc<Manager>) {
     {
         let mut g = m.punching.lock().unwrap();
         punch_net_changed(&mut g.waits);
+        g.changed = Some((m.now)());
         for (_, t) in g.timers.drain() {
             t.abort();
         }

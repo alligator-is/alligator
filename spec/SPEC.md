@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.175)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.176)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -4570,6 +4570,9 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   die Verbindung und gibt es keine andere, baut er sie nach 1 s ±20 % neu auf, nur nach dem Ende
   des anderen Knotens (`$goaway`, Grund 0) sofort (seit 0.120; vorher auch nach Grund 2 und 4
   sofort, dann wählte er ohne Pause, wenn die Gegenseite jede neue für doppelt hielt).
+  Weist die Gegenseite die neue mit Grund 2 oder 4 ab, obwohl es hier keine andere gibt, rechnet sie noch mit der, die
+  hier zuletzt ohne `$goaway` endete. Sie gibt sie erst für eine auf, die mehr als 20 s jünger ist (5.2); so lange, und
+  1 s mehr, wartet der Manager (seit 0.176, PLANUNG NW5).
   `$goaway` wegen einer Grenze (Grund 3) zählt wie ein gescheiterter Aufbau; danach baut er neu
   auf, sobald die Wartezeit um ist. Niemand muss fragen. Relays aus `relay.use` hält der
   Knoten, solange er bei ihnen reserviert (12.3); die Verbindung
@@ -4597,14 +4600,16 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   Versuche), wartet der Knoten bei diesem Peer 30 min, nach jedem weiteren Fehlschlag doppelt
   so lang bis höchstens 24 h, ohne Zufall. Ein dauerhafter Peer, der über das Relay verbunden
   bleibt, versucht es nach Ablauf von selbst, andere bei ihrer nächsten Verbindung über ein
-  Relay. Ein Netzwechsel und ein Erfolg mit dem Peer setzen die Wartezeit zurück. Hinter
+  Relay. Ein Netzwechsel und ein Erfolg mit dem Peer setzen die Wartezeit zurück. Scheitert der erste Versuch
+  binnen 3 min nach einem Netzwechsel, zählt er nicht, und der nächste folgt schon nach 3 min, bei jedem Peer, der dann
+  noch über ein Relay verbunden ist (seit 0.176, PLANUNG NW3): Manche Router halten den Port noch für die alte Adresse. Hinter
   symmetrischem NAT versucht ein Knoten es so nach dem ersten Tag etwa einmal täglich je Peer.
 - **Ausschalten** (seit 0.102): Mit `"connect": false` sucht der Manager keine Adressen, auch nicht in
   der DHT (die der Knoten sonst weiter betreibt, 2.4):
   Er nimmt eine bestehende Verbindung oder wählt nur die Hinweise der Anwendung. Dauerhafte
   Peers gibt es dann nicht, und Hole Punching löst er nicht von selbst aus. Wartezeiten,
   Grenzen, `$goaway` und die Reservierungen bei Relays (12.3) gelten weiter.
-- **Netzwechsel** (seit 0.109): Der Knoten liest alle 30 s die Adressen seiner
+- **Netzwechsel** (seit 0.109): Der Knoten liest alle 5 s (bis 0.175: 30 s) die Adressen seiner
   Schnittstellen, ohne Netzverkehr. Ein Wechsel ist eine andere Menge von Adressen (die
   Reihenfolge zählt nicht), die beim nächsten Lesen noch gilt, oder dass alle direkten
   Verbindungen über das Netz binnen 5 s verloren gehen (mindestens zwei, ohne `$goaway`).
@@ -4618,7 +4623,12 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   Verbindung auf dem neuen Weg weiter (3.2), und der Neuaufbau entfällt; so auch bei jeder anderen Verbindung, die er
   über QUIC gewählt hat, etwa zum Relay: Der `$ping` zeigt der Gegenseite den neuen Weg sofort. mDNS-Antworten nennen ohnehin die aktuellen
   Adressen. Bestehende
-  Verbindungen bleiben, solange sie leben; der Neuaufbau ersetzt sie nach 5.2. Was
+  Verbindungen bleiben, solange sie leben; der Neuaufbau ersetzt sie nach 5.2. **Ausnahme** (seit 0.176, PLANUNG NW2):
+  Eine Verbindung über TCP oder WebSocket, deren eigene Adresse der Rechner nicht mehr hat, ist tot. Der Knoten beendet
+  sie, sobald er die neue Menge zum zweiten Mal gelesen hat, auch in der Sperrzeit unten, statt auf das Keepalive des
+  Transports zu warten. Sie zählt nicht als verlorene Verbindung und kostet einen dauerhaften Peer keine Wartezeit. Ob
+  er eine Adresse noch hat, prüft er, ohne etwas zu senden, z. B. indem er einen Socket an sie bindet; lässt es sich
+  nicht sagen, bleibt die Verbindung. Was
   abgeschaltet ist, bleibt still. Damit ein flatterndes Netz keine Kette von Neuaufbauten
   auslöst, handelt der Knoten höchstens einmal je Sperrzeit: 60 s nach einem Wechsel,
   verdoppelt mit jedem weiteren bis 30 min, nach weiteren 30 min ohne Wechsel wieder 60 s.

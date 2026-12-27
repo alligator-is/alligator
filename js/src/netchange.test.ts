@@ -8,14 +8,17 @@ import { test } from "node:test";
 import { createAddressBook, parseAddressRecord } from "./addrrecord.ts";
 import type { TokenBundle } from "./authorizer.ts";
 import { createAdmin } from "./admin.ts";
+import { monotonicNow } from "./clock.ts";
 import { createManager, managerClose, managerConnect, type PeerState } from "./connmgr.ts";
 import { alligatorError } from "./errors.ts";
+import { GOAWAY, sendGoaway } from "./goaway.ts";
 import { createLookup, ownRecord } from "./lookup.ts";
 import { nodeNetChanged } from "./netchange.ts";
-import { createIdentity, type PeerId } from "./identity.ts";
+import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
-import { createNetWatch, NET_HOLD_MAX_MS, NET_HOLD_MIN_MS, netCheck, netLost, sameAddrs } from "./netwatch.ts";
+import { createNetWatch, NET_HOLD_MAX_MS, NET_HOLD_MIN_MS, netCheck, netLost, ownAddr, sameAddrs } from "./netwatch.ts";
 import { heldDir, saveHeld } from "./node.ts";
+import { startRelays } from "./relayuse.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { closeRpc, goingAway, invokeName, lookupPeer, type RpcConn } from "./rpc.ts";
 import { nodeConnect, nodeConns, nodeDial, runNode, type RunningNode, type RunOptions } from "./run.ts";
@@ -150,6 +153,87 @@ test("a network change: a new record with a higher seq, the reachability, kept p
 	ifs = ["192.0.2.10"];
 	await sleep(300);
 	assert.equal(changes.length, 1);
+});
+
+test("connections over TCP from an address the machine no longer has end at once, also within the hold-off, and count not as lost (NW2)", async (t) => {
+	// loopback is there, 192.0.2.123 is not
+	assert.ok(await ownAddr("127.0.0.1"));
+	assert.ok(await ownAddr("::ffff:127.0.0.1"));
+	assert.ok(!(await ownAddr("192.0.2.123")));
+	const b = await node(t, 45, {}, []);
+	// C only over WebSocket, which knows its own address too
+	const c = await node(t, 46, { listen: ["/ip4/127.0.0.1/tcp/0/ws"] }, []);
+	const wsAddr = parseMultiaddr(`/ip4/127.0.0.1/tcp/${/:(\d+)\//.exec(c.webSockets[0]!)![1]}/ws`);
+	let ifs = ["192.0.2.1"];
+	let gone = false;
+	let ahead = 0;
+	const changes: string[][] = [];
+	const a = await node(t, 47, { connect: { keep: [ticketText({ peerId: b.peerId, addrs: [addrOf(b)] }), ticketText({ peerId: c.peerId, addrs: [wsAddr] })] } }, [], {
+		interfaces: () => ifs,
+		ownAddr: async (ip) => !gone || !ip.startsWith("127."),
+		netTickMs: 20,
+		now: () => Date.now() + ahead,
+		onNetChange: (p) => changes.push(p),
+	});
+	const both = (...not: RpcConn[]) => [b, c].every((n) => {
+		const l = live(a, n.peerId);
+		return l !== undefined && !not.includes(l);
+	});
+	await until("A keeps B and C", () => both());
+	const first = [live(a, b.peerId)!, live(a, c.peerId)!];
+	gone = true;
+	ifs = ["192.0.2.2"];
+	await until("A acts on the change", () => changes.length === 1);
+	assert.ok(first.every((x) => x.closed), "closed at once");
+	const start = Date.now();
+	await until("B and C are there again", () => both(...first));
+	assert.ok(Date.now() - start < 700, "without the 1 s after a loss");
+	// within the hold-off: closed too, without a second change
+	const second = [live(a, b.peerId)!, live(a, c.peerId)!];
+	ifs = ["192.0.2.3"];
+	await until("closed within the hold-off", () => second.every((x) => x.closed));
+	gone = false;
+	ifs = ["192.0.2.2"];
+	await until("B and C are there once more", () => both(...second));
+	// both closed within 5 s, but not lost: after the hold-off no change on their account
+	ahead = 3 * 60 * S;
+	await sleep(200);
+	assert.equal(changes.length, 1);
+});
+
+test("a kept peer refused as a duplicate waits until the other side gives up the connection that is gone here (NW5)", async (t) => {
+	const b = await node(t, 48, {}, []);
+	const a = await node(t, 49, { connect: { keep: [ticketText({ peerId: b.peerId, addrs: [addrOf(b)] })] } }, []);
+	await until("A keeps B", () => live(a, b.peerId) !== undefined && live(b, a.peerId) !== undefined);
+	const first = live(a, b.peerId)!;
+	const firstB = live(b, a.peerId)!;
+	first.opened -= 18 * S; // as if it had been open that long: B gives it up after 20 s
+	closeRpc(first);
+	const other = (...not: RpcConn[]) => nodeConns(b, a.peerId).find((c) => !c.closed && !goingAway(c) && !not.includes(c));
+	await until("A connects again", () => other(firstB) !== undefined);
+	const second = other(firstB)!;
+	sendGoaway(second, GOAWAY.duplicate);
+	await until("A connects once more", () => other(firstB, second) !== undefined);
+	const ms = monotonicNow() - first.opened;
+	assert.ok(ms > 20_900 && ms < 22_500, `21 s after the setup of the old one: ${ms} ms`);
+});
+
+test("a wake of the relay loops counts also when it comes while a loop is busy (NW4)", async (t) => {
+	let calls = 0;
+	let fail = () => {};
+	const relays = startRelays({
+		record: { admin: { reach: { state: "unknown", addrs: [] }, relays: [{ reserved: false }] }, relays: [parseMultiaddr(`/ip4/127.0.0.1/tcp/9/alg-relay/${peerIdText(peerOf(48))}`)] } as unknown as Parameters<typeof startRelays>[0]["record"],
+		server: undefined as never,
+		connect: () => {
+			calls++;
+			return new Promise((_, reject) => (fail = () => reject(new Error("not there"))));
+		},
+	});
+	t.after(relays.stop);
+	assert.equal(calls, 1);
+	relays.wake();
+	fail();
+	await until("tries again at once", () => calls === 2, 1000);
 });
 
 test("after a network change the node tries hole punching again at once, despite the waiting time (VM7, VM14)", async (t) => {

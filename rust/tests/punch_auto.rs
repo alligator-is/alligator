@@ -197,7 +197,7 @@ fn punch_waiting_times_and_net_change() {
     let mut seen = Vec::new();
     for _ in 0..8 {
         assert!(punch_allowed(&waits, &b, now));
-        let d = punch_failed(&mut waits, &b, now);
+        let d = punch_failed(&mut waits, &b, now, None);
         seen.push(d);
         let ms = d.as_millis() as u64;
         assert!(
@@ -211,15 +211,27 @@ fn punch_waiting_times_and_net_change() {
         [30 * MIN, H, 2 * H, 4 * H, 8 * H, 16 * H, 24 * H, 24 * H]
     );
     // a network change (VM14): a new attempt at once and again 30 min
-    punch_failed(&mut waits, &b, now);
+    punch_failed(&mut waits, &b, now, None);
     assert!(!punch_allowed(&waits, &b, now));
     punch_net_changed(&mut waits);
     assert!(punch_allowed(&waits, &b, now));
-    assert_eq!(punch_failed(&mut waits, &b, now), 30 * MIN);
+    assert_eq!(punch_failed(&mut waits, &b, now, None), 30 * MIN);
+    // right after a network change the first failure waits 3 min and does not count (NW3), then 30 min
+    punch_net_changed(&mut waits);
+    let changed = now;
+    now += 10_000;
+    assert_eq!(punch_failed(&mut waits, &b, now, Some(changed)), 3 * MIN);
+    assert_eq!(waits[&b].failures, 0);
+    now += (3 * MIN).as_millis() as u64;
+    assert!(punch_allowed(&waits, &b, now));
+    assert_eq!(punch_failed(&mut waits, &b, now, Some(changed)), 30 * MIN);
+    now += (30 * MIN).as_millis() as u64;
+    // a failure that counts already stays
+    assert_eq!(punch_failed(&mut waits, &b, now, Some(now)), H);
     // once it has worked: 30 min again
-    punch_failed(&mut waits, &b, now);
+    punch_failed(&mut waits, &b, now, None);
     punch_succeeded(&mut waits, &b);
-    assert_eq!(punch_failed(&mut waits, &b, now), 30 * MIN);
+    assert_eq!(punch_failed(&mut waits, &b, now, None), 30 * MIN);
 }
 
 #[tokio::test]

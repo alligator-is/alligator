@@ -434,7 +434,7 @@ export function serveWs(service: Service, cfg: NodeConfig, o: WsServeOptions = {
 			clearTimeout(timer);
 			socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${wsAcceptKey(r)}\r\n\r\n`);
 			// behind a proxy the port of the client is unknown (12.2: node.nat.observed null)
-			const address: MessageAddress = fwd ? { remoteAddress: fwd, remoteFamily: isIPv4(fwd) ? "IPv4" : "IPv6" } : { remoteAddress: socket.remoteAddress, remotePort: socket.remotePort, remoteFamily: socket.remoteFamily };
+			const address: MessageAddress = fwd ? { localAddress: socket.localAddress, remoteAddress: fwd, remoteFamily: isIPv4(fwd) ? "IPv4" : "IPv6" } : { localAddress: socket.localAddress, remoteAddress: socket.remoteAddress, remotePort: socket.remotePort, remoteFamily: socket.remoteFamily };
 			const ms = messageSocket((ev) => wsLink(socket, true, ev, h.rest, o.timers), address);
 			socket.resume();
 			serveAdmitted(service, cfg, g, ms, a, ip, Math.max(1, timeout - (Date.now() - start)));
@@ -522,7 +522,7 @@ export function wsOpener(t: WsTarget, o: WsDialOptions = {}): Opener {
 							}
 						});
 					const upgrade = (r: Socket) => {
-						if (s) Object.assign(s, { remoteAddress: r.remoteAddress, remotePort: r.remotePort, remoteFamily: r.remoteFamily });
+						if (s) Object.assign(s, { localAddress: r.localAddress, remoteAddress: r.remoteAddress, remotePort: r.remotePort, remoteFamily: r.remoteFamily });
 						const key = randomBytes(16).toString("base64");
 						const hostHeader = `${host.includes(":") ? `[${host}]` : host}:${port}`;
 						r.write(`GET ${t.path} HTTP/1.1\r\nHost: ${hostHeader}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);

@@ -138,11 +138,16 @@ func preferred(p *Pool, list []*RPCConn) *RPCConn {
 	return preferredOf(p, open)
 }
 
-func preferredOf(p *Pool, list []*RPCConn) *RPCConn {
-	after := p.ReplaceAfter
-	if after == 0 {
-		after = DefaultReplaceAfter
+// replaceAfter: a connection newer by more than this replaces another one.
+func replaceAfter(p *Pool) time.Duration {
+	if p.ReplaceAfter == 0 {
+		return DefaultReplaceAfter
 	}
+	return p.ReplaceAfter
+}
+
+func preferredOf(p *Pool, list []*RPCConn) *RPCConn {
+	after := replaceAfter(p)
 	var best *RPCConn
 	for _, c := range list {
 		if best != nil && c.opened.Sub(best.opened) > after {

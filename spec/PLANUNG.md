@@ -40,8 +40,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | DQ6 | 69 | Einträge „wer bietet Methode X an“ in der DHT; nur bei Bedarf, sie verraten, welche Methoden es gibt. |
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
 | 4f.8, Befund 8 | 71 | Eine Reservierung am Relay löst im Leerlauf `$ping` aus; `node.relay.reserve` ausnehmen wie `node.conn.hold`. |
-| 4f.8, Befund 9 | 71 | Nach einem Netzwechsel dauert es über TCP rund 83 s, bis ein Knoten wieder da ist. |
-| 4f.8, Befund 10 | 71 | Lauschen beide mit Hole Punching über TCP, bleibt die Verbindung nach dem Netzwechsel bis zu 30 min beim Relay. |
 | 4f.8, Befund 11 | 71 | mDNS und `$lookup` laufen um die Wette: Unter Last gewinnt manchmal das Relay. Darum scheitern „LAN mit mDNS“ in `docker-nat.ts` gelegentlich. |
 | VM16 | 71 (4f.9), 69 (DX18) | `nodeCall` wiederholt nur nach `421`, nicht nach `502` bei idempotenten Methoden. |
 | 4f.9, Befund 5 | 71 | Wählt die Anwendung ein Relay selbst, während Wege über dieses Relay alle Plätze belegen, warten beide 15 s. Selten. |

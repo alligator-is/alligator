@@ -103,9 +103,9 @@ fn is_public(r: &Record) -> bool {
     r.admin.reach.lock().unwrap().0 == crate::reach::REACH_PUBLIC
 }
 
-/// Sleeps `d`, or less when `wake` comes meanwhile (a network change, VM14).
+/// Sleeps `d`, or less when `wake` comes meanwhile (a network change, VM14) or has come since the
+/// loop looked last: it was busy then (NW4).
 async fn sleep_or_wake(d: Duration, wake: &mut watch::Receiver<u64>) {
-    wake.borrow_and_update();
     let sleep = tokio::time::sleep(d);
     tokio::pin!(sleep);
     tokio::select! {
@@ -134,7 +134,7 @@ async fn relay_loop(
     let mut wait = RELAY_RETRY_MIN;
     let mut seen = *wake.borrow();
     loop {
-        let woken = *wake.borrow();
+        let woken = *wake.borrow_and_update();
         if woken != seen {
             seen = woken;
             wait = RELAY_RETRY_MIN; // a network change: waiting times back (VM14)
@@ -331,5 +331,21 @@ pub(crate) async fn reach_loop(
         admin.reach.lock().unwrap().0 = x.state;
         publish_record(&r);
         last = Some((std::time::Instant::now(), x.state));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wake counts also when it comes while the loop is busy (NW4).
+    #[tokio::test]
+    async fn a_wake_before_the_sleep_ends_it() {
+        let (tx, mut wake) = watch::channel(0u64);
+        let _ = *wake.borrow_and_update(); // the loop looks
+        tx.send_modify(|n| *n += 1); // and is busy now
+        let sleep = sleep_or_wake(Duration::from_secs(5), &mut wake);
+        let r = tokio::time::timeout(Duration::from_secs(1), sleep).await;
+        assert!(r.is_ok(), "slept through the wake");
     }
 }

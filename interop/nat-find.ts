@@ -250,10 +250,13 @@ function lan(p: Init, a: Engine, b: Engine, mdns: boolean): Scenario {
 }
 
 /**
- * (5) A gets another IP: the kept peers and the reservation are back. B comes back over the
- * relay and ends direct, except when A and B both punch from their listening port (Go and Rust
- * on both sides): the router still holds that port for the old address of A, about 2 minutes, and
- * gives the new one another; then B stays with the relay until the next hole punching (30 min).
+ * (5) A gets another IP: it notices after 5 to 10 s, ends the connections from the old address, and
+ * the kept peers and the reservation are back at once. The old connection to B is older than 20 s: B
+ * would refuse a new one next to a younger one until that time is over (5.2, NW5; the tests of the
+ * languages have that). B comes back over the relay and ends direct. When A and B both punch from
+ * their listening port (Go and Rust on both sides), the router may still hold that port for the old
+ * address of A, about 2 minutes, and give the new one another; then the first hole punching fails and
+ * the next one 3 min later works (NW3).
  */
 function netChange(p: Init, a: Engine, b: Engine): Scenario {
 	const { a: A, b: B, h1: H1, r: R } = p.peers as Record<"a" | "b" | "h1" | "r", string>;
@@ -267,9 +270,10 @@ function netChange(p: Init, a: Engine, b: Engine): Scenario {
 			node(w, "b");
 			await publicSide(w);
 			const d = await startPair(w, p, a, b);
-			await Promise.all([state(d.a, B, "direct", 40_000), state(d.a, H1, "direct", 10_000)]);
+			const [direct] = await Promise.all([state(d.a, B, "direct", 40_000), state(d.a, H1, "direct", 10_000)]);
 			await Promise.all([reserved(d.a, B, 15_000), reserved(d.b, A, 15_000)]);
 			await single(d.a, B);
+			await sleep(Math.max(0, direct.at + 21_000 - Date.now())); // B gives up only older ones (5.2, NW5)
 			const n = ns(w, "a");
 			// without it some kernels remove the new address together with the old one
 			await sh(`ip netns exec ${n} sysctl -qw net.ipv4.conf.all.promote_secondaries=1; ip -n ${n} addr add ${NEW}/24 dev eth0; ip -n ${n} addr del 10.0.1.10/24 dev eth0; ip -n ${n} route replace default via 10.0.1.1`);
@@ -284,10 +288,13 @@ function netChange(p: Init, a: Engine, b: Engine): Scenario {
 			const [echoB, echoH1, echoBack] = await Promise.all([works(d.a, B), works(d.a, H1), works(d.b, A)]);
 			const res = await reserved(d.b, A, 60_000);
 			const settled = await poll("end of hole punching", 30_000, 100, async () => (["direct", "relayed"].includes(now(d.a, B)) && of(d.a, B, t0).some((s) => s.state === "punching") ? now(d.a, B) : undefined));
+			if (settled !== "direct" && samePorts) await state(d.a, B, "direct", 240_000, t0);
+			const directMs = Date.now() - t0;
 			const still = (await echo(d.a, B)) && (await echo(d.b, A));
 			const acted = d.a.states.find((s) => s.peer === "net" && s.at >= t0);
-			const result = { noticedMs: acted ? acted.at - t0 : null, backMs: { b: b1, h1, relay: r1 }, echoMs: { b: echoB, h1: echoH1, fromB: echoBack }, reservedMs: res.at - t0, end: settled, echoEnd: still, states: names(of(d.a, B, t0)), statesH1: names(of(d.a, H1, t0)) };
-			return { ok: acted !== undefined && still && (settled === "direct" || samePorts) && Math.max(b1, h1, r1) < 95_000, result };
+			const result = { noticedMs: acted ? acted.at - t0 : null, backMs: { b: b1, h1, relay: r1 }, echoMs: { b: echoB, h1: echoH1, fromB: echoBack }, reservedMs: res.at - t0, end: settled, directMs, echoEnd: still, states: names(of(d.a, B, t0)), statesH1: names(of(d.a, H1, t0)) };
+			const setups = of(d.a, B, t0).filter((s) => s.state === "connecting").length; // also from the calls below
+			return { ok: acted !== undefined && acted.at - t0 < 15_000 && setups <= 4 && still && now(d.a, B) === "direct" && Math.max(b1, h1, r1) < 30_000, result: { ...result, setups } };
 		},
 	};
 }

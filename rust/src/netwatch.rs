@@ -1,4 +1,4 @@
-//! Noticing a network change (PLANUNG VM14, step 4f.7): every 30 s the node reads the addresses
+//! Noticing a network change (PLANUNG VM14, step 4f.7): every 5 s the node reads the addresses
 //! of its interfaces, without network traffic. A change is a different set of addresses (their
 //! order does not count) that is still there at the next read, so a short flap causes nothing;
 //! or that all direct connections over the network were lost within 5 s (at least two, without
@@ -9,11 +9,12 @@
 //!
 //! Same in TS (`netwatch.ts`) and Go (`netwatch.go`).
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, SocketAddr, SocketAddrV6};
 use std::time::Duration;
 
-/// How often the node reads its interfaces (VM14, the tick of the reachability).
-pub const NET_TICK: Duration = Duration::from_secs(30);
+/// How often the node reads its interfaces (VM14); a change counts at the second read, so after
+/// 5 to 10 s (NW1).
+pub const NET_TICK: Duration = Duration::from_secs(5);
 /// All direct connections lost within this time count as a network change (VM14).
 pub const NET_LOST_WINDOW: Duration = Duration::from_secs(5);
 /// At least this many lost connections for that (one alone says nothing about the own network).
@@ -68,6 +69,25 @@ pub fn interface_addrs() -> std::io::Result<Vec<String>> {
     Ok(norm_addrs(&list))
 }
 
+/// Does the machine still have this address? A socket can only be bound to one it has; nothing is
+/// sent. True when that cannot be told, as for a link-local one without its zone.
+pub fn own_addr(a: SocketAddr) -> bool {
+    let ip = a.ip().to_canonical();
+    if ip.is_loopback() || ip.is_unspecified() {
+        return true;
+    }
+    let at = match a {
+        SocketAddr::V6(v) if ip.is_ipv6() => {
+            if v.ip().is_unicast_link_local() && v.scope_id() == 0 {
+                return true;
+            }
+            SocketAddrV6::new(*v.ip(), 0, 0, v.scope_id()).into()
+        }
+        _ => SocketAddr::new(ip, 0),
+    };
+    !std::net::UdpSocket::bind(at).is_err_and(|e| e.kind() == std::io::ErrorKind::AddrNotAvailable)
+}
+
 /// Sorted and without duplicates: the order of the interfaces does not count.
 pub fn norm_addrs(list: &[String]) -> Vec<String> {
     let mut out = list.to_vec();
@@ -91,6 +111,12 @@ pub fn create_net_watch(list: &[String]) -> NetWatch {
         lost_pending: false,
         lost: Vec::new(),
     }
+}
+
+/// Is this set of addresses, different from the one last acted on, read a second time? Then
+/// addresses that are gone are gone, also while the hold-off runs (NW2). Asked before `net_check`.
+pub fn net_settled(w: &NetWatch, list: &[String]) -> bool {
+    w.seen.as_ref().is_some_and(|s| same_addrs(list, s))
 }
 
 /// After reading the interfaces: true when the node acts on a network change now (`now` in ms
