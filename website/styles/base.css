@@ -31,9 +31,9 @@ html {
 	scroll-padding-top: calc(var(--header) + 1rem);
 }
 
-/* The header has two rows here, see frame.css. */
+/* The header has two rows here, see frame.css; `:root`, as `html` loses against the value above. */
 @media (max-width: 68em) {
-	html {
+	:root {
 		--header: 6rem;
 	}
 }
@@ -41,6 +41,8 @@ html {
 @media (max-width: 40em) {
 	html {
 		font-size: 16px;
+		/* The menu may wrap into a second row here, the header then has three. */
+		scroll-padding-top: 8.5rem;
 	}
 }
 
