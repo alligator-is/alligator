@@ -43,6 +43,15 @@ const NSIS: Pkg[] = [
 	byHand("nsis_tauri_utils (in the installer)", "0.6.1", "MIT OR Apache-2.0", "https://github.com/tauri-apps/nsis-tauri-utils", "Tauri Programme within the Commons Conservancy"),
 ]
 
+/**
+ * The C library in a static program for Linux (`…-linux-musl`, PLANUNG FP). Rust brings its own copy:
+ * `strings <sysroot>/lib/rustlib/<target>/lib/self-contained/libc.a` shows the version. LLVM's libunwind
+ * next to it asks for no notice in a compiled program (LLVM exception).
+ */
+export function staticParts(target: string): Pkg[] {
+	return target.endsWith("-linux-musl") ? [byHand("musl (C library, in the static program)", "1.2.5", "MIT", "https://musl.libc.org", "2005-2020 Rich Felker, et al.")] : []
+}
+
 /** Entries for what lies inside the packages of the list; `ui` is the folder of the app. */
 export function insidePackages(pkgs: Pkg[], ui: string): Pkg[] {
 	const out: Pkg[] = []

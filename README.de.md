@@ -973,3 +973,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Tempo (2026-12-27): Die Durchsichten hatten Aufrufe in Go und neue Verbindungen in TypeScript langsamer gemacht. Go schafft jetzt mehr Aufrufe als
   davor, TypeScript holt rund die Hälfte wieder auf; der Rest gehört zum Schutz vor wiederholten Anmeldungen. Kein Schutz ist weggefallen. Alte und neue
   Knoten verstehen sich, die SPEC ist unverändert.
+- Schritt FP (2026-12-26): Der Befehl `alligator` kommt mit der nächsten Version auch als fertiges Programm für jedes Linux
+  (x86_64 und ARM64), auch für Alpine, und `cargo binstall` findet es. Für die Bibliothek braucht es weiter einen C-Compiler.
+  Vorbereitet, noch nichts veröffentlicht. Am Protokoll ändert sich nichts.

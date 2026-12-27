@@ -28,7 +28,7 @@ test("versions: packages, guides and READMEs name the same", { skip }, () => {
 		["Cargo.lock", found("Cargo.lock", /name = "alligator-is(?:-cli)?"\nversion = "(.+)"/g)],
 		["website/lib/install.ts", found("website/lib/install.ts", /VERSION = "(.+)"/g)],
 	];
-	const command = /cargo (?:add|install) alligator-is(?:-cli)?@?([^\s`|]*)/g;
+	const command = /cargo (?:add|install|binstall) alligator-is(?:-cli)?@?([^\s`|]*)/g;
 	for (const file of ["README.md", "README.de.md", "README.fr.md", "README.it.md", "README.es.md", "rust/README.md", "cli/README.md"]) named.push([file, found(file, command)]);
 	for (const [file, versions] of named) assert.deepEqual([...new Set(versions)], [version], file);
 	// on npm `latest` is the predecessor until 2.0.0

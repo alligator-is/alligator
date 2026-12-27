@@ -19,10 +19,29 @@ export const APP_FILES: AppFile[] = [
 	{ id: "cmdLinux", file: "alligator-x86_64-unknown-linux-gnu" },
 ]
 
-export const appFileUrl = (file: string) => APP_RELEASE.replace("/tag/", "/download/") + `/${file}`
+/** The address of a file of a release on GitHub. */
+export const fileUrl = (release: string, file: string) => release.replace("/tag/", "/download/") + `/${file}`
 
 /** How to get the command; Cargo takes a pre-release only by its number. */
 export const INSTALL_CLI = `cargo install alligator-is-cli@${VERSION}`
+
+/**
+ * From the version after `2.0.0-alpha.1` on, each release has the command as a ready-made program under the tag
+ * of the version (`release.yml`, spec/PLANUNG.md, FP). The website and `docs/` name it as soon as `VERSION` is
+ * a newer one; once that is out, the condition can go.
+ */
+export const READY_MADE = (VERSION as string) !== "2.0.0-alpha.1"
+export const BINSTALL = "https://github.com/cargo-bins/cargo-binstall"
+export const BINSTALL_CLI = `cargo binstall alligator-is-cli@${VERSION}`
+export const CLI_RELEASE = `https://github.com/alligator-is/alligator/releases/tag/v${VERSION}`
+
+/** The static programs for Linux in that release; the systems are named in `lib/i18n`. */
+export type CliFile = { id: "cmdLinuxX64" | "cmdLinuxArm64"; file: string }
+
+export const CLI_FILES: CliFile[] = [
+	{ id: "cmdLinuxX64", file: "alligator-x86_64-unknown-linux-musl" },
+	{ id: "cmdLinuxArm64", file: "alligator-aarch64-unknown-linux-musl" },
+]
 
 /**
  * How to get each part (package names: spec/PLANUNG.md, PUB1); labels and notes are in `lib/i18n`. On

@@ -1312,6 +1312,8 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
   den Einstellungen neben der Version (`system.version`); mit der ersten stabilen App kommt es dort wieder weg.
 - Dazu gehören: den Satz aus PW12 entfernen, `APP_NUMBER` erst nach der Veröffentlichung der App ändern, und die Texte zum Release
   sagen, ob sich alte und neue Knoten verstehen.
+- Zum Tag `v2.0.0-alpha.2` entsteht auch ein Entwurf mit den fertigen Programmen des Befehls (FP): ausprobieren und veröffentlichen,
+  und `cargo binstall alligator-is-cli@2.0.0-alpha.2` in die READMEs aufnehmen.
 
 #### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
@@ -1454,3 +1456,34 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **AV3, Reihenfolge:** In den Anleitungen und auf der Webseite kommt zuerst Rust, dann Go, dann Node.js (TypeScript): Befehle, Reiter,
   Tabellen, Listen und Sätze, in allen fünf Sprachen. „Mehrere Services“ zeigt den neuen Service jetzt in Rust und danach in Go
   und TypeScript. „Streams“ und „Lastverteilung“ haben ihren Code weiter nur in TypeScript.
+
+### FP Fertige Programme des Befehls für jedes Linux (vorbereitet 2026-12-26)
+
+**Anlass:** die Frage des Nutzers, ob es mit `cargo-binstall` und GitHub fertige Programme für Alpine und andere Linux-Systeme
+geben kann. Seit QU4.3 braucht die Bibliothek in Rust zum Bauen einen C-Compiler (`aws-lc`). Für den Befehl `alligator` geht es,
+für die Bibliothek nicht: Eine Crate kommt immer als Quelltext. An der SPEC ändert sich nichts. Es wirkt erst mit dem nächsten
+Tag `v2.…`, und den setzt nur der Nutzer.
+
+| Nr. | Punkt | Lösung |
+|---|---|---|
+| FP1 | **Statisch statt je System:** Die Datei aus dem Ablauf der App braucht die glibc von Ubuntu 22.04 oder neuer und läuft nicht unter Alpine. | Zwei Programme mit musl, fest eingebaut: `alligator-x86_64-unknown-linux-musl` und `alligator-aarch64-unknown-linux-musl`. Gebaut im Image `rust:1-alpine`, ARM64 auf einem eigenen Rechner von GitHub (`ubuntu-24.04-arm`), ohne Cross-Compiler. Das Image hinkt hinterher (AV2, heute 1.100.1), darum holt `rustup` darin zuerst das aktuelle Rust. |
+| FP2 | **Der Tag:** `cargo binstall` kennt nur die Version der Crate (`2.0.0-alpha.2`) und bildet daraus die Adresse. Der Tag der App heißt anders (`app/v0.2.0`). | Die Tags bleiben, wie sie sind. Zu `v2.x.y`, dem Tag der Crates, legt `release.yml` jetzt auch ein Release auf GitHub an, mit dem Befehl für Windows und die zwei Linux, Lizenzen und `SHA256SUMS`. Verworfen: die Nummer der App fest in `cli/Cargo.toml`. Erscheint der Befehl einmal ohne die App, bekäme man still den alten. |
+| FP3 | **`cargo binstall alligator-is-cli@<Version>`** | Eintrag `[package.metadata.binstall]` in `cli/Cargo.toml`. Gibt es für ein System keine Datei (macOS), übersetzt es wie `cargo install`. Programme, die andere gebaut haben (QuickInstall), sind ausgeschaltet. |
+| FP4 | **Langsamer unter hoher Last.** Statisch steckt auch die Speicherverwaltung von musl darin. Mit vielen Aufrufen zugleich schaffte ein Knoten damit nur gut ein Viertel bis knapp die Hälfte dessen, was er mit `mimalloc` schafft (gemessen in HL14, nicht mit diesem Programm). Für den Befehl selbst und kleine Knoten spielt das keine Rolle. | **Entschieden 2026-12-26 vom Nutzer: bleibt vorerst so.** Alpine hat `mimalloc` auch zum festen Einbauen (`mimalloc2-dev`); das wäre fremder C-Code mehr im Programm. Wer viel Last hat, nimmt die Datei für glibc aus dem Release der App oder baut selbst. |
+| FP5 | **Lizenzen:** Im statischen Programm steckt die C-Bibliothek musl (MIT); sie steht in keiner `Cargo.lock`. | Von Hand eingetragen (`staticParts` in `ui/scripts/licenses/inside.ts`), Version 1.2.5, wie Rust 1.101 sie mitbringt. Bei einem neuen Rust nachsehen. |
+
+**Ausprobiert 2026-12-26**, auf dem eigenen Rechner:
+
+- **x86_64:** gebaut mit denselben Befehlen wie im Ablauf (9 Minuten mit zwei Jobs, 25 MB). Unter Alpine 3.25, Debian 13 und
+  Debian 11, ohne Compiler, ohne Netz und als einfacher Benutzer: Hilfe, Root, Knoten auf `127.0.0.1`, `node methods`, sauberes
+  Ende auf SIGTERM.
+- **ARM64:** hier nur als Probe mit clang von x86_64 aus und ohne Optimierung gebaut, auf GitHub entsteht es auf einem ARM-Rechner.
+  Derselbe Versuch unter Alpine mit `qemu-aarch64`: alles in Ordnung. Auf einem echten ARM-Rechner lief es noch nicht.
+- **`cargo-binstall` 1.27** mit dem Eintrag aus `cli/Cargo.toml` gegen einen eigenen Server, der im Container als `github.com`
+  antwortete: Ein Linux mit glibc nimmt das statische Programm, Windows und ARM64 finden ihre Datei, macOS findet keine.
+- **Nicht ausprobiert:** der Ablauf auf GitHub selbst. Er läuft zum ersten Mal beim nächsten Tag `v2.…`; geht dabei etwas schief,
+  sind die Crates und npm nicht betroffen, und `cargo binstall` übersetzt.
+
+**Am Tag der Veröffentlichung:** Das Release zu `v2.…` ist zuerst ein Entwurf, den nur der Nutzer sieht. Bis er ihn veröffentlicht,
+übersetzt `cargo binstall`. Website und `docs/` nennen den Weg von selbst, sobald `VERSION` in `website/lib/install.ts` neuer ist
+als `2.0.0-alpha.1` (`READY_MADE`), danach `node website/scripts/docs.ts`. In die READMEs kommt die Zeile dann von Hand.
