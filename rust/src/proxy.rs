@@ -23,7 +23,7 @@ fn env_any(get: &dyn Fn(&str) -> Option<String>, names: &[&str]) -> String {
 }
 
 /// `host:port` of `[v6]:port`, `name:port` or `v4:port`; host without brackets.
-fn split_host_port(s: &str) -> Option<(String, Option<u16>)> {
+pub(crate) fn split_host_port(s: &str) -> Option<(String, Option<u16>)> {
     if let Some(r) = s.strip_prefix('[') {
         let (h, rest) = r.split_once(']')?;
         return match rest {
@@ -38,7 +38,7 @@ fn split_host_port(s: &str) -> Option<(String, Option<u16>)> {
     }
 }
 
-fn join_host_port(host: &str, port: u16) -> String {
+pub(crate) fn join_host_port(host: &str, port: u16) -> String {
     if host.contains(':') {
         format!("[{host}]:{port}")
     } else {

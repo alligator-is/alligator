@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -91,10 +92,11 @@ func OpenPkarr(payload []byte, peer PeerID, kNet []byte, nowUs uint64, day uint3
 }
 
 // FindPkarr returns the addresses of a peer from a relay; of several days the latest entry counts.
-// kNets are tried one after the other until one brings an entry.
-func FindPkarr(ctx context.Context, relay string, peer PeerID, kNets [][]byte, nowMs uint64) ([][]byte, error) {
+// kNets are tried one after the other until one brings an entry. proxy as in node.json (3.1): nil =
+// from the environment.
+func FindPkarr(ctx context.Context, relay string, peer PeerID, kNets [][]byte, nowMs uint64, proxy any) ([][]byte, error) {
 	for _, kNet := range kNets {
-		addrs, found, err := findPkarrKey(ctx, relay, peer, kNet, nowMs)
+		addrs, found, err := findPkarrKey(ctx, relay, peer, kNet, nowMs, proxy)
 		if err != nil || found {
 			return addrs, err
 		}
@@ -103,7 +105,7 @@ func FindPkarr(ctx context.Context, relay string, peer PeerID, kNets [][]byte, n
 }
 
 // findPkarrKey is FindPkarr under one network key; the days are asked at the same time.
-func findPkarrKey(ctx context.Context, relay string, peer PeerID, kNet []byte, nowMs uint64) (addrs [][]byte, found bool, err error) {
+func findPkarrKey(ctx context.Context, relay string, peer PeerID, kNet []byte, nowMs uint64, proxy any) (addrs [][]byte, found bool, err error) {
 	type answer struct {
 		addrs [][]byte
 		ts    uint64
@@ -120,7 +122,7 @@ func findPkarrKey(ctx context.Context, relay string, peer PeerID, kNet []byte, n
 				got[i].err = err
 				return
 			}
-			payload, err := FetchPkarr(ctx, relay, name)
+			payload, err := FetchPkarr(ctx, relay, name, proxy)
 			if err != nil || payload == nil {
 				got[i].err = err
 				return
@@ -149,8 +151,35 @@ const (
 	PkarrRetry = time.Minute
 )
 
-// pkarrClient follows to no other URL: a relay sends nobody elsewhere.
-var pkarrClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+// pkarrClients has one client per proxy setting (node.json, 3.1).
+var pkarrClients sync.Map
+
+// pkarrClient goes through the same proxy as the other connections of the node: http:// with the
+// whole URL, https:// through a tunnel (CONNECT). It follows to no other URL: a relay sends nobody
+// elsewhere.
+func pkarrClient(proxy any) *http.Client {
+	if c, ok := pkarrClients.Load(proxy); ok {
+		return c.(*http.Client)
+	}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = func(r *http.Request) (*url.URL, error) {
+		plain := r.URL.Scheme == "http"
+		port, err := strconv.Atoi(r.URL.Port())
+		if err != nil {
+			port = 443
+			if plain {
+				port = 80
+			}
+		}
+		via := ProxyFor(proxy, r.URL.Hostname(), port, plain)
+		if via == "" {
+			return nil, nil
+		}
+		return &url.URL{Scheme: "http", Host: via}, nil
+	}
+	c, _ := pkarrClients.LoadOrStore(proxy, &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+	return c.(*http.Client)
+}
 
 // unwrapURL takes the URL out of an error of net/http: it names the entry of the day.
 func unwrapURL(err error) error {
@@ -163,15 +192,15 @@ func unwrapURL(err error) error {
 func pkarrURL(relay, name string) string { return strings.TrimRight(relay, "/") + "/" + name }
 
 // PublishPkarr sends the payload to a relay (PUT /<z32>); error on a response other than 2xx
-// (409: older than known).
-func PublishPkarr(ctx context.Context, relay, name string, payload []byte) error {
+// (409: older than known). proxy as in node.json (3.1): nil = from the environment.
+func PublishPkarr(ctx context.Context, relay, name string, payload []byte, proxy any) error {
 	ctx, cancel := context.WithTimeout(ctx, PkarrPutTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, pkarrURL(relay, name), bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
-	r, err := pkarrClient.Do(req)
+	r, err := pkarrClient(proxy).Do(req)
 	if err != nil {
 		return fmt.Errorf("alligator: pkarr relay %s: %w", relay, unwrapURL(err))
 	}
@@ -191,13 +220,13 @@ type pkarrEntry struct {
 
 // handToRelays hands the entries to every relay, all at the same time: one that does not answer keeps
 // nobody waiting. The error names each relay that did not take them.
-func handToRelays(ctx context.Context, relays []string, entries []pkarrEntry) error {
+func handToRelays(ctx context.Context, relays []string, entries []pkarrEntry, proxy any) error {
 	errs := make([]error, len(relays))
 	var wg sync.WaitGroup
 	for i, r := range relays {
 		wg.Go(func() {
 			for _, e := range entries {
-				if errs[i] = PublishPkarr(ctx, r, e.name, e.payload); errs[i] != nil {
+				if errs[i] = PublishPkarr(ctx, r, e.name, e.payload, proxy); errs[i] != nil {
 					return
 				}
 			}
@@ -236,13 +265,14 @@ func startPkarrLoop(ctx context.Context, publish func() error, retry time.Durati
 	return first
 }
 
-// FetchPkarr fetches the payload from the relay (GET /<z32>); nil without error on 404.
-func FetchPkarr(ctx context.Context, relay, name string) ([]byte, error) {
+// FetchPkarr fetches the payload from the relay (GET /<z32>); nil without error on 404. proxy as in
+// node.json (3.1): nil = from the environment.
+func FetchPkarr(ctx context.Context, relay, name string, proxy any) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pkarrURL(relay, name), nil)
 	if err != nil {
 		return nil, err
 	}
-	r, err := pkarrClient.Do(req)
+	r, err := pkarrClient(proxy).Do(req)
 	if err != nil {
 		return nil, err
 	}

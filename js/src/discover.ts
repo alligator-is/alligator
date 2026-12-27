@@ -25,6 +25,7 @@ import { addrScope, takeLookupResult } from "./lookup.ts";
 import { findMdns } from "./mdns.ts";
 import { dialFault, HAPPY_EYEBALLS_MS, multiaddrComponents, relayBase } from "./multiaddr.ts";
 import { findPkarr } from "./pkarr-relay.ts";
+import type { ProxySetting } from "./proxy.ts";
 import { lookupPeer, type RpcConn } from "./rpc.ts";
 import { close, tellingError, type SecureConn } from "./secure.ts";
 
@@ -287,7 +288,7 @@ export type SourceDeps = {
 	/** mDNS questions, only with `ask` (VM22); `quiet`: peer (hex) → no question until. */
 	mdns?: { kNet: () => Uint8Array; quiet: Map<string, number>; to?: { host: string; port: number }; timeoutMs?: number };
 	/** pkarr relays with the network keys to look under, in their order; only with `connect.pkarr` and relays in `pkarr`. */
-	pkarr?: { relays: string[]; kNets: () => Uint8Array[] };
+	pkarr?: { relays: string[]; kNets: () => Uint8Array[]; proxy?: ProxySetting };
 	/** Search in the Mainline DHT, only with `connect.pkarr` and `"mainline"` on (DH24); `found` gets the addresses of each better entry at once. */
 	mainline?: (peer: PeerId, o: { found: (addrs: Uint8Array[]) => void; signal: AbortSignal }) => Promise<unknown>;
 	/** Connections for `$lookup`, in their order (relays, then the oldest); only with `connect.lookup`. */
@@ -318,7 +319,7 @@ export function addrSources(d: SourceDeps): AddrSource[] {
 		});
 	for (const relay of d.pkarr?.relays ?? []) {
 		const kNets = d.pkarr!.kNets;
-		sources.push(async (peer, signal) => d.foreign(await findPkarr(relay, peer, kNets(), d.now(), within(signal, SOURCE_TIMEOUT_MS))));
+		sources.push(async (peer, signal) => d.foreign(await findPkarr(relay, peer, kNets(), d.now(), within(signal, SOURCE_TIMEOUT_MS), d.pkarr!.proxy)));
 	}
 	const mainline = d.mainline;
 	if (mainline)

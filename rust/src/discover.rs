@@ -439,6 +439,8 @@ fn mdns_asks(quiet: &Mutex<HashMap<PeerId, u64>>, peer: &PeerId, now: u64) -> bo
 pub struct PkarrAsk {
     pub relays: Vec<String>,
     pub k_nets: NetKeys,
+    /// As in node.json (3.1); `None`: from the environment.
+    pub proxy: ProxySetting,
 }
 
 /// What the sources of a node need (VM4).
@@ -522,16 +524,17 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
         }));
     }
     let pkarr = d.pkarr.map(|p| {
-        let k_nets = p.k_nets;
-        p.relays.into_iter().map(move |r| (r, k_nets.clone()))
+        let (k_nets, proxy) = (p.k_nets, p.proxy);
+        let own = move |r| (r, k_nets.clone(), proxy.clone());
+        p.relays.into_iter().map(own)
     });
-    for (relay, k_nets) in pkarr.into_iter().flatten() {
+    for (relay, k_nets, proxy) in pkarr.into_iter().flatten() {
         let (now, foreign) = (d.now.clone(), d.foreign.clone());
         sources.push(Box::new(move |peer, _| {
             let (relay, k_nets, at) = (relay.clone(), k_nets(), now());
-            let (foreign, peer) = (foreign.clone(), peer.clone());
+            let (foreign, peer, proxy) = (foreign.clone(), peer.clone(), proxy.clone());
             Box::pin(async move {
-                let found = find_pkarr(&relay, &peer, &k_nets, at);
+                let found = find_pkarr(&relay, &peer, &k_nets, at, &proxy);
                 match tokio::time::timeout(SOURCE_TIMEOUT, found).await {
                     Ok(Ok(addrs)) => foreign(&addrs),
                     _ => vec![],
@@ -755,6 +758,7 @@ pub(crate) async fn node_find(
             pkarr: (!f.pkarr.is_empty()).then(|| PkarrAsk {
                 relays: f.pkarr.clone(),
                 k_nets: Arc::new(move || search_keys(&all, OLDER_KEYS_TRIED)),
+                proxy: p.setup.proxy.clone(),
             }),
             mainline: p.admin.mainline.get().filter(|_| f.mainline).map(|m| {
                 let (s, keys) = (m.run.service.clone(), p.setup.keys.clone());

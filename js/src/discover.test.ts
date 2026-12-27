@@ -323,6 +323,11 @@ test("a peer found only via pkarr (test relay on loopback)", async (t) => {
 	// with connect.pkarr false it is not asked
 	const off = await node(t, 5, { pkarr: [url], connect: { pkarr: false } }, ["echo"], { dialLoopback: true });
 	await assert.rejects(nodeConnect(off, b.peerId), /no address known/);
+	// a relay behind the proxy of the node (3.1): the entry goes there and comes from there
+	const far = { pkarr: ["http://pkarr.example"], proxy: url };
+	const c = await announced(t, 7, far);
+	const d = await node(t, 8, far, ["echo"], { dialLoopback: true });
+	assert.equal(await nodeCall(d, c.peerId, "echo", ["proxy"]), "proxy");
 });
 
 /** TCP proxy in front of a node that connects only after `delayMs`. */

@@ -385,7 +385,7 @@ async fn a_running_node_takes_a_new_key_and_closes_the_connection_of_an_excluded
     assert!(reaches(&b).await && reaches(&c).await);
     let found = async |key: &str| {
         let now = real_now() + ahead.load(SeqCst);
-        let r = find_pkarr(&url, &peer(1), &[net_key(key)], now).await;
+        let r = find_pkarr(&url, &peer(1), &[net_key(key)], now, &None).await;
         r.unwrap().len()
     };
     assert_eq!((found("one").await, found("two").await), (1, 0));

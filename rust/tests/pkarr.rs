@@ -112,37 +112,45 @@ async fn relay_on_loopback() {
     };
     let find = async |ms: u64, keys: &[&Vec<u8>]| -> Vec<String> {
         let keys: Vec<Vec<u8>> = keys.iter().map(|k| k.to_vec()).collect();
-        let found = find_pkarr(&url, &id.peer_id, &keys, ms).await.unwrap();
+        let found = find_pkarr(&url, &id.peer_id, &keys, ms, &None)
+            .await
+            .unwrap();
         found.iter().map(|a| multiaddr_text(a).unwrap()).collect()
     };
     const NINE: &str = "/ip4/203.0.113.9/tcp/4100";
     const TEN: &str = "/ip4/203.0.113.10/tcp/4100";
     assert!(find(midnight, &[&k_net]).await.is_empty());
     let late = entry(midnight - 60_000, NINE);
-    publish_pkarr(&url, &late.0, &late.1).await.unwrap();
+    publish_pkarr(&url, &late.0, &late.1, &None).await.unwrap();
     // same payload once more: ok
-    publish_pkarr(&url, &late.0, &late.1).await.unwrap();
+    publish_pkarr(&url, &late.0, &late.1, &None).await.unwrap();
     let older = entry(midnight - 61_000, NINE);
     assert_eq!(older.0, late.0);
-    let e = publish_pkarr(&url, &older.0, &older.1).await.unwrap_err();
+    let e = publish_pkarr(&url, &older.0, &older.1, &None)
+        .await
+        .unwrap_err();
     assert!(e.contains("409"), "{e}");
     let foreign = pkarr_name(&other, &id.peer_id, day - 1).unwrap();
-    let e = publish_pkarr(&url, &foreign, &late.1).await.unwrap_err();
+    let e = publish_pkarr(&url, &foreign, &late.1, &None)
+        .await
+        .unwrap_err();
     assert!(e.contains("400"), "{e}");
-    let got = fetch_pkarr(&url, &late.0).await.unwrap();
+    let got = fetch_pkarr(&url, &late.0, &None).await.unwrap();
     assert_eq!(got.as_ref(), Some(&late.1));
     // in the first hour of a day the entry of the day before still counts, the newer one wins
     assert_eq!(find(midnight + 1000, &[&k_net]).await, [NINE]);
     assert!(find(midnight + 3_600_000, &[&k_net]).await.is_empty());
     let today = entry(midnight + 60_000, TEN);
     assert_ne!(today.0, late.0);
-    publish_pkarr(&url, &today.0, &today.1).await.unwrap();
+    publish_pkarr(&url, &today.0, &today.1, &None)
+        .await
+        .unwrap();
     assert_eq!(find(midnight + 120_000, &[&k_net]).await, [TEN]);
     // who does not know the network key finds nothing; an older key is asked after the new one (2.6)
     assert!(find(midnight + 120_000, &[&other]).await.is_empty());
     let both = [&other, &k_net];
     assert_eq!(find(midnight + 120_000, &both).await, [TEN]);
-    let https = publish_pkarr("https://relay.example.org", &late.0, &late.1).await;
+    let https = publish_pkarr("https://relay.example.org", &late.0, &late.1, &None).await;
     assert!(https.unwrap_err().contains("http://"));
 }
 

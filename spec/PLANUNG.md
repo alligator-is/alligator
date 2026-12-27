@@ -40,7 +40,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
 | VM23 | – | Ein Knoten merkt sich Manifeste nur je Verbindung und fragt `$manifest` darum bei jeder neuen noch einmal. Nach SPEC 7 SOLL er sie nach ihrem Hash behalten. Gefunden mit VM16 (2026-12-27). |
 | 4f.9, Befund 5 | 71 | Wählt die Anwendung ein Relay selbst, während Wege über dieses Relay alle Plätze belegen, warten beide 15 s. Selten. |
-| WSB21 | 72 | Anfragen an pkarr-Relays und nach Updates gehen am Proxy vorbei. |
 | ZBB3 | 73 | Ein eigener Dialog in der App für Tokens mit Zonen. |
 | „Später“ | 74 | Höchstdauer der Tokens je Root als Schlüssel im Bereich (`maxDays`). |
 | SP2 | 75 | Die Übersetzungen der App hat niemand mit dieser Muttersprache gelesen; ob der Befehl mehr als Deutsch und Englisch spricht. |
@@ -819,6 +818,9 @@ Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekomme
 - **4f.8, Befund 11: Relay gegen das lokale Netz (erledigt 2026-12-27, SPEC 0.182, 12.1):** Kannte ein Knoten mit mDNS noch keine direkte Adresse, begann der Weg über das Relay sofort, und eine
   Antwort aus dem LAN wartete dann bis zu 250 ms hinter ihm. Jetzt wartet das Relay in diesem Fall 100 ms, und ein direkter Versuch wartet nie auf einen über ein Relay. **Preis:** Wer mDNS
   eingeschaltet hat und nicht im selben LAN ist, verbindet sich über ein Relay 100 ms später. In den 10 min nach einer Suche, die ohne Antwort zu Ende ging, entfällt das, denn dann fragt der Knoten nicht.
+- **WSB21: HTTP-Anfragen über den Proxy (erledigt 2026-12-27, SPEC 0.183, 3.1):** Anfragen an pkarr-Relays und nach Updates der App gehen über denselben Proxy wie die Verbindungen. **Befunde:** (1) Nur
+  Go las schon die Umgebung, weil `net/http` es von selbst tut, aber nicht `proxy` aus `node.json`: Auch mit `false` ging die Anfrage über den Proxy der Umgebung. (2) `fetch` in Node.js kennt keinen Proxy ohne
+  ein weiteres Paket; TS fragt darum mit `node:http` und `node:https` (`js/src/http.ts`). (3) `GET` hatte in TS keine eigene Frist, jetzt 10 s wie `PUT`.
 - **Dafür:** Es verschlüsselt nicht selbst. Noise bliebe die einzige Schicht, wie bei TCP, ohne TLS und Zertifikat.
 - **Dagegen:** Es ist kein Standard, der Browser kann es nicht, und keine Fassung für Go verspricht, die von Node.js und Rust
   zu verstehen. Die Pakete für Go und Rust sind jung und kaum verbreitet.

@@ -134,7 +134,7 @@ pub(crate) async fn serve(
                         &nonce,
                     )?;
                     for r in &relays {
-                        publish_pkarr(r, &name, &payload).await?;
+                        publish_pkarr(r, &name, &payload, &None).await?;
                     }
                     Ok::<(), String>(())
                 }

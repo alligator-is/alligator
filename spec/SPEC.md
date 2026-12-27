@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.182)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.183)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1519,6 +1519,11 @@ wählen, Browser wählen nur.
   - Ohne Anmeldung am Proxy. Es gilt für die Verbindungen des Knotens (`node.dial`,
     Relay) und des Admin-Clients von Befehl und App (dort nur die Umgebung), nicht für
     Hole Punching und die Rückwahl (12.2).
+  - Auch HTTP-Anfragen gehen über ihn (seit 0.183): die des Knotens an pkarr-Relays (2) nach
+    `proxy`, die der App nach Updates (11.5) nach der Umgebung. Bei `http://` geht die Anfrage mit
+    der ganzen URL in der ersten Zeile an den Proxy, denn einen Tunnel erlauben viele nur zu
+    Port 443; dafür gilt `HTTP_PROXY`. Bei `https://` gilt `HTTPS_PROXY` mit `CONNECT` wie oben.
+    Anfragen an den Router (12.2) gehen nie über einen Proxy.
 - **Browser**: wählt nur `/ws` und `/tls/ws` (auch mit `alg-relay`), von einer
   `https://`-Seite `/ws` nur zu Loopback, und ist nur Initiator. Er hält nur seinen eigenen
   Peer-Schlüssel und Tokens, nie eine Root-Datei, einen Root-Schlüssel oder deren

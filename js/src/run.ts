@@ -690,7 +690,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const publish = (pkarrPublish = async () => {
 				// before a switch also under the new key, so that the node is found there at once (2.6)
 				const entries = announceKeys(setup.keys, 0, SWITCH_AHEAD_MS).map((kNet) => createPkarr(id, kNet, setup.lookup.announce, now() * 1000, crypto.getRandomValues(new Uint8Array(12))));
-				await handToRelays(c.pkarr, entries);
+				await handToRelays(c.pkarr, entries, setup.proxy);
 			});
 			// a relay that does not answer is no reason not to start: the others have the entry, and the node tries again
 			const loop = startPkarrLoop(publish);
@@ -742,7 +742,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 						now,
 						foreign,
 						...(c.mdns.ask ? { mdns: { kNet, quiet, ...(opts.mdnsTest?.to ? { to: opts.mdnsTest.to } : {}), ...(opts.mdnsTest?.timeoutMs ? { timeoutMs: opts.mdnsTest.timeoutMs } : {}) } } : {}),
-						...(connect?.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNets: () => searchKeys(setup.keys, OLDER_KEYS_TRIED) } } : {}),
+						...(connect?.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNets: () => searchKeys(setup.keys, OLDER_KEYS_TRIED), proxy: setup.proxy } } : {}),
 						...(connect?.pkarr && mainline ? { mainline: (p, o) => mainlineLookup(mainline.run.service, kNet(), p, o) } : {}),
 						...(connect?.lookup ? { lookup: lookupConns(peer) } : {}),
 						...(nodeDht ? { dht: (p, o) => dhtLookup(activeDht(nodeDht).service, p, o) } : {}),

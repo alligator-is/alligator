@@ -22,7 +22,7 @@ var pkarrRelays []string
 func pkarrClient(cfg alligator.HandshakeConfig, target alligator.PeerID, relay string, loopback bool) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	addrs, err := alligator.FindPkarr(ctx, relay, target, [][]byte{alligator.NetKey(cfg.AppKey)}, uint64(time.Now().UnixMilli()))
+	addrs, err := alligator.FindPkarr(ctx, relay, target, [][]byte{alligator.NetKey(cfg.AppKey)}, uint64(time.Now().UnixMilli()), nil)
 	if err != nil {
 		fail("pkarr: " + err.Error())
 	}

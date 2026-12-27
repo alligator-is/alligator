@@ -2,14 +2,18 @@
 // CONNECT for TCP, /ws and /tls/ws, refusal as a clear error.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { connect as netConnect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { test } from "node:test";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { isAlligatorError } from "./errors.ts";
 import { createIdentity } from "./identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "./limits.ts";
 import { parseMultiaddr, webSocketTarget } from "./multiaddr.ts";
 import { connectAddrsWith } from "./dial.ts";
 import type { HandshakeConfig } from "./noise.ts";
+import { fetchPkarr, publishPkarr } from "./pkarr-relay.ts";
 import { connectProxy, noProxyMatch, proxyFor, type ProxySetting } from "./proxy.ts";
 import { closeRpc, createService, invokeName, serveRpc, type RpcConn } from "./rpc.ts";
 import { connectHello } from "./transport.ts";
@@ -187,4 +191,32 @@ test("CONNECT refused or answered wrongly: a clear proxy error at once", async (
 	const t0 = performance.now();
 	await assert.rejects(connectProxy(silent.addr, "node.test", 443, 300), (e) => isAlligatorError(e, "proxy"));
 	assert.ok(performance.now() - t0 < 2000);
+});
+
+test("pkarr relays: http:// goes to the proxy with the whole URL, https:// through a tunnel, loopback direct", async (t) => {
+	clearEnv(t);
+	const asked: string[] = [];
+	const plain = `http://127.0.0.1:${await listen(t, createHttpServer((q, r) => (asked.push(`${q.method} ${q.url} ${q.headers.host}`), r.writeHead(204).end())))}`;
+	await publishPkarr("http://pkarr.example:8080/r/", "x", new Uint8Array(100), undefined, plain);
+	assert.deepEqual(asked.splice(0), ["PUT http://pkarr.example:8080/r/x pkarr.example:8080"]);
+	const own = await listen(t, createHttpServer((q, r) => r.end(q.url)));
+	assert.equal(new TextDecoder().decode(await fetchPkarr(`http://127.0.0.1:${own}`, "x", undefined, plain)), "/x");
+	assert.deepEqual(asked, []);
+	// the certificate counts for the name behind the tunnel
+	const before = getCACertificates("default");
+	t.after(() => setDefaultCACertificates(before));
+	const relay = await listen(t, createHttpsServer({ cert: readFileSync(file("ws-leaf3.pem")), key: readFileSync(file("ws-leaf3-key.pem")) }, (q, r) => r.end(`tls ${q.url} ${q.headers.host}`)));
+	const { addr, seen } = await testProxy(t);
+	await assert.rejects(fetchPkarr(`https://node.test:${relay}`, "x", undefined, `http://${addr}`), /certificate/);
+	setDefaultCACertificates([...before, readFileSync(file("ws-ca3.pem"), "utf8")]);
+	assert.equal(new TextDecoder().decode(await fetchPkarr(`https://node.test:${relay}`, "x", undefined, `http://${addr}`)), `tls /x node.test:${relay}`);
+	assert.deepEqual(seen, [`node.test:${relay}`, `node.test:${relay}`]);
+	const refused = await testProxy(t, "refuse");
+	await assert.rejects(fetchPkarr("https://pkarr.example", "x", undefined, `http://${refused.addr}`), /refused CONNECT with 403/);
+	// the environment, and `false` past it
+	setEnv(t, { HTTP_PROXY: plain });
+	await publishPkarr("http://pkarr.example", "y", new Uint8Array(100));
+	assert.equal(asked.length, 1);
+	await assert.rejects(publishPkarr("http://pkarr.invalid", "y", new Uint8Array(100), AbortSignal.timeout(300), false));
+	assert.equal(asked.length, 1);
 });

@@ -289,7 +289,7 @@ func TestKeyWatchRunningNode(t *testing.T) {
 	}
 	wantEqual(t, "both reach A", []bool{reaches(b), reaches(c)}, []bool{true, true})
 	found := func(key string) int {
-		addrs, err := FindPkarr(ctx, relay.URL, a.PeerID, [][]byte{NetKey(key)}, uint64(now().UnixMilli()))
+		addrs, err := FindPkarr(ctx, relay.URL, a.PeerID, [][]byte{NetKey(key)}, uint64(now().UnixMilli()), nil)
 		if err != nil {
 			t.Error(err)
 		}

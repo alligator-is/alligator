@@ -19,6 +19,7 @@ use crate::pkarr::{
     PKARR_MAX_FUTURE_US, PKARR_MAX_PACKET, PKARR_REPUBLISH, open_pkarr_packet, pkarr_signable,
     z32_encode,
 };
+use crate::proxy::ProxySetting;
 
 const DAY_MS: u64 = 86_400_000;
 /// In the first hour of a day an entry may still be under the key of the day before (as in 2.5).
@@ -100,18 +101,20 @@ pub fn open_pkarr(
 }
 
 /// Addresses of a peer from a relay; of several days the latest entry counts. `k_nets` are tried
-/// one after the other until one brings an entry.
+/// one after the other until one brings an entry. `proxy` as in node.json (3.1), `None`: from the
+/// environment.
 pub async fn find_pkarr(
     relay: &str,
     peer: &PeerId,
     k_nets: &[Vec<u8>],
     now_ms: u64,
+    proxy: &ProxySetting,
 ) -> Result<Vec<Vec<u8>>, String> {
     let now_us = now_ms.saturating_mul(1000);
     for k_net in k_nets {
         let one = async |day: u32| {
             let name = pkarr_name(k_net, peer, day).map_err(|e| e.to_string())?;
-            let payload = fetch_pkarr(relay, &name).await?;
+            let payload = fetch_pkarr(relay, &name, proxy).await?;
             let open = |p: Vec<u8>| open_pkarr(&p, peer, k_net, now_us, day).ok();
             Ok::<_, String>(payload.and_then(open))
         };
@@ -145,9 +148,10 @@ async fn http(
     relay: &str,
     name: &str,
     body: &[u8],
+    proxy: &ProxySetting,
 ) -> Result<(u16, Vec<u8>), String> {
     let (url, max) = (relay_url(relay, name), 72 + PKARR_MAX_PACKET);
-    let r = crate::http::http_request(method, &url, body, max, PKARR_HTTP_TIMEOUT).await;
+    let r = crate::http::http_request(method, &url, body, max, PKARR_HTTP_TIMEOUT, proxy).await;
     r.map_err(|e| format!("pkarr relay {relay}: {e}"))
 }
 
@@ -156,9 +160,14 @@ fn relay_url(relay: &str, name: &str) -> String {
 }
 
 /// Payload to a relay (`PUT /<z32>`); error on any response other than 2xx (409: older
-/// than known).
-pub async fn publish_pkarr(relay: &str, name: &str, payload: &[u8]) -> Result<(), String> {
-    let (status, _) = http("PUT", relay, name, payload).await?;
+/// than known). `proxy` as in node.json (3.1), `None`: from the environment.
+pub async fn publish_pkarr(
+    relay: &str,
+    name: &str,
+    payload: &[u8],
+    proxy: &ProxySetting,
+) -> Result<(), String> {
+    let (status, _) = http("PUT", relay, name, payload, proxy).await?;
     if (200..300).contains(&status) {
         Ok(())
     } else {
@@ -171,15 +180,16 @@ pub async fn publish_pkarr(relay: &str, name: &str, payload: &[u8]) -> Result<()
 pub(crate) async fn hand_to_relays(
     relays: &[String],
     entries: &[(String, Vec<u8>)],
+    proxy: &ProxySetting,
 ) -> Result<(), String> {
     let entries = Arc::new(entries.to_vec());
     let tasks: Vec<_> = relays
         .iter()
         .map(|r| {
-            let (r, entries) = (r.clone(), entries.clone());
+            let (r, entries, proxy) = (r.clone(), entries.clone(), proxy.clone());
             tokio::spawn(async move {
                 for (name, payload) in entries.iter() {
-                    publish_pkarr(&r, name, payload).await?;
+                    publish_pkarr(&r, name, payload, &proxy).await?;
                 }
                 Ok::<_, String>(())
             })
@@ -223,9 +233,14 @@ where
     (task, first)
 }
 
-/// Payload from the relay (`GET /<z32>`); `None` on 404.
-pub async fn fetch_pkarr(relay: &str, name: &str) -> Result<Option<Vec<u8>>, String> {
-    match http("GET", relay, name, &[]).await? {
+/// Payload from the relay (`GET /<z32>`); `None` on 404. `proxy` as in node.json (3.1), `None`: from
+/// the environment.
+pub async fn fetch_pkarr(
+    relay: &str,
+    name: &str,
+    proxy: &ProxySetting,
+) -> Result<Option<Vec<u8>>, String> {
+    match http("GET", relay, name, &[], proxy).await? {
         (200, b) if b.len() > 72 + PKARR_MAX_PACKET => {
             Err(format!("pkarr relay {relay}: too long"))
         }
@@ -287,14 +302,14 @@ mod tests {
     async fn limits_of_a_relay() {
         let head = b"HTTP/1.1 200 x\r\n\r\n".to_vec();
         let (url, _) = server(move || [head.clone(), vec![0; 1 << 20]].concat()).await;
-        let r = fetch_pkarr(&url, "x").await;
+        let r = fetch_pkarr(&url, "x", &None).await;
         assert_eq!(r, Err(format!("pkarr relay {url}: too long")));
         let (other, elsewhere) = server(|| status(200)).await;
         let moved = format!("HTTP/1.1 302 x\r\nLocation: {other}/\r\nContent-Length: 0\r\n\r\n");
         let (url, _) = server(move || moved.clone().into_bytes()).await;
         let moved = format!("pkarr relay {url}: 302");
-        assert_eq!(fetch_pkarr(&url, "x").await, Err(moved.clone()));
-        assert_eq!(publish_pkarr(&url, "x", b"x").await, Err(moved));
+        assert_eq!(fetch_pkarr(&url, "x", &None).await, Err(moved.clone()));
+        assert_eq!(publish_pkarr(&url, "x", b"x", &None).await, Err(moved));
         assert_eq!(elsewhere.load(SeqCst), 0);
     }
 
@@ -307,7 +322,7 @@ mod tests {
         let (bad, _) = server(move || status(if ok.load(SeqCst) { 204 } else { 500 })).await;
         let gone = "http://127.0.0.1:1".to_string();
         let entries = [("a".into(), vec![0; 100]), ("b".into(), vec![0; 100])];
-        let e = hand_to_relays(&[bad.clone(), gone.clone(), good.clone()], &entries).await;
+        let e = hand_to_relays(&[bad.clone(), gone.clone(), good.clone()], &entries, &None).await;
         let e = e.unwrap_err();
         let (first, second) = e.split_once("; ").unwrap();
         assert_eq!(first, format!("pkarr relay {bad}: 500"));
@@ -315,7 +330,7 @@ mod tests {
         assert_eq!(got.load(SeqCst), 2);
         let publish = move || {
             let (relays, entries) = ([bad.clone(), good.clone()], entries.clone());
-            async move { hand_to_relays(&relays, &entries).await }
+            async move { hand_to_relays(&relays, &entries, &None).await }
         };
         let (task, first) = start_pkarr_loop(publish, Duration::from_millis(20)).await;
         assert!(first.is_some());

@@ -105,7 +105,7 @@ func serve(addr string, cfg alligator.HandshakeConfig, profile alligator.Profile
 			}
 			for _, r := range relays {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				err := alligator.PublishPkarr(ctx, r, name, payload)
+				err := alligator.PublishPkarr(ctx, r, name, payload, nil)
 				cancel()
 				if err != nil {
 					return err

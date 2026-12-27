@@ -24,7 +24,7 @@ func publishNodePkarr(ctx context.Context, setup *NodeSetup, relays []string, no
 		}
 		entries = append(entries, pkarrEntry{name, payload})
 	}
-	return handToRelays(ctx, relays, entries)
+	return handToRelays(ctx, relays, entries, setup.Proxy)
 }
 
 // newNodeRenewals prepares the handover of renewals and the renewing by the node itself; self returns

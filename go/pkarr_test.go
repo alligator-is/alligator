@@ -192,10 +192,10 @@ func TestPkarrRelay(t *testing.T) {
 		}
 		return entry{name, payload}
 	}
-	publish := func(name string, payload []byte) error { return PublishPkarr(ctx, srv.URL, name, payload) }
+	publish := func(name string, payload []byte) error { return PublishPkarr(ctx, srv.URL, name, payload, nil) }
 	find := func(ms uint64, keys ...[]byte) string {
 		t.Helper()
-		addrs, err := FindPkarr(ctx, srv.URL, id.PeerID, keys, ms)
+		addrs, err := FindPkarr(ctx, srv.URL, id.PeerID, keys, ms, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -225,7 +225,7 @@ func TestPkarrRelay(t *testing.T) {
 	if err := publish(wrong, late.payload); err == nil || !strings.Contains(err.Error(), "400") {
 		t.Fatalf("name of another key: %v", err)
 	}
-	if got, err := FetchPkarr(ctx, srv.URL, late.name); err != nil || !bytes.Equal(got, late.payload) {
+	if got, err := FetchPkarr(ctx, srv.URL, late.name, nil); err != nil || !bytes.Equal(got, late.payload) {
 		t.Fatalf("fetch: %v", err)
 	}
 	// in the first hour of a day the entry of the day before still counts, the newer one wins
@@ -255,7 +255,7 @@ func TestPkarrRelayLimits(t *testing.T) {
 		}
 	}))
 	defer endless.Close()
-	if _, err := FetchPkarr(ctx, endless.URL, "x"); err == nil || !strings.Contains(err.Error(), "too long") {
+	if _, err := FetchPkarr(ctx, endless.URL, "x", nil); err == nil || !strings.Contains(err.Error(), "too long") {
 		t.Error("endless answer:", err)
 	}
 	var elsewhere atomic.Int32
@@ -263,10 +263,10 @@ func TestPkarrRelayLimits(t *testing.T) {
 	defer other.Close()
 	redirect := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
 	defer redirect.Close()
-	if _, err := FetchPkarr(ctx, redirect.URL, "x"); err == nil {
+	if _, err := FetchPkarr(ctx, redirect.URL, "x", nil); err == nil {
 		t.Error("GET followed")
 	}
-	if err := PublishPkarr(ctx, redirect.URL, "x", make([]byte, 100)); err == nil || elsewhere.Load() != 0 {
+	if err := PublishPkarr(ctx, redirect.URL, "x", make([]byte, 100), nil); err == nil || elsewhere.Load() != 0 {
 		t.Error("PUT followed", err)
 	}
 }
@@ -288,11 +288,11 @@ func TestPkarrOtherRelays(t *testing.T) {
 	}))
 	defer bad.Close()
 	entries := []pkarrEntry{{"a", make([]byte, 100)}, {"b", make([]byte, 100)}}
-	err := handToRelays(ctx, []string{bad.URL, "http://127.0.0.1:1", good.URL}, entries)
+	err := handToRelays(ctx, []string{bad.URL, "http://127.0.0.1:1", good.URL}, entries, nil)
 	if err == nil || !strings.Contains(err.Error(), bad.URL+": 500") || !strings.Contains(err.Error(), "pkarr relay http://127.0.0.1:1: ") || got.Load() != 2 {
 		t.Fatal(err, got.Load())
 	}
-	if err := startPkarrLoop(ctx, func() error { return handToRelays(ctx, []string{bad.URL, good.URL}, entries) }, 20*time.Millisecond); err == nil {
+	if err := startPkarrLoop(ctx, func() error { return handToRelays(ctx, []string{bad.URL, good.URL}, entries, nil) }, 20*time.Millisecond); err == nil {
 		t.Fatal("no error of the first time")
 	}
 	// 2 directly, 2 the first time in the loop, 2 once more; only then the time in which nothing more may come
@@ -321,5 +321,46 @@ func TestRunNodeWithoutRelay(t *testing.T) {
 	defer CloseNode(n)
 	if len(n.Addresses) != 1 || !slices.Contains(n.Discovery, "pkarr") || n.PkarrError == nil || !strings.Contains(n.PkarrError.Error(), "http://127.0.0.1:1") {
 		t.Fatal(n.Addresses, n.Discovery, n.PkarrError)
+	}
+}
+
+// TestPkarrOverProxy: pkarr relays go through the proxy of the other connections (3.1): http:// with the
+// whole URL, https:// through a tunnel.
+func TestPkarrOverProxy(t *testing.T) {
+	ctx := context.Background()
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.RequestURI+" "+r.Host)
+		w.WriteHeader(204)
+	}))
+	defer proxy.Close()
+	if err := PublishPkarr(ctx, "http://pkarr.example:8080/r/", "x", make([]byte, 100), proxy.URL); err != nil {
+		t.Fatal(err)
+	}
+	// loopback is always direct
+	direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "entry") }))
+	defer direct.Close()
+	if b, err := FetchPkarr(ctx, direct.URL, "x", proxy.URL); err != nil || string(b) != "entry" {
+		t.Fatal(string(b), err)
+	}
+	if want := []string{"PUT http://pkarr.example:8080/r/x pkarr.example:8080"}; !slices.Equal(asked, want) {
+		t.Fatal(asked)
+	}
+	tunnel := startTestProxy(t, "refuse")
+	if _, err := FetchPkarr(ctx, "https://pkarr.example", "x", "http://"+tunnel.addr); err == nil {
+		t.Fatal("the proxy refused")
+	}
+	if got := tunnel.targets(); !slices.Equal(got, []string{"pkarr.example:443"}) {
+		t.Fatal(got)
+	}
+	// proxy: false goes past the environment
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	if err := PublishPkarr(ctx, "http://pkarr.example", "y", make([]byte, 100), nil); err != nil || len(asked) != 2 {
+		t.Fatal("from the environment:", err, asked)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	if err := PublishPkarr(ctx, "http://pkarr.invalid", "y", make([]byte, 100), false); err == nil || len(asked) != 2 {
+		t.Fatal("not past the environment:", err, asked)
 	}
 }

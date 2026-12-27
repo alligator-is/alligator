@@ -752,7 +752,13 @@ async fn pkarr_relay() -> String {
                     if raw.len() >= e + 4 + len {
                         let mut parts = head.split(' ');
                         let m = parts.next().unwrap().to_string();
-                        let k = parts.next().unwrap().trim_start_matches('/').to_string();
+                        let k = parts
+                            .next()
+                            .unwrap()
+                            .rsplit('/')
+                            .next()
+                            .unwrap()
+                            .to_string();
                         break (m, k, raw[e + 4..e + 4 + len].to_vec());
                     }
                     if n == 0 {
@@ -811,6 +817,14 @@ async fn peer_found_only_via_pkarr() {
     let off = node("pk-off", 5, off_json, &["echo"], loopback()).await;
     let r = node_connect(&off.n, &b.n.peer_id, &ConnectOptions::default()).await;
     no_address(r);
+    // a relay behind the proxy of the node (3.1): the entry goes there and comes from there
+    let far = json!({"pkarr": ["http://pkarr.example"], "proxy": url});
+    let options = RunOptions::default();
+    let c = announced("pk-c", 7, far.clone(), &["echo"], options).await;
+    let d = node("pk-d", 8, far, &["echo"], loopback()).await;
+    let args = vec![text("proxy")];
+    let r = node_call(&d.n, &c.n.peer_id, "echo", args, &Default::default()).await;
+    assert_eq!(r.unwrap(), text("proxy"));
 }
 
 /// TCP proxy in front of a node that connects only after `delay`.

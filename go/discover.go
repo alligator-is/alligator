@@ -397,6 +397,8 @@ type MDNSSearch struct {
 type PkarrSearch struct {
 	Relays []string
 	KNets  func() [][]byte
+	// Proxy as in node.json (3.1); nil = from the environment.
+	Proxy any
 }
 
 // SourceDeps is what the sources of a node need (VM4).
@@ -469,7 +471,7 @@ func AddrSources(d SourceDeps) []AddrSource {
 			sources = append(sources, func(ctx context.Context, peer PeerID, _ func([][]byte)) [][]byte {
 				ctx, cancel := withinSource(ctx)
 				defer cancel()
-				addrs, err := FindPkarr(ctx, relay, peer, p.KNets(), nowMs())
+				addrs, err := FindPkarr(ctx, relay, peer, p.KNets(), nowMs(), p.Proxy)
 				if err != nil {
 					return nil
 				}

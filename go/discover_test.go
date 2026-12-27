@@ -495,6 +495,13 @@ func TestPeerFoundOnlyViaPkarr(t *testing.T) {
 	if _, err := NodeConnect(ctx, off, b.PeerID, ConnectOptions{}); !errors.Is(err, ErrNoAddress) {
 		t.Fatal(err)
 	}
+	// a relay behind the proxy of the node (3.1): the entry goes there and comes from there
+	far := map[string]any{"pkarr": []string{"http://pkarr.example"}, "proxy": relay.URL}
+	c := announcedNode(t, 7, far, `right("echo");`, RunOptions{})
+	d := findNode(t, 8, far, `right("echo");`, RunOptions{DialLoopback: true})
+	if v, err := NodeCall(ctx, d, c.PeerID, "echo", []any{"proxy"}, ConnectOptions{}); err != nil || v != "proxy" {
+		t.Fatal(v, err)
+	}
 }
 
 // slowProxy is a TCP proxy in front of n that connects only after delay.

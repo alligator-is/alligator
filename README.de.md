@@ -996,3 +996,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Methoden, die mit `"idempotent": true` beschrieben sind. Am Protokoll ändert sich nichts. SPEC 0.181.
 - Lokales Netz vor dem Relay (4f.8, Befund 11, 2026-12-27): Mit mDNS wartet der Weg über ein Relay 100 ms auf eine Antwort aus dem LAN, und ein direkter Versuch
   wartet nie auf einen über ein Relay. Am Protokoll ändert sich nichts. SPEC 0.182.
+- Alles über den Proxy (WSB21, 2026-12-27): Ist ein HTTP-Proxy eingestellt, gehen jetzt auch die Anfragen an pkarr-Relays und die Suche der App nach Updates
+  darüber. Bisher gingen sie an ihm vorbei. Am Protokoll ändert sich nichts. SPEC 0.183.

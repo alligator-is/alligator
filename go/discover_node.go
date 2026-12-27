@@ -58,7 +58,7 @@ func newNodeFinder(c NodeConfigFile, keys *NodeKeys, opts RunOptions) nodeFinder
 	}
 	f.mainline = c.Connect.Pkarr
 	if c.Connect.Pkarr && c.Metadata != 2 && len(c.Pkarr) > 0 {
-		f.pkarr = &PkarrSearch{Relays: c.Pkarr, KNets: func() [][]byte { return SearchKeys(keys, OlderKeysTried) }}
+		f.pkarr = &PkarrSearch{Relays: c.Pkarr, KNets: func() [][]byte { return SearchKeys(keys, OlderKeysTried) }, Proxy: c.Proxy}
 	}
 	for _, t := range c.Relay.Use {
 		if b, err := ParseMultiaddr(t); err == nil {

@@ -203,10 +203,12 @@ pub fn sha256(b: &[u8]) -> [u8; 32] {
     Sha256::digest(b).into()
 }
 
-/// Bytes from `http://…` or a local path (`file://` allowed in front), at most `max`.
+/// Bytes from `http://…` or a local path (`file://` allowed in front), at most `max`. The proxy is
+/// the one of the environment (SPEC 3.1).
 pub async fn fetch(source: &str, max: usize, timeout: Duration) -> Result<Vec<u8>, String> {
     if source.starts_with("http://") {
-        let (status, body) = crate::http::http_request("GET", source, &[], max, timeout).await?;
+        let (status, body) =
+            crate::http::http_request("GET", source, &[], max, timeout, &None).await?;
         if status != 200 {
             return Err(format!("{source}: HTTP {status}"));
         }

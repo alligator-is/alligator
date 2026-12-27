@@ -6,17 +6,21 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::proxy::{ProxySetting, join_host_port, proxy_for, split_host_port};
+
 /// Room for the status line and headers on top of the body limit.
 const HEAD_MAX: u64 = 16 * 1024;
 
 /// One HTTP/1.1 request (only `http://`); returns status and body. The body may have at most
-/// `max` bytes, everything must arrive within `timeout`.
+/// `max` bytes, everything must arrive within `timeout`. Through a proxy (SPEC 3.1) it goes with the
+/// whole URL.
 pub async fn http_request(
     method: &str,
     url: &str,
     body: &[u8],
     max: usize,
     timeout: Duration,
+    proxy: &ProxySetting,
 ) -> Result<(u16, Vec<u8>), String> {
     let rest = url
         .strip_prefix("http://")
@@ -25,10 +29,12 @@ pub async fn http_request(
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
-    let addr = if host.ends_with(']') || !host.contains(':') {
-        format!("{host}:80")
-    } else {
-        host.to_string()
+    let (name, port) =
+        split_host_port(host).ok_or_else(|| format!("{url}: no host or a wrong port"))?;
+    let port = port.unwrap_or(80);
+    let (addr, path) = match proxy_for(proxy, &name, port, true) {
+        Some(via) => (via, url),
+        None => (join_host_port(&name, port), path),
     };
     let io = async {
         let mut s = TcpStream::connect(&addr).await.map_err(|e| e.to_string())?;
@@ -92,6 +98,44 @@ fn parse_response(raw: &[u8]) -> Option<(u16, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Through a proxy goes the whole URL, to loopback nothing.
+    #[tokio::test]
+    async fn over_a_proxy() {
+        let server = async || {
+            let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", ln.local_addr().unwrap());
+            let first = tokio::spawn(async move {
+                let (mut s, _) = ln.accept().await.unwrap();
+                let mut b = vec![0; 4096];
+                let n = s.read(&mut b).await.unwrap();
+                s.write_all(b"HTTP/1.1 204 x\r\nContent-Length: 0\r\n\r\n")
+                    .await
+                    .unwrap();
+                let head = String::from_utf8_lossy(&b[..n]).into_owned();
+                head.split("\r\n").take(2).collect::<Vec<_>>().join(" ")
+            });
+            (url, first)
+        };
+        let get = async |url: &str, proxy: &str| {
+            let via = Some(Some(proxy.to_string()));
+            let r = http_request("GET", url, &[], 100, Duration::from_secs(10), &via).await;
+            assert_eq!(r, Ok((204, vec![])), "{url}");
+        };
+        let (proxy, asked) = server().await;
+        get("http://pkarr.example:8080/r/x", &proxy).await;
+        assert_eq!(
+            asked.await.unwrap(),
+            "GET http://pkarr.example:8080/r/x HTTP/1.1 Host: pkarr.example:8080"
+        );
+        let (direct, asked) = server().await;
+        get(&format!("{direct}/x"), "http://127.0.0.1:1").await;
+        let host = direct.strip_prefix("http://").unwrap();
+        assert_eq!(
+            asked.await.unwrap(),
+            format!("GET /x HTTP/1.1 Host: {host}")
+        );
+    }
 
     #[test]
     fn answers_cut_off_anywhere_are_refused_not_a_panic() {

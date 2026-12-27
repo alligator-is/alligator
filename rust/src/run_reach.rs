@@ -242,7 +242,7 @@ async fn publish_own_pkarr(setup: &crate::NodeSetup, relays: &[String]) -> Resul
             &nonce,
         )?);
     }
-    hand_to_relays(relays, &entries).await
+    hand_to_relays(relays, &entries, &setup.proxy).await
 }
 
 /// Publishes the own record at the pkarr relays now and again every `PKARR_REPUBLISH`; returns the

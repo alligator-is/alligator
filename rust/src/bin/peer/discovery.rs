@@ -52,7 +52,7 @@ pub(crate) async fn pkarr_client(
     loopback: bool,
 ) -> String {
     let k_nets = [net_key(cfg.app_key)];
-    let addrs = find_pkarr(relay, &target, &k_nets, now_ms() as u64)
+    let addrs = find_pkarr(relay, &target, &k_nets, now_ms() as u64, &None)
         .await
         .unwrap_or_else(|e| fail(&format!("pkarr: {e}")));
     if addrs.is_empty() {
