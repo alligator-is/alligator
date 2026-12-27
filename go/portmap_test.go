@@ -314,6 +314,25 @@ func TestPortMapRefused(t *testing.T) {
 	wantEqual(t, "deletions", len(g.of("DeletePortMapping")), 2)
 }
 
+func TestPortMapLostSearch(t *testing.T) { // UDP may lose a search: it goes out three times
+	seen := 0
+	g := startIGD(t, &fakeIGD{external: testExternal, answers: func(port int, target string) []string {
+		if target != testIGD1 {
+			return nil
+		}
+		if seen++; seen < 3 {
+			return nil
+		}
+		return []string{ssdpFound(fmt.Sprintf("http://127.0.0.1:%d/desc.xml", port), target)}
+	}})
+	m, stop := startMapper(t, []uint16{4100}, g.test)
+	untilOK(t, "mapped", func() bool { return len(m.mapped()) == 1 })
+	g.mu.Lock()
+	wantEqual(t, "searches", g.searches, 3)
+	g.mu.Unlock()
+	stop()
+}
+
 func TestPortMapNoGateway(t *testing.T) {
 	g := startIGD(t, &fakeIGD{answers: func(int, string) []string { return nil }})
 	test := g.test

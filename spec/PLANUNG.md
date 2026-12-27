@@ -684,8 +684,11 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   eine Verbindung offen ist. Der Knoten hielte sich für erreichbar und wäre es nicht.
 - **QU4zy, Größe des HELLO:** Mit Bit 6 ist es bei Knoten mit QUIC immer ein Byte länger, auch ab Metadaten-Stufe 1. Zu sehen ist daran, dass der
   Knoten QUIC kann.
-- **QU4zz, UPnP in Rust fragt nur einmal** (alt, noch offen): Geht die Suche nach dem Router verloren, versucht es ein Knoten in Rust erst nach
-  5 min wieder. Go fragt dreimal, einmal je Sekunde. Aufgefallen, weil der Test-Router beim Start des Knotens noch nicht bereit war.
+- **QU4zz, UPnP in Rust fragte nur einmal** (alt, **behoben 2026-12-27**): Ging die Suche nach dem Router verloren, versuchte es ein Knoten in Rust erst nach
+  5 min wieder. Go und TypeScript fragen dreimal, einmal je Sekunde. Aufgefallen, weil der Test-Router beim Start des Knotens noch nicht bereit war.
+  `igd-next` schickt eine Suche nur einmal; darum laufen in Rust jetzt bis zu drei Suchen nebeneinander, jede eine Sekunde nach der vorigen, zusammen weiter in der Frist von
+  5 s. Die erste, die einen Router findet, beendet die anderen. Kommt gleich ein Fehler, etwa weil noch kein Netz da ist, versucht es der Knoten auch dann noch zweimal. In allen
+  drei Sprachen gibt es jetzt einen Test, in dem die ersten beiden Suchen verloren gehen; in Go und TypeScript fehlte er. SPEC 12.2 bleibt, wie es ist.
 
 **Erledigt QU4.7** (2026-12-26, SPEC 0.169: 3.2): Befehl, App, Anleitung und Lastmessung. Damit ist QU4 fertig. Alte und neue Knoten verstehen sich.
 

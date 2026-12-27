@@ -6,11 +6,12 @@
 
 use igd_next::aio::Gateway;
 use igd_next::aio::tokio::{Tokio, search_gateway};
-use igd_next::{AddPortError, PortMappingProtocol, RequestError, SearchOptions};
+use igd_next::{AddPortError, PortMappingProtocol, RequestError, SearchError, SearchOptions};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::time::timeout;
+use tokio::task::JoinSet;
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
 use crate::lookup::{SCOPE_LAN, SCOPE_PUBLIC, addr_scope};
 use crate::multiaddr::parse_multiaddr;
@@ -25,6 +26,10 @@ pub const PORT_MAP_RENEW: Duration = Duration::from_secs(1800);
 pub const PORT_MAP_RETRY: Duration = Duration::from_secs(300);
 /// Deadline for discovery and one request.
 pub const PORT_MAP_TIMEOUT: Duration = Duration::from_secs(5);
+/// The search goes out this often (UDP may lose it), as in Go and TS.
+const SEARCHES: u32 = 3;
+/// Each search this long after the one before.
+const SEARCH_AGAIN: Duration = Duration::from_secs(1);
 
 /// A port to forward.
 type Port = (PortMappingProtocol, u16);
@@ -82,16 +87,54 @@ fn local_ip(gw: SocketAddr) -> Option<IpAddr> {
     Some(s.local_addr().ok()?.ip())
 }
 
+/// Searches a gateway for at most `deadline`. `igd-next` sends a search only once, so up to three
+/// run side by side (an answer may take seconds); the first gateway found ends the others.
 async fn find_gateway(m: &PortMapper) -> Option<Gateway<Tokio>> {
+    let end = Instant::now() + deadline(m);
+    let mut running = JoinSet::new();
+    for n in 1..=SEARCHES {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        running.spawn(search_gateway(search_options(m, left)));
+        let next = if n < SEARCHES {
+            end.min(Instant::now() + SEARCH_AGAIN)
+        } else {
+            end
+        };
+        match timeout_at(next, first_found(&mut running)).await {
+            Ok(Some(g)) => return Some(g),
+            // all failed at once, e.g. without a network
+            Ok(None) if n < SEARCHES => sleep_until(next).await,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The first gateway that one of the searches finds; `None` when all have ended without one.
+async fn first_found(
+    running: &mut JoinSet<Result<Gateway<Tokio>, SearchError>>,
+) -> Option<Gateway<Tokio>> {
+    while let Some(r) = running.join_next().await {
+        if let Ok(Ok(g)) = r {
+            return Some(g);
+        }
+    }
+    None
+}
+
+fn search_options(m: &PortMapper, left: Duration) -> SearchOptions {
     let mut opts = SearchOptions::default();
-    opts.timeout = Some(deadline(m));
-    opts.single_search_timeout = Some(deadline(m));
+    opts.timeout = Some(left);
+    opts.single_search_timeout = Some(left);
     if let Some(at) = m.test.search {
         opts.bind_addr = SocketAddr::new(at.ip(), 0);
         opts.broadcast_address = at;
         opts.allowed_gateway_ips = vec![at.ip()];
     }
-    search_gateway(opts).await.ok()
+    opts
 }
 
 /// The gateway answered, but did not make the forwarding: the port may belong to another
@@ -220,6 +263,7 @@ pub async fn port_map_loop(m: Arc<PortMapper>, tcp: Vec<u16>, quic: Vec<u16>, dh
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -240,6 +284,8 @@ mod tests {
     struct FakeIgd {
         external: &'static str,
         answer: Box<AnswerFn>,
+        /// Datagrams of searches; `igd-next` sends three per search, one for each target.
+        searched: AtomicUsize,
         /// Requests in order: action and body, for the description `GET`.
         seen: Mutex<Vec<(String, String)>>,
     }
@@ -353,9 +399,19 @@ mod tests {
         external: &'static str,
         answer: impl Fn(&str, u16) -> Answer + Send + Sync + 'static,
     ) -> (Arc<FakeIgd>, PortMapper) {
+        start_igd_after(0, external, answer).await
+    }
+
+    /// The same, but the first `lost` datagrams of a search get no answer.
+    async fn start_igd_after(
+        lost: usize,
+        external: &'static str,
+        answer: impl Fn(&str, u16) -> Answer + Send + Sync + 'static,
+    ) -> (Arc<FakeIgd>, PortMapper) {
         let g = Arc::new(FakeIgd {
             external,
             answer: Box::new(answer),
+            searched: AtomicUsize::new(0),
             seen: Mutex::default(),
         });
         let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -369,11 +425,15 @@ mod tests {
                 tokio::spawn(serve(served.clone(), c));
             }
         });
+        let searched = g.clone();
         tokio::spawn(async move {
             let mut buf = [0; 2048];
             loop {
                 // under Windows an answer to a closed search is an error here
                 if let Ok((_, from)) = udp.recv_from(&mut buf).await {
+                    if searched.searched.fetch_add(1, Ordering::Relaxed) < lost {
+                        continue;
+                    }
                     let found =
                         format!("HTTP/1.1 200 OK\r\nLOCATION: http://{at}/desc.xml\r\n\r\n");
                     let _ = udp.send_to(found.as_bytes(), from).await;
@@ -449,6 +509,23 @@ mod tests {
     }
 
     /// The UDP port of the DHT is forwarded too, but is no address of the node (DU11).
+    #[tokio::test]
+    async fn a_lost_search_goes_out_again() {
+        let (g, m) = start_igd_after(6, EXTERNAL, |_, _| Answer::Done).await;
+        let (m, task) = start(m, &[4100]);
+        until("mapped", || m.mapped().len() == 1).await;
+        assert_eq!(g.searched.load(Ordering::Relaxed), 9, "three searches");
+        stop(&m, task).await;
+
+        // no answer at all: three searches, not more, and no address
+        let (g, mut m) = start_igd_after(usize::MAX, EXTERNAL, |_, _| Answer::Done).await;
+        m.test.deadline = Some(Duration::from_millis(3500));
+        let t0 = Instant::now();
+        assert!(find_gateway(&m).await.is_none());
+        assert_eq!(g.searched.load(Ordering::Relaxed), 9);
+        assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+    }
+
     #[tokio::test]
     async fn udp_port_of_the_dht() {
         let kinds = |g: &FakeIgd, action: &str| -> Vec<String> {

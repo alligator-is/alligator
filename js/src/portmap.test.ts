@@ -169,6 +169,14 @@ test("a lost forwarding is no candidate any more", async (t) => {
 	await until("lost", () => m.mapped().length === 0);
 });
 
+test("a lost search goes out again", async (t) => {
+	let seen = 0;
+	const g = await fakeGateway(t, { answers: (port, st) => (st === IGD1 && ++seen > 2 ? [found(`http://127.0.0.1:${port}/desc.xml`, st)] : []) });
+	const m = start(t, [4100], g.test);
+	await until("mapped", () => m.mapped().length === 1);
+	assert.equal(g.searches, 3);
+});
+
 test("no gateway: no address, stop ends the search at once", async (t) => {
 	const g = await fakeGateway(t, { answers: () => [] });
 	const m = start(t, [4100], { ...g.test, timeoutMs: 100, retryMs: 20 });
