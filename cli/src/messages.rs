@@ -1926,8 +1926,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "nodeEngineMissing",
-        "Das npm-Paket alligator ist hier nicht installiert (npm install alligator@next) oder --program <pfad/zu/node.ts> angeben",
-        "The npm package alligator is not installed here (npm install alligator@next) or give --program <path/to/node.ts>",
+        "Das npm-Paket alligator ist hier nicht installiert (npm install alligator@latest) oder --program <pfad/zu/node.ts> angeben",
+        "The npm package alligator is not installed here (npm install alligator@latest) or give --program <path/to/node.ts>",
     ),
     (
         "uiMissing",

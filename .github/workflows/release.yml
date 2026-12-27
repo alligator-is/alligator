@@ -66,7 +66,8 @@ jobs:
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
       - run: npm ci
       # npm publish runs prepack, which builds the JavaScript and .d.ts in dist/ (BA1).
-      # Pre-releases (with "-") go to the dist-tag next, so `latest` moves only with a final version.
+      # Pre-releases of 2.0.0 go to `latest` too: below 2 there is only the predecessor, and the search of
+      # npm hides a package whose `latest` is deprecated (PUB18). Later pre-releases go to next.
       - name: Publish with trusted publishing
         run: |
           v="${GITHUB_REF_NAME#v}"
@@ -75,7 +76,7 @@ jobs:
             exit 0
           fi
           tag=latest
-          case "$GITHUB_REF_NAME" in *-*) tag=next ;; esac
+          case "$GITHUB_REF_NAME" in v2.0.0-*) ;; *-*) tag=next ;; esac
           npm publish --access public --provenance --tag "$tag"
 
   crates:

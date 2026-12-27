@@ -40,13 +40,14 @@ export const CLI_FILES: CliFile[] = [
 
 /**
  * How to get each part (package names: spec/PLANUNG.md, PUB1); labels and notes are in `lib/i18n`. On
- * npm pre-releases are under `next`: `latest` is the predecessor until 2.0.0.
+ * npm `latest` is the newest version, also an alpha: below 2 there is only the predecessor. Without
+ * `@latest` npm takes that one if Node.js is older than the package wants (PUB18).
  */
 export type Install = { id: "rust" | "go" | "npm" | "cli"; command: string }
 
 export const INSTALL: Install[] = [
 	{ id: "rust", command: `cargo add alligator-is@${VERSION}` },
 	{ id: "go", command: "go get alligator.is/go" },
-	{ id: "npm", command: "npm install alligator@next" },
+	{ id: "npm", command: "npm install alligator@latest" },
 	{ id: "cli", command: INSTALL_CLI },
 ]

@@ -9,10 +9,11 @@ Alligator is still in development, so there may be bugs. This is an alpha: the f
 and the API may still change. Use the same version for all your nodes.
 
 ```sh
-npm install alligator@next
+npm install alligator@latest
 ```
 
-Without `@next` npm installs 1.x, the predecessor, which is something else.
+Versions below 2 are the predecessor, which is something else. Without `@latest` npm takes one of them
+if your Node.js is older than 26.
 
 The package ships JavaScript with type declarations (`.d.ts`):
 

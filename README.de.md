@@ -13,7 +13,7 @@ Traffic. Umsetzung in TypeScript, Go und Rust.
 |---|---|
 | Desktop-App (Windows, Linux) | [Installer auf GitHub](https://github.com/alligator-is/alligator/releases), der Befehl ist dabei und liegt dort auch als einzelne Datei |
 | Befehl `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.2`, oder fertig gebaut: `cargo binstall alligator-is-cli@2.0.0-alpha.2` |
-| TypeScript | `npm install alligator@next` (ohne `@next` kommt 1.x, der Vorgänger) |
+| TypeScript | `npm install alligator@latest` |
 | Go | `go get alligator.is/go` |
 | Rust | `cargo add alligator-is@2.0.0-alpha.2` |
 
@@ -1008,3 +1008,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schnell oder zuverlässig, je Methode (QU3, 2026-12-27): Zählt nur der neueste Wert, etwa bei Bewegungen oder Messwerten, steht in der Beschreibung
   der Methode `"delivery": "fast"`. Zwischen Go und Rust gehen ihre Items über QUIC dann einzeln in Datagrammen; verlorene werden nicht wiederholt und
   halten nichts auf. Überall sonst laufen sie wie bisher über die Verbindung. Alte und neue Knoten verstehen sich. SPEC 0.187.
+- `npm install alligator@latest` holt die Alpha (PUB18, 2026-12-27): `latest` zeigt auf npm nicht mehr auf den Vorgänger 1.2.2, sondern auf 2.0.0-alpha.2. Vorher
+  fand die Suche von npm das Paket nicht, weil 1.2.2 als veraltet markiert ist. Am Protokoll ändert sich nichts.

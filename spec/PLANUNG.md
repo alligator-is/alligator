@@ -1162,7 +1162,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 - **Go über die eigene Domain: erledigt 2026-12-23.** Die Website hat `<meta name="go-import" content="alligator.is git https://github.com/alligator-is/alligator">` unter `/` und unter `/go/`. Das Modul liegt im Unterordner `go/`, seine Versionen sind Tags der Form `go/v0.1.0`. Geprüft mit `GOPRIVATE=alligator.is` (ohne Proxy und Prüfsummen-Datenbank): `go get alligator.is/go` holt ohne Tag eine Pseudo-Version, `go install alligator.is/go/cmd/alligator-node@master` geht auch, obwohl `/go/cmd/…` 404 liefert.
 - **Versionen (Entscheid des Nutzers 2026-12-22: npm ab 2.0.0):**
   - Auf npm hat `alligator` schon Versionen 1.x des Vorgängers, zuletzt 1.2.2. v2 beginnt deshalb mit 2.0.0. Bis dahin steht in `js/` `2.0.0-alpha.0`.
-  - Vorabversionen erscheinen mit `--tag next`, damit `latest` erst mit 2.0.0 wechselt.
+  - Vorabversionen von 2.0.0 erscheinen seit 2026-12-27 unter `latest` (Entscheid des Nutzers, PUB18), vorher unter `next`. Spätere, etwa von 2.1.0, wieder unter `next`.
   - **Erledigt 2026-12-22 (Entscheid des Nutzers, schon vor 2.0.0):** Alle Versionen 1.x von `alligator` sind auf npm als veraltet markiert, über die Website von npm und deshalb mit deren Standardtext (einen eigenen Text setzt nur `npm deprecate`, und das verlangt Zwei-Faktor). Eine spätere 2.0.0 ist davon nicht betroffen.
   - Go kann nicht mitziehen: Ab v2 müsste der Pfad `alligator.is/go/v2` heißen. Das Go-Modul bleibt deshalb bei v0, später v1. Tags heißen `go/v0.x.y`.
   - Auch die Crates `alligator-is` und `alligator-is-cli` beginnen mit 2.0.0 (Entscheid des Nutzers 2026-12-22), bis dahin `2.0.0-alpha.0`, gleich wie npm.
@@ -1237,7 +1237,7 @@ Erledigt TX.1 bis TX.4 (2026-12-25): `docs/en/` und `docs/de/` mit Einstieg, 12 
 |---|---|---|
 | Alpha | `2.0.0-alpha.1` / `go/v0.1.0-alpha.1` | Zum Ausprobieren. Format und API dürfen sich noch ändern. In README, auf der Seite des Pakets und in der Anleitung steht: „Alligator ist noch in Entwicklung, Fehler sind möglich.“ |
 | Beta | `2.0.0-beta.1` / `go/v0.1.0-beta.1` | Nach der externen Prüfung (PUB1). Das Format auf der Leitung steht fest, es kommen nur noch Korrekturen. |
-| Fertig | `2.0.0` / `go/v0.1.0` | `latest` auf npm, Website mit Impressum. |
+| Fertig | `2.0.0` / `go/v0.1.0` | Website mit Impressum. |
 
 **Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, Beta und 2.0.0 erst danach. Später am selben Tag: Der Hinweis auf die fehlende Prüfung entfällt; es heißt nur, dass Alligator noch in Entwicklung ist. Eine `SECURITY.md` gibt es doch, aber kurz: Sie nennt nur den Weg, eine Schwachstelle vertraulich über GitHub zu melden. Eine Prüfung wird aber auch nirgends behauptet, und Alligator heißt „verschlüsselt“, nicht „sicher“.
 
@@ -1259,7 +1259,7 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 2. ✅ LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
 3. ✅ `"private": true` in `js/` entfernt, Versionen `2.0.0-alpha.1`. Der Schalter `RELEASED` in `cli/src/new_files.rs` ist ganz weg, mit ihm der Weg über das Repository.
 4. ✅ Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `README.md` und den vier anderen Sprachen; `go/` hat jetzt eine eigene `README.md`, pkg.go.dev zeigt sie.
-5. ✅ Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Auf npm zeigt `latest` bis 2.0.0 auf das alte 1.2.2, ein bloßes `npm install alligator` holt also den Vorgänger. Es heißt überall `alligator@next`. Bei Cargo steht die Version dabei.
+5. ✅ Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Seit `latest` auf npm die Alpha ist (PUB18), heißt es überall `npm install alligator@latest`, vorher `alligator@next`. Bei Cargo steht die Version dabei.
 6. ✅ Probelauf: `npm publish --dry-run`, `npm run check:pack`, `cargo publish --workspace --dry-run`, `interop/new.ts --packed` mit den gepackten Paketen statt mit der Arbeitskopie.
 7. ✅ Liste für den Nutzer, unten. Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
 
@@ -1324,7 +1324,8 @@ und die Entwürfe veröffentlichen kann nur der Nutzer selbst:
 
 1. Den vorbereiteten Branch nach `master` pushen und die CI abwarten.
 2. Tag `v2.…` pushen. **Nutzer:** den Lauf „Release“ in GitHub freigeben, für npm und für crates.io. Derselbe Lauf legt einen Entwurf mit den
-   fertigen Programmen des Befehls an (FP). **Nutzer:** ausprobieren, veröffentlichen.
+   fertigen Programmen des Befehls an (FP). **Nutzer:** ausprobieren, veröffentlichen. **Nutzer:** `npm dist-tag add alligator@2.… next`,
+   weil die Hinweise bei 0.x und 1.x und ältere Anleitungen `alligator@next` nennen (PUB18).
 3. Tag `go/v0.…` pushen.
 4. Tag `app/v0.…` pushen. Der Lauf legt einen Entwurf mit den Installern an. **Nutzer:** herunterladen, ausprobieren, veröffentlichen.
 5. `APP_NUMBER`, `node website/scripts/docs.ts`, dazu README.de.md und `uebersicht.html`, dann pushen.
@@ -1339,6 +1340,7 @@ nicht, nur die Adressen, die es bildet, sind geprüft.
 |---|---|
 | PUB16 | **crates.io lehnte ab:** „Trusted Publishing“ stand hier als eingetragen, war bei beiden Crates aber nicht gespeichert. Bei der ersten Alpha fiel es nicht auf, weil der Lauf die von Hand veröffentlichten Crates übersprang. Am selben Tag eingetragen (`alligator-is/alligator`, `release.yml`, Umgebung `release`), dann nur diesen Teil wiederholt. npm war schon hinaus, das schadet nicht: Der Lauf überspringt, was es gibt. |
 | PUB17 | **Drei Tags zugleich starten dreimal alle Prüfungen.** Bei zweien war ein knapper Test rot (CI22), die roten Teile ließen sich mit „Re-run failed jobs“ wiederholen, der Tag blieb. |
+| PUB18 | **npm fand `alligator` nicht:** Die Suche von npm blendet jedes Paket aus, dessen Version unter `latest` als veraltet markiert ist, und das war 1.2.2. Auf der Seite des Pakets stand die alte Beschreibung. Am selben Tag zeigt `latest` auf 2.0.0-alpha.2 (Entscheid des Nutzers); wer `^1.2` im Projekt hat, bekommt weiter 1.x. Der Hinweis bei 0.x und 1.x hat jetzt einen eigenen Text und nennt die neue Version. **Ohne `@latest`** nimmt npm bei einem Node.js unter 26 trotzdem 1.2.2, weil es die Angabe `engines` beachtet; deshalb steht `@latest` in jeder Anleitung. |
 
 #### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
@@ -1373,7 +1375,7 @@ Auftrag: Prüfen und Veröffentlichen laufen über GitHub Actions (Vorschlag vom
 |---|---|---|---|
 | CI1.1 | `ci.yml` | jeder Push und Pull Request | Linux, Windows, macOS: Go (`gofmt -l .` leer, `go vet`, `go test ./...`), TS (`npm ci`, `check`, `test`), Rust (`cargo fmt --check`, `clippy --workspace --all-targets` ohne Warnung, `cargo test --workspace`), App (`check`, `test`). Nur unter Linux: `go test -race` (C5), Unix-Socket wirklich (LT8), `node interop/run.ts` (I7). Abhängigkeiten prüfen (S9): `npm audit`, `govulncheck`, `cargo audit` (seit 2026-12-23 in `audit.yml`, CI14). |
 | CI1.2 | `nightly.yml` | täglich | Fuzzing 10 min pro Ziel und Sprache (F5), `cargo-fuzz` unter Linux mit nightly (F3); NAT-Umgebung aus 4b.6 (`interop/nat-net.ts`), Abnahme der Einladungen aus 4c.9, später die Abnahmen 4d.6, 4f.8; bekannte Lücken in Abhängigkeiten (CI14). Funde als Issue, die Eingabe in den Korpus. |
-| CI1.3 | `release.yml` | Tag `v2.x.y` (npm, Crates), `go/v0.x.y` (Go) bzw. `app/v0.x.y` (App, behält ihre eigene Nummer, PUB1) | Zuerst die ganze Prüfung aus CI1.1. **npm:** Trusted Publishing (OIDC, `id-token: write`, npm ab 11.5) mit Herkunftsnachweis; Vorabversionen mit `--tag next`. **crates.io:** Trusted Publishing, zuerst `alligator-is`, dann `alligator-is-cli`; die erste Version jeder Crate von Hand mit Token (Trusted Publishing nur für bestehende Crates; Ankündigung von crates.io, Juli 2025). **Go:** nur der Tag; `proxy.golang.org` holt das Modul beim ersten Abruf, dafür muss die Seite `alligator.is/go` mit `go-import` stehen (PUB1). **App:** Installer für Windows (NSIS/MSI), macOS (dmg), Linux (deb, rpm, AppImage) und `alligator` als Archiv je System, mit Lizenzdatei (LZ2), SHA-256, Update-Manifest; GitHub Release als Entwurf. |
+| CI1.3 | `release.yml` | Tag `v2.x.y` (npm, Crates), `go/v0.x.y` (Go) bzw. `app/v0.x.y` (App, behält ihre eigene Nummer, PUB1) | Zuerst die ganze Prüfung aus CI1.1. **npm:** Trusted Publishing (OIDC, `id-token: write`, npm ab 11.5) mit Herkunftsnachweis; Vorabversionen von 2.0.0 mit `--tag latest` (PUB18). **crates.io:** Trusted Publishing, zuerst `alligator-is`, dann `alligator-is-cli`; die erste Version jeder Crate von Hand mit Token (Trusted Publishing nur für bestehende Crates; Ankündigung von crates.io, Juli 2025). **Go:** nur der Tag; `proxy.golang.org` holt das Modul beim ersten Abruf, dafür muss die Seite `alligator.is/go` mit `go-import` stehen (PUB1). **App:** Installer für Windows (NSIS/MSI), macOS (dmg), Linux (deb, rpm, AppImage) und `alligator` als Archiv je System, mit Lizenzdatei (LZ2), SHA-256, Update-Manifest; GitHub Release als Entwurf. |
 | CI1.4 | `pages.yml` | Push auf `master` | Website; läuft nur, wenn die Repository-Variable `WEBSITE_PUBLISH` `true` ist (2026-12-22, Wunsch des Nutzers: Repository veröffentlichen, Website erst auf Zuruf). Ohne Impressum ist die Website eine Vorschau: `/` zeigt „In Bearbeitung“, und seit 2026-12-24 geht außer `/go/` und der Fehlerseite nichts weiter online (`website/README.md`, Preview; PUB2). |
 
 **Sicherheit:**
@@ -1397,7 +1399,7 @@ Erledigt 2026-12-22 (nur geschrieben, nichts gelaufen; Wunsch des Nutzers: keine
 - **Aktionen:** alle auf eine Commit-Nummer festgelegt, auch in `pages.yml` (dort mit den bisherigen Hauptversionen).
 - **`ci.yml`:** Go, TS, Rust und App auf Linux, Windows und macOS (Entscheid offen, vorerst alle drei), unter Linux zusätzlich `go test -race`, `gofmt`, `cargo fmt`, `npm audit` und Interop. Der Rust-Teil baut vorher die Oberfläche (`frontendDist`) und installiert unter Linux die Pakete für Tauri. `release.yml` ruft ihn vor jeder Veröffentlichung auf.
 - **`nightly.yml`:** Go-Fuzzing je Ziel 10 min (sieben Ziele), Rust und TS mit 2 000 000 Durchläufen und täglich neuem Startwert, NAT-Umgebung über `interop/docker-nat.ts`. `cargo-fuzz` fehlt noch, weil es dafür keine Ziele gibt (F3).
-- **`release.yml`:** prüft je Teil, dass die Version zum Tag passt. npm mit `--provenance`, Vorabversionen unter `next`; was schon veröffentlicht ist, wird übersprungen (PUB5). Crates in der Reihenfolge `alligator-is`, `alligator-is-cli`. Go fragt nur `proxy.golang.org` an. App: NSIS, dmg, deb/rpm/AppImage und `alligator` je System, mit Lizenzdateien und `SHA256SUMS` als Entwurf eines Release; das Update-Manifest signiert der Nutzer lokal. Veröffentlichen auf npm und crates.io läuft in der Umgebung `release`, die der Nutzer in GitHub mit sich als Prüfer anlegt.
+- **`release.yml`:** prüft je Teil, dass die Version zum Tag passt. npm mit `--provenance`, Vorabversionen von 2.0.0 unter `latest` (PUB18); was schon veröffentlicht ist, wird übersprungen (PUB5). Crates in der Reihenfolge `alligator-is`, `alligator-is-cli`. Go fragt nur `proxy.golang.org` an. App: NSIS, dmg, deb/rpm/AppImage und `alligator` je System, mit Lizenzdateien und `SHA256SUMS` als Entwurf eines Release; das Update-Manifest signiert der Nutzer lokal. Veröffentlichen auf npm und crates.io läuft in der Umgebung `release`, die der Nutzer in GitHub mit sich als Prüfer anlegt.
 - **Noch nicht drin:** Codesignatur und Notarisierung.
 
 Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und App auf allen drei Systemen grün, Rust unter Linux und Windows grün, Go unter Windows grün. Vier Befunde, behoben:

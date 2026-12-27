@@ -16,7 +16,7 @@ API may still change; use the same version for all your nodes.
 |---|---|
 | Desktop app (Windows, Linux) | [installers on GitHub](https://github.com/alligator-is/alligator/releases), the command is included and also there as a single file |
 | Command `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.2`, or ready-made: `cargo binstall alligator-is-cli@2.0.0-alpha.2` |
-| TypeScript | `npm install alligator@next` (without `@next` you get 1.x, the predecessor) |
+| TypeScript | `npm install alligator@latest` |
 | Go | `go get alligator.is/go` |
 | Rust | `cargo add alligator-is@2.0.0-alpha.2` |
 

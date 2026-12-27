@@ -13,7 +13,7 @@ usa la misma versión en todos los nodos.
 |---|---|
 | Aplicación de escritorio (Windows, Linux) | [instaladores en GitHub](https://github.com/alligator-is/alligator/releases), con el comando, que también existe como archivo único |
 | Comando `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.2`, o ya compilado: `cargo binstall alligator-is-cli@2.0.0-alpha.2` |
-| TypeScript | `npm install alligator@next` (sin `@next` llega 1.x, el predecesor) |
+| TypeScript | `npm install alligator@latest` |
 | Go | `go get alligator.is/go` |
 | Rust | `cargo add alligator-is@2.0.0-alpha.2` |
 

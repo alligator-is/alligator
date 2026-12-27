@@ -31,7 +31,5 @@ test("versions: packages, guides and READMEs name the same", { skip }, () => {
 	const command = /cargo (?:add|install|binstall) alligator-is(?:-cli)?@?([^\s`|]*)/g;
 	for (const file of ["README.md", "README.de.md", "README.fr.md", "README.it.md", "README.es.md", "rust/README.md", "cli/README.md"]) named.push([file, found(file, command)]);
 	for (const [file, versions] of named) assert.deepEqual([...new Set(versions)], [version], file);
-	// on npm `latest` is the predecessor until 2.0.0
-	const npm = version.includes("-") ? "alligator@next" : "alligator";
-	for (const file of ["README.md", "README.de.md", "README.fr.md", "README.it.md", "README.es.md", "js/README.md", "website/lib/install.ts"]) assert.deepEqual([...new Set(found(file, /npm install (alligator[^\s`"]*)/g))], [npm], file);
+	for (const file of ["README.md", "README.de.md", "README.fr.md", "README.it.md", "README.es.md", "js/README.md", "website/lib/install.ts"]) assert.deepEqual([...new Set(found(file, /npm install (alligator[^\s`"]*)/g))], ["alligator@latest"], file);
 });
