@@ -373,7 +373,16 @@ func TestPunchOnlyWithListener(t *testing.T) {
 func closingNode(t *testing.T, closing int32) (addr []byte, count, ran *atomic.Int32) {
 	t.Helper()
 	count, ran = new(atomic.Int32), new(atomic.Int32)
+	var ends sync.Map // *RPCConn → does it close?
 	svc, err := NewService([]ServiceMethod{{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) {
+		// on a slow computer the call may come before the $goaway: then the answer is the same (PLANUNG CI29)
+		closes, known := ends.Load(c.Conn)
+		for ; !known; closes, known = ends.Load(c.Conn) {
+			time.Sleep(time.Millisecond)
+		}
+		if closes == true {
+			return nil, NewCallError(CodeGoingAway, "")
+		}
 		ran.Add(1)
 		return c.Args[0], nil
 	}}})
@@ -389,9 +398,11 @@ func closingNode(t *testing.T, closing int32) (addr []byte, count, ran *atomic.I
 	go ServeListener(ctx, ln, svc, NodeConfig{
 		Accept: AcceptConfig{Handshake: HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(9)}, FailureDelay: -1},
 		OnConn: func(c *RPCConn) {
-			if count.Add(1) <= closing {
+			closes := count.Add(1) <= closing
+			if closes {
 				GoawayRPC(c, GoawayDuplicate, 0, 0)
 			}
+			ends.Store(c, closes)
 		},
 	})
 	return mustMA(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)), count, ran
@@ -453,10 +464,9 @@ func TestNodeCallRepeatsBeyondTheOwnLimit(t *testing.T) {
 func losingNode(t *testing.T, losing int32, how string) (addr []byte, ran *atomic.Int32) {
 	t.Helper()
 	ran = new(atomic.Int32)
-	var last atomic.Pointer[RPCConn]
 	h := func(_ context.Context, c Request) (any, error) {
 		if ran.Add(1) <= losing {
-			CloseRPC(last.Load())
+			CloseRPC(c.Conn)
 		}
 		return c.Args[0], nil
 	}
@@ -470,6 +480,10 @@ func losingNode(t *testing.T, losing int32, how string) (addr []byte, ran *atomi
 	if how == "wrong" {
 		svc.ManifestBytes = []byte{0x80}
 	}
+	var rpc RPCConfig
+	if how == "deaf" {
+		rpc.Access = newAccess(t, false, "", 5*time.Second) // it answers nothing before the end, on a slow computer either
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -478,8 +492,8 @@ func losingNode(t *testing.T, losing int32, how string) (addr []byte, ran *atomi
 	t.Cleanup(cancel)
 	go ServeListener(ctx, ln, svc, NodeConfig{
 		Accept: AcceptConfig{Handshake: HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(9)}, FailureDelay: -1},
+		RPC:    rpc,
 		OnConn: func(c *RPCConn) {
-			last.Store(c)
 			if how == "deaf" {
 				ran.Add(1)
 				CloseRPC(c)

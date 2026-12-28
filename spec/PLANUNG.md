@@ -1518,10 +1518,12 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Beim Nachstellen gefunden, ein Fehler im Befehl: `node call` ohne Zulassung über QUIC wartete zweimal die Frist ab (zusammen 20 s) und sagte dann `421`, der Knoten schließe gerade. Der Knoten hatte die
   Verbindung geschlossen, die Frage nach dem Manifest endete mit `502`, und erst der Aufruf danach bekam `421` (5.6). Über TCP stand da immer schon `502` und „nicht zugelassen“. Jetzt meldet der Befehl das
   auch über QUIC, nach einer Frist (Test in `cli/tests/node_quic.rs`). Die Bibliotheken betrifft es nicht, dort endet der Aufruf schon mit dem Fehler des Manifests.
-- **CI29 Bei den Tags der dritten Alpha zwei Go-Tests je einmal rot (2026-12-28):** Derselbe Commit war kurz davor in allen 16 Prüfungen grün; die roten Teile wurden neu gestartet.
+- **CI29 Bei den Tags der dritten Alpha drei Go-Tests je einmal rot (2026-12-28):** Derselbe Commit war kurz davor in allen 16 Prüfungen grün; die roten Teile wurden neu gestartet.
   `TestFirstMessageLooksAgain` (Windows): Go schloss die überzählige Verbindung eines Peers, bevor der Eintrag im Audit-Log stand, und der Test sah dazwischen nach. Jetzt kommt der Eintrag zuerst, wie an den
   anderen Stellen und wie in TypeScript und Rust. `TestSlowPeerAnswers` (Linux mit `-race`): Der Test ließ über `MaxWaiting` hinaus 65 Antworten zu, die der offenen Aufrufe. Auf einem langsamen Rechner sind
   dazu Antworten schon fertig, aber noch nicht eingereiht; gemessen bis zu 31 zugleich. Er lässt jetzt doppelt so viele zu. Beide je 60-mal mit wenig Rechenzeit gelaufen, ohne Fehler.
+  Beim Neustart war dann `TestNodeCallEndsWith421AfterTheDeadline` (Windows) rot: Der Testknoten sagt `$goaway`, sobald er von einer Verbindung hört, und auf einem langsamen Rechner war der Aufruf schneller. Er
+  antwortet darauf jetzt auch mit `421`. Der Nachbartest für `502` hatte unter Last denselben Fehler, zweimal. Danach 120 von 120 unter Last grün. An der Bibliothek ändert sich nur die Reihenfolge von Eintrag und Schließen.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 
