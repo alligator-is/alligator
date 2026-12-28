@@ -254,8 +254,9 @@ async fn the_graceful_close_sends_what_waits_and_waits_for_nobody_for_long() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_busy_nodes_do_not_stop_each_other() {
+    // if they did, both would end after that; a slow computer may be quiet for more than a second
     let rpc = || RpcConfig {
-        write_timeout: Duration::from_secs(1),
+        write_timeout: Duration::from_secs(10),
         ..RpcConfig::default()
     };
     let svc = service(&Arc::default());

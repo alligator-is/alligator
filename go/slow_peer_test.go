@@ -170,8 +170,9 @@ func TestGracefulCloseSendsWhatWaits(t *testing.T) { // 6.6
 func TestTwoBusyNodesDoNotStopEachOther(t *testing.T) {
 	var notes, sent atomic.Int64
 	svc := slowService(t, &notes, &sent)
-	n := startNode(t, svc, RPCConfig{WriteTimeout: time.Second}, Limits{})
-	c := ServeRPC(rawPeer(t, n), svc, RPCConfig{WriteTimeout: time.Second})
+	// if they did, both would end after that; a slow computer may be quiet for more than a second
+	n := startNode(t, svc, RPCConfig{WriteTimeout: 10 * time.Second}, Limits{})
+	c := ServeRPC(rawPeer(t, n), svc, RPCConfig{WriteTimeout: 10 * time.Second})
 	defer CloseRPC(c)
 	if _, err := Invoke(context.Background(), c, 9, []any{int64(1)}); err != nil {
 		t.Fatal(err)

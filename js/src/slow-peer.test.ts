@@ -124,9 +124,10 @@ test("graceful close: what waits still arrives, and a peer that does not read ho
 	await until("the socket is gone", () => conns[1]!.sc.socket.destroyed);
 });
 
-test("two nodes that send each other as much as they may do not stop each other", { timeout: 20_000 }, async (t) => {
-	const { service, conns, dial } = await pair(t, { writeTimeoutMs: 1000 });
-	const c = serveRpc(await dial(), service, { writeTimeoutMs: 1000 });
+test("two nodes that send each other as much as they may do not stop each other", { timeout: 60_000 }, async (t) => {
+	// if they did, both would end after that; a slow computer may be quiet for more than a second
+	const { service, conns, dial } = await pair(t, { writeTimeoutMs: 10_000 });
+	const c = serveRpc(await dial(), service, { writeTimeoutMs: 10_000 });
 	t.after(() => closeRpc(c));
 	await invoke(c, 9, [1]);
 	const calls = (x: RpcConn) => Array.from({ length: 200 }, () => invoke(x, 9, [big]));

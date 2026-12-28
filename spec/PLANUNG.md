@@ -1505,6 +1505,9 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   das schon unterwegs war, schloss Go denselben Kanal zum zweiten Mal, und das ganze Programm endete. Das kann eine Gegenstelle auch absichtlich auslösen; betroffen sind Knoten in Go
   mit QUIC ab `v0.1.0-alpha.2`. Jetzt zählt das erste dieser Ereignisse, in jeder Reihenfolge. Ein Test je Reihenfolge; mit dem alten Code bricht er ab wie auf GitHub. Rust stürzte dabei nicht
   ab, rief aber den Verbindungsmanager zweimal; auch das ist behoben. TypeScript hat kein QUIC.
+- **CI26 Nach dem Push von `15d26cb` eine Prüfung rot, Rust unter Linux (2026-12-28):** `two_busy_nodes_do_not_stop_each_other` endete mit `502`. Der Test gab dem Schreiben nur 1 s;
+  auf dem beschäftigten Rechner von GitHub nahm die Verbindung einmal länger nichts an. Nachgestellt unter Linux mit 0,4 Prozessoren: mit 1 s scheiterten 2 von 3 Läufen, mit 10 s und 20 s
+  keiner von 10, es hängt also nichts. Der Test gibt jetzt in allen drei Sprachen 10 s; die Bibliotheken bleiben gleich.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 
