@@ -5,11 +5,12 @@ import {
 	type IConnectionService, type II18nService, type INetworkService, type INotificationService, type NodeEntry,
 } from "../core/identities.ts"
 import { isAppError } from "./connection-service.ts"
+import { withoutSecrets } from "./privacy.ts"
 
 /** Text of an error for a notification: catalog text for app errors, else the message. */
 export function errorText(e: unknown, i18n: II18nService | undefined): string {
-	if (isAppError(e)) return i18n ? i18n.t("error." + e.code, e.params) : e.code
-	return e instanceof Error ? e.message : String(e)
+	if (isAppError(e)) return i18n ? withoutSecrets(i18n.t("error." + e.code, e.params)) : e.code
+	return withoutSecrets(e instanceof Error ? e.message : String(e))
 }
 
 /**

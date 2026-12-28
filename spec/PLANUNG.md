@@ -28,10 +28,17 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 
 **Noch zu tun oder zu entscheiden**
 
+**Regel (Entscheidung des Nutzers, 2026-12-28):** Gebaut wird nur, was keine neuen Angriffswege öffnet. Jeder Vorschlag nennt, was ein Angreifer
+damit könnte und was ihn aufhält; bleibt eine Lücke, wird er verworfen. Verworfen sind damit der Umzug einer Peer-ID (UZ1) und die Suche nach
+Methoden in der DHT (DQ6), beide im Archiv. Für die Rechte an Partner (DK) heißt das: Ablaufdatum, Widerruf, nie Admin-Rechte, nur eine Stufe.
+
+**Reihenfolge (Entscheidung des Nutzers, 2026-12-28):** zuerst OF2 und OF8 (`if-addrs` in Rust ist erlaubt). Danach die Rechte an Partner
+(DK), dann OF5 (vor Ablauf eines Tokens warnen, „Verlängern“), GR1 (Gruppen eines Peers ändern), OF3 (Rechte in der App einfacher zeigen) und
+MV1 (Methoden umbenennen). Bei OF3 und OF5 zuerst nachsehen, was die App schon löst.
+
 | Kennung | Archiv | Punkt |
 |---|---|---|
 | DB9 | 69 | Die Abfrage der Firewall beim Lauschen auf `0.0.0.0` über UDP ist nie von Hand geprüft worden. |
-| DQ6 | 69 | Einträge „wer bietet Methode X an“ in der DHT; nur bei Bedarf, sie verraten, welche Methoden es gibt. |
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
 | SP2 | 75 | Die Übersetzungen der App hat niemand mit dieser Muttersprache gelesen; ob der Befehl mehr als Deutsch und Englisch spricht. |
 | ES3 | ES | Go: den Einmal-Schlüssel von ML-KEM mit `runtime/secret` löschen, sobald es ohne Schalter zu Go gehört (Entscheidung des Nutzers, 2026-12-27). Bei jeder neuen Go-Version nachsehen. |
@@ -186,36 +193,6 @@ Heute braucht ein dauerhaftes, änderbares Einzelrecht eine „persönliche Grup
 - Vektoren: `vectors/authorizer.json` (Recht greift nur mit gültigem Token, nicht nach
   Widerruf, nicht für fremde Peer-ID, nie für den Übernahme-Schutz), `config.json`
   (Parser von `access.datalog`).
-
-### UZ1 Umzug einer Peer-ID bei Schlüssel- oder Verfahrenswechsel (Idee, 2026-12-23)
-
-Nur eine Idee auf Wunsch des Nutzers: nicht eingeplant, nicht in der SPEC.
-
-**Heute:** Ein neuer Schlüssel ergibt immer eine neue Peer-ID (SPEC 1). Das Präfix lässt neue
-Verfahren zu, und das Vertrauen hängt an den Roots. Was andere Knoten zur alten ID verwalten,
-geht aber nicht mit: Tokens aus Einladungen, Gegen-Tokens, eigene Geräte, Einträge in
-`node.json`. Das muss man heute von Hand neu ausstellen lassen.
-
-**Idee:** Der alte Schlüssel signiert „meine neue Peer-ID ist X“ (mit Zeit und Ablauf, im Profil
-`pq` an die ganze neue ID gebunden), die neue ID signiert gegen. Ein Knoten, der der alten ID
-Rechte gegeben hat, kann sie nach der Prüfung übertragen: neue Tokens ausstellen, `node.json`
-anpassen, die alten Tokens widerrufen.
-
-**Offen:**
-
-- Automatisch oder erst nach einer Rückfrage beim Nutzer?
-- **Gestohlener Schlüssel:** Ein Dieb könnte ebenso „umziehen“. Der Umzug taugt also nur, solange
-  der alte Schlüssel gut ist, und gilt nie gegen einen Widerruf. Nach einem Diebstahl bleibt es
-  beim Weg aus SPEC 9.4.
-- **Wer signiert im Profil `pq`?** Ein Peer hat dort Ed25519 und ML-KEM; mit ML-KEM lässt sich
-  nicht signieren. Die Signatur des alten Schlüssels wäre also nur klassisch, und wer Ed25519
-  bricht, könnte Umzüge fälschen. Auswege: nur vor diesem Zeitpunkt nutzen, oder den Umzug nur
-  über eine offene Verbindung der alten ID annehmen (die ist mit ML-KEM authentisiert, SPEC 4.1).
-- Verteilung: direkt an bekannte Peers, im Adress-Record oder über ein Relay. Nur der erste Weg
-  passt zu einer offenen Verbindung.
-
-**Zeitpunkt:** erst, wenn ein Wechsel des Verfahrens absehbar ist, spätestens vor 2030 (Entwurf
-NIST IR 8547: Ed25519 und X25519 ab 2030 veraltet).
 
 ### QU1 QUIC ohne doppelte Verschlüsselung (Vorschlag für Phase 7, 2026-12-23)
 
@@ -1087,7 +1064,7 @@ Paketverlust und beim Verbinden zu erwarten (wohl zwei Umläufe bis zur ersten A
 | Nr. | Punkt | Vorschlag |
 |---|---|---|
 | OF1 | **Behoben 2026-12-22**: Wackelige Tests unter voller Last: `ui/src-tauri/tests/admin.rs` `connect_call_describe` (Start des Knotens) und TS `message.test.ts` „backpressure: the transport is paused while nobody reads“; einzeln grün. **App-Test:** Kein Lastproblem, sondern ein fester Name: Unter Windows lauscht ein Knoten ohne `local` auf `\\.\pipe\alligator-<peer-id>`, und der Test startet mit festem Seed (`22…`). Läuft dieselbe Testdatei zur selben Zeit noch einmal (anderer Worktree, andere Sitzung – also gerade bei voller Last), hält der erste Prozess den Namen und `run_node` scheitert sofort mit „Zugriff verweigert (os error 5)“ (`admin.rs:91`, wie gemeldet). Reproduziert mit einer fremd belegten Pipe und mit zwei gleichzeitigen Läufen (je Runde einer rot). **TS-Test:** Der Test wartete Zeit ab (50 ms, seit WS.8 bis 2 s in 20-ms-Schritten, danach fest 100 ms), die Pause kommt aber aus `setImmediate`. Ein Timer zählt ab seinem Anlegen; die 63 gepufferten Schreibvorgänge laufen erst danach als Microtasks (je 64 KB kopieren). Startet der Test in der Check-Phase – der vorige endet über das `setImmediate` des Test-Transports, gemessen in etwa jedem fünften Lauf –, kommen seine Zustellungen erst in der nächsten Runde nach deren Timer-Phase; dauert der Rest der Phase unter Last länger als die Frist, feuert der Timer zuerst: „paused“. Die gemeldeten Fehlschläge (2781 ms bei WS.8, 2327 ms in `master` um 09:28, beide vor dem Zusammenführen von WS.8) kamen aus der 50-ms-Fassung; diese scheitert mit Test und Last auf einem gemeinsamen Kern 12/12, die Fassung mit 2-s-Schleife 0/12. **Interop WebSocket direkt** (`interop/websocket.ts`, gemeldet auf `1e75ed4`: 3 von 9 Kombinationen rot, während andere Sitzungen bauten, einzeln grün): Der Server lief mit 300 ms Ping- und 300 ms Totzeit und schloss also nach 600 ms Stille. Ein Knoten auf einem ausgelasteten Rechner steht länger still. Ein Frame-Mitschnitt (Rust-Server, Go-Client, 40 rechnende Threads auf 20 Kernen; 6 von 32 Runden rot, ganze Läufe 1 von 5) zeigt Handshake-Nachricht 1 und 2 nach etwa 100 ms, dann Stille, den Ping nach 300 ms und das Ende nach 600 ms. Der erste GC-Zyklus des Go-Clients (`GODEBUG=gctrace=1`: 0,8–1,4 s Wanduhrzeit) fiel genau in den Handshake; der Client meldet danach `connected`, aber Echo scheitert („1/0“). Kein Produktfehler: Der Server erklärt die Verbindung zu Recht für tot, mit den Zeiten der SPEC (je 30 s) tritt das nicht auf. „6/5“ ist ein Ping, der sich mit dem Close des Clients kreuzt: Nach dem eigenen Close sendet keine der drei Implementierungen noch etwas, auch kein Pong, und die Bedingung „Pongs ≥ Pings“ ließ das nicht zu. | **App:** Die Knoten der Tests in `admin.rs` bekommen unter Windows eine Pipe je Testprozess (`local`, Name mit Prozess-ID); 20 Runden mit je zwei gleichzeitigen Läufen unter CPU-Last 40/40 grün. **TS:** Der Test wartet in Runden der Event-Loop (`setImmediate`, höchstens 100) statt in Millisekunden, für die Pause wie für die Daten; mit Last auf einem Kern 20/20, ganze Suite 283/283. Offen als Hinweis: Auch andere Tests mit festem Seed und Standard-Pipe (TS, Go, Rust, `cli/`) können sich zwischen gleichzeitig laufenden Worktrees stören; Tests sollten `local` abschalten oder einen eigenen Namen setzen. **Interop:** Ping- und Totzeit des Servers je 1,5 s (3 s Stille erlaubt), ruhiger Abschnitt 3,5 s: Die Verbindung übersteht ihn nur, wenn der Server die Pongs zählt (Gegenprobe: ein Proxy, der die Pongs verwirft, lässt den Test bei allen drei Servern scheitern). Verlangt werden Pongs des Clients, unbeantwortet bleiben darf höchstens der letzte Ping. Der direkte Teil dauert 9 × 2 s länger. Abwechselnd unter derselben Last (dazu Builds anderer Sitzungen, zuletzt 0,9 GB RAM frei): alt 3 von 24 Runden rot, neu 1 von 24 (Stillstand von 3,8 s). Getrennte Zeiten (Ping 300 ms, Totzeit 5 s) gehen nicht: Alle drei Implementierungen prüfen nach einem Ping erst nach der Totzeit wieder, der nächste Ping kommt also erst dann; das betrifft nur den Test-Hook, die SPEC kennt nur gleiche Zeiten. Offen als Hinweis: Unter extremer Last (ein Knoten 10 s ohne Antwort auf den Upgrade, Aufbau bis 33 s) scheitern auch die Relay-Fälle (`CLOSE_MAX_MS`) und die Dials selbst; dagegen hilft keine feste Frist. |
-| OF2 | **Fehlermeldungen beim Verbinden** in der App (Toasts) zeigen Teile von Adressen bzw. IDs, auch wenn die IDs ausgeblendet sind. | Text wie die übrige App maskieren; ganzer Text nur im Detailbereich. |
+| OF2 | **Fehlermeldungen beim Verbinden** in der App (Toasts) zeigen Teile von Adressen bzw. IDs, auch wenn die IDs ausgeblendet sind. | **Erledigt 2026-12-28**: Mit „IDs verdecken“ stehen auch in den eingeblendeten Meldungen, in ihrer Liste unter der Glocke und in den Fehlern der Ansichten Punkte statt der IDs, auch in schon gezeigten. **Befund**: War ein Ticket das Ziel, stand es bei „nicht erreichbar“ ganz in der Meldung und im Protokoll der App, auch ohne diese Einstellung. Tickets, Einladungen und Tokens stehen in Meldungen jetzt nur noch als `alg1…`, `ali1…`, `alt1…`. IP-Adressen und Pfade bleiben lesbar: Ohne sie hilft die Meldung nicht. |
 | OF3 | **Rechte in der App zu technisch**: Roots, Tokens, Bereiche und Gruppen stehen gleichrangig. | Hauptansicht „Geräte, Gruppen, Einladungen“ (ein Recht gehört immer einem Gerät, Peer-ID; die Wahl „Person oder Knoten“ ist seit 2026-12-22 auf Wunsch des Nutzers entfernt, „Person“ nur bei „Jemanden einladen“), je Gerät Gruppen und Einzelrechte (GR1, `peer_right`); Roots, Tokens und Bereiche unter „Erweitert“. |
 | OF4 | **`appKey` wechseln** geht nur von Hand auf jedem Knoten. | Baut auf AK auf (`appKeyFile`: ein Wechsel ändert dann eine Datei). Ablauf planen: neuer `appKey` als zweiter Wert für eine Übergangszeit (beide im Prologue probieren), Verteilung an eigene Geräte und Eingeladene über bestehende Verbindungen, dann alten entfernen. **Erledigt 2026-12-25 mit GS.1 bis GS.4:** `alligator network renew`. |
 | OF5 | **Von Hand ausgestellte Tokens werden nicht erneuert** (z. B. Vollzugriff für ein eigenes Gerät, `right_prefix("")`): Sie laufen nach höchstens 90 Tagen ab. Nur Einladungs-Tokens erneuern sich. | Eigene Geräte über Einladungen mit `device` verbinden (erneuern sich); für übrige Tokens in der App vor Ablauf warnen und „Verlängern“ anbieten (neues Token, altes widerrufen). |

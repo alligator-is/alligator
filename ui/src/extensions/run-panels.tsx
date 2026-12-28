@@ -22,7 +22,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
 import { useAction } from "./access-panels.tsx"
-import { ConfirmButton, IdText, SecretInput, shortId, timeText, useHideIds, useIdMask, useViewStyles } from "./node-view.tsx"
+import { ConfirmButton, IdText, MessageText, SecretInput, shortId, timeText, useHideIds, useIdMask, useViewStyles } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
 import { useOwnPeers } from "./signing-panels.tsx"
 import { HelpButton } from "./help-view.tsx"
@@ -206,7 +206,7 @@ export function NodeJsonPanel() {
 					? <Caption1 className={styles.hint}>{t("run.noIssues")}</Caption1>
 					: issues.map((i, k) => (
 						<Caption1 key={k} className={styles.error} style={{ display: "block" }}>
-							<span className={styles.mono}>{i.path || (i.line ? t("run.lineCol", { line: i.line, column: i.column ?? 0 }) : "node.json")}</span>: {i.message}
+							<span className={styles.mono}>{i.path || (i.line ? t("run.lineCol", { line: i.line, column: i.column ?? 0 }) : "node.json")}</span>: <MessageText text={i.message} />
 						</Caption1>
 					))}
 				<Caption1 className={styles.hint}>{t("run.restartHint")}</Caption1>

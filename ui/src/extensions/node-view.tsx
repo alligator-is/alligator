@@ -109,7 +109,7 @@ export function LoadError({ error }: { error: unknown }) {
 	const text = forbidden
 		? t(node?.kind === "network" ? "view.forbiddenRemote" : "view.forbidden")
 		: errorText(error, i18n)
-	return <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}>{text}</Caption1>
+	return <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}><MessageText text={text} /></Caption1>
 }
 
 /** A live list of the node's stream, open while the view is shown and `on`. */
@@ -169,6 +169,11 @@ export function useHideIds(): boolean {
 export function useIdMask(): (text: string) => string {
 	const hidden = useHideIds()
 	return hidden ? maskIds : (text) => text
+}
+
+/** A message with its IDs hidden when the setting says so, also one that is already on the screen. */
+export function MessageText({ text }: { text: string }) {
+	return useIdMask()(text)
 }
 
 /** An ID for a short label (notification, palette, graph): its nickname, else short, or dots when hidden. */

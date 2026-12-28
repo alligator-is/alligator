@@ -36,7 +36,7 @@ import { svgDataUrl } from "../services/signing-forms.ts"
 import { withLan } from "../services/lan.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { ConfirmButton, CopyButton, IdText, idLabel, LongText, SecretArea, timeText, useHideIds } from "./node-view.tsx"
+import { ConfirmButton, CopyButton, IdText, idLabel, LongText, MessageText, SecretArea, timeText, useHideIds } from "./node-view.tsx"
 import { HelpButton } from "./help-view.tsx"
 import { PathInput } from "./path-input.tsx"
 import { DevicesSection, NetworkKeySection, RevokeDialog, useExclude, useKeyStatus } from "./network-key.tsx"
@@ -235,7 +235,7 @@ function EnableInvites({ node, groups }: { node: NodeEntry, groups: Group[] }) {
 						{t(started?.state === "running" ? "inv.enableRestart" : "inv.enable")}
 					</Button>
 				</div>
-				{error ? <Caption1 role="alert" className={styles.error}>{error}</Caption1> : null}
+				{error ? <Caption1 role="alert" className={styles.error}><MessageText text={error} /></Caption1> : null}
 			</> : (
 				<Caption1 className={styles.hint} style={{ fontFamily: tokens.fontFamilyMonospace }}>{"\"invite\": { \"groups\": [\"chat\"] }"}</Caption1>
 			)}
@@ -377,10 +377,10 @@ function Invite({ device, onClose }: { device: boolean, onClose: () => void }) {
 							{!node ? <Caption1 className={styles.error}>{t("inv.noNode")}</Caption1> : null}
 							<NodePicker list={list} node={node} onPick={(n) => { pick(n); setForm(undefined) }} label={t("inv.from")} />
 							{node && cfg.status === "loading" ? <Spinner size="tiny" /> : null}
-							{node && cfg.status === "error" ? <Caption1 className={styles.error}>{errorText(cfg.error, i18n)}</Caption1> : null}
+							{node && cfg.status === "error" ? <Caption1 className={styles.error}><MessageText text={errorText(cfg.error, i18n)} /></Caption1> : null}
 							{node && cfg.status === "ok" && cfg.config === null ? <EnableInvites node={node} groups={cfg.groups} /> : null}
 							{node && cfg.status === "ok" && cfg.config && form ? <InviteFields form={form} setForm={setForm} config={cfg.config} groups={cfg.groups} device={device} /> : null}
-							{error ? <Caption1 role="alert" className={styles.error}>{error}</Caption1> : null}
+							{error ? <Caption1 role="alert" className={styles.error}><MessageText text={error} /></Caption1> : null}
 						</>}
 					</DialogContent>
 					<DialogActions>
@@ -534,7 +534,7 @@ function NodeInvites({ node, title }: { node: NodeEntry, title?: string }) {
 		<div className={styles.form} style={{ gap: 6 }} data-node-invites={node.peer}>
 			{title ? <Caption1 className={styles.hint}>{title}</Caption1> : null}
 			<div className={styles.card}>
-				{error !== undefined ? <Caption1 className={styles.error} style={{ padding: "10px 0" }}>{errorText(error, i18n)}</Caption1>
+				{error !== undefined ? <Caption1 className={styles.error} style={{ padding: "10px 0" }}><MessageText text={errorText(error, i18n)} /></Caption1>
 					: list === undefined ? <Spinner size="tiny" style={{ padding: 10 }} />
 						: rows.length === 0 ? <Caption1 className={styles.hint} style={{ padding: "18px 0" }}>{t("inv.none")}</Caption1>
 							: rows.map((r) => (
@@ -756,7 +756,7 @@ function Accept({ initial, onClose }: { initial?: string, onClose: () => void })
 								) : <Caption1 className={styles.hint}>{t("accept.backOff")}</Caption1>
 							) : null}
 							{waiting !== undefined && ok ? <Waiting confirm={ok.confirm} since={waiting} /> : null}
-							{error ? <Caption1 role="alert" className={styles.error} data-accept-error="">{error}</Caption1> : null}
+							{error ? <Caption1 role="alert" className={styles.error} data-accept-error=""><MessageText text={error} /></Caption1> : null}
 						</>}
 					</DialogContent>
 					<DialogActions>
@@ -889,7 +889,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 							<div className={styles.steps} role="list" aria-label={t("wizard.progress")}>
 								{JOIN_STEPS.map((s) => <div key={s} className={styles.step} role="listitem" data-step={s} data-state={steps[s] ?? "todo"}>{icon(steps[s])}<Body1>{t("join.step." + s)}</Body1></div>)}
 								{waiting !== undefined && ok ? <Waiting confirm={ok.confirm} since={waiting} /> : null}
-								{error ? <Caption1 role="alert" className={styles.error}>{error}</Caption1> : null}
+								{error ? <Caption1 role="alert" className={styles.error}><MessageText text={error} /></Caption1> : null}
 							</div>
 						) : <>
 							<Body1>{t("join.intro")}</Body1>

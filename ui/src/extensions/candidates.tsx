@@ -16,7 +16,7 @@ import { errorText } from "../services/network-service.ts"
 import { freeText, levelOf, needsText, PARTS, usageOf, zonesOf, type HwInfo, type Level, type LoadInfo, type Part } from "../services/load.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { IdText } from "./node-view.tsx"
+import { IdText, MessageText } from "./node-view.tsx"
 import { ResultView } from "./method-io.tsx"
 
 const useStyles = makeStyles({
@@ -180,7 +180,7 @@ export function CandidatesSection({ method, args, onTry }: { method: MethodInfo,
 						</Field>
 					</div>
 					{knownRoots.length === 0 && (mustGroups.trim() || shouldGroups.trim()) ? <Caption1 className={styles.hint} data-groups-unchecked="">{t("candidates.groupsNoRoot")}</Caption1> : null}
-					{problem ? <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}>{problem}</Caption1> : null}
+					{problem ? <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}><MessageText text={problem} /></Caption1> : null}
 					{list ? (
 						<table className={styles.table} aria-label={t("candidates.title")}>
 							<tbody>

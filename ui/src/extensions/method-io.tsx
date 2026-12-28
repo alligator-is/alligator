@@ -17,7 +17,7 @@ import { maskIdsIn } from "../services/privacy.ts"
 import { acceptOf, checkMedia, draftOf, editKind, mediaOf, valueOf, type Draft, type Schema } from "../services/value-form.ts"
 import { hexToBytes } from "../services/bytes.ts"
 import { ValueEditor } from "./value-editor.tsx"
-import { useHideIds } from "./node-view.tsx"
+import { MessageText, useHideIds } from "./node-view.tsx"
 import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -286,7 +286,7 @@ export function StreamRunner({ id, method, args, onTry }: { id: number, method: 
 				{progress.written !== undefined ? <Caption1 data-progress="written">{t("stream.written", { n: sizeText(progress.written) })}</Caption1> : null}
 				{hasOutput && progress.items.length ? <Caption1 className={styles.hint}>{t("methods.items", { n: progress.items.length })}</Caption1> : null}
 			</div>
-			{progress.error ? <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}>{progress.error}</Caption1> : null}
+			{progress.error ? <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}><MessageText text={progress.error} /></Caption1> : null}
 			{progress.items.length ? <pre className={styles.pre} data-items="stream">{progress.items.map((x) => JSON.stringify(hidden ? maskIdsIn(shortenBytes(x)) : shortenBytes(x))).join("\n")}</pre> : null}
 			{progress.status === "ended" && progress.end !== undefined ? <ResultView value={progress.end} /> : null}
 		</div>

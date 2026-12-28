@@ -14,6 +14,14 @@ export function maskIds(text: string): string {
 	return text.replace(ID_PATTERN, MASK)
 }
 
+/** Tickets, invitations and tokens as text (`alg1…`, `ali1…`, `alt1…`). */
+const SECRET_TEXT = /\b(al[git]1)[a-z2-7]{16,}/gi
+
+/** A message without the tickets, invitations and tokens in it: only which kind it was, also when IDs are shown. */
+export function withoutSecrets(text: string): string {
+	return text.replace(SECRET_TEXT, "$1…")
+}
+
 /** A value for display with its IDs hidden (strings in lists and maps too). */
 export function maskIdsIn(v: unknown): unknown {
 	if (typeof v === "string") return maskIds(v)

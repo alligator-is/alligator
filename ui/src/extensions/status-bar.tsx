@@ -18,6 +18,7 @@ import { createStore } from "../core/store.ts"
 import { clock, warnings } from "../services/overview.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
+import { MessageText } from "./node-view.tsx"
 
 const useStyles = makeStyles({
 	item: {
@@ -138,8 +139,8 @@ function HistoryItem() {
 						<div key={`${n.time} ${i}`} className={styles.entry}>
 							{INTENT_ICON[n.intent]}
 							<div className={styles.entryText}>
-								<Body1>{n.title}</Body1>
-								{n.body ? <Caption1>{n.body}</Caption1> : null}
+								<Body1><MessageText text={n.title} /></Body1>
+								{n.body ? <Caption1><MessageText text={n.body} /></Caption1> : null}
 								<Caption1 className={styles.hint}>{new Date(n.time).toLocaleTimeString()}</Caption1>
 							</div>
 						</div>

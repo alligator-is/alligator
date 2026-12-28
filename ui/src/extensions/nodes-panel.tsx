@@ -17,7 +17,7 @@ import {
 } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { IdInput, IdText, SecretArea, SecretInput, idLabel, useHideIds } from "./node-view.tsx"
+import { IdInput, IdText, MessageText, SecretArea, SecretInput, idLabel, useHideIds } from "./node-view.tsx"
 import { NicknameServiceIdentity } from "../core/identities.ts"
 import { NODE_JSON, PathInput } from "./path-input.tsx"
 import { HelpButton } from "./help-view.tsx"
@@ -105,7 +105,7 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 					<Caption1 className={styles.hint}>{r ? t(`run.state.${r.state}`) : t("nodes.remote")}</Caption1>
 				</div>
 				{row.name && peer ? <Caption1 className={styles.peer}><IdText id={peer} keep={6} peer /></Caption1> : null}
-				{r?.error ? <Caption1 className={styles.error}>{t(`error.${r.error.code}`, r.error.params)}</Caption1> : null}
+				{r?.error ? <Caption1 className={styles.error}><MessageText text={t(`error.${r.error.code}`, r.error.params)} /></Caption1> : null}
 				{ways.length > 0 ? (
 					<div className={styles.ways} title={t("nodes.waysHint")}>
 						{ways.map((c) => (

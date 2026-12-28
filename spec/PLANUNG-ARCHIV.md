@@ -4464,7 +4464,7 @@ Herunterladen der Test-Gegenstelle (Rust `mainline` steht nicht in A.3; erlaubt 
 | DQ3 | Soll `"mode": "auto"` einen öffentlichen Knoten wirklich zum Server machen (seine IP wird allen Teilnehmern bekannt)? | Ja, weil die DHT ohne Server nicht funktioniert und ein öffentlicher Knoten seine IP ohnehin im Record zeigt. Wer das nicht will, setzt `client`. |
 | DQ4 | UDP-Erreichbarkeit wird nicht eigens geprüft (12.2 prüft TCP). Ein Server hinter einer Firewall, die UDP sperrt, wird von anderen nie aufgenommen, hält sich aber für Server. | So lassen (die Aufnahme erst nach eigener Probe, DH11, heilt das von selbst); in `admin.status` zusätzlich zählen, wie viele unaufgeforderte Anfragen kamen, damit man es sieht. |
 | DQ5 | Reichen 8 Kontakte pro Antwort und 8 Speicherorte bei `k = 20`? | Ja für den Anfang (BEP 5 nimmt 8, libp2p 20); 4d.6 und 4d.7 messen, ob Suchen scheitern. 4d.6: Mit 21 Servern scheitert keine (DX12). 4d.7: Auch in Kubernetes keine, solange die Server bleiben. Werden alle ersetzt, hälfe auch kein größeres `k`; das löst KU1. **Entschieden: so lassen**, neu fragen erst bei Hunderten von Servern. |
-| DQ6 | Anbieter-Einträge („wer bietet Methode X an“) für die Lastverteilung (12.5)? | Nicht in 4d. Später möglich mit demselben Format (Ziel aus `k_net` und Methodenname), aber das verrät allen Teilnehmern, welche Methoden es gibt. Erst bei Bedarf. |
+| DQ6 | Anbieter-Einträge („wer bietet Methode X an“) für die Lastverteilung (12.5)? | Nicht in 4d. Später möglich mit demselben Format (Ziel aus `k_net` und Methodenname), aber das verrät allen Teilnehmern, welche Methoden es gibt. Erst bei Bedarf. **Verworfen 2026-12-28, Entscheidung des Nutzers:** wird auch später nicht gebaut. Wer den `appKey` kennt, sähe, wer was anbietet, und könnte sich fälschlich als Anbieter eintragen und so Aufrufe und Daten zu sich lenken. |
 | DQ7 | QUIC (Phase 7) braucht ohnehin UDP. Soll die DHT später denselben Port teilen? | Ja, dann über ein Unterscheidungsbyte vor dem Paket (QUIC setzt das oberste Bit des ersten Bytes, die DHT nicht). Jetzt nur den Port nicht anders belegen als nötig (`"port": null`). |
 | DQ8 | Soll ein Knoten im Profil `pq` die DHT-Signaturen hybrid machen (ML-DSA)? | Nein: Die Peer-ID enthält keinen ML-DSA-Schlüssel, und Fälschen führt nur zu einem gescheiterten Handshake (Noise `pq` prüft). Wie beim Adress-Record (2). |
 | DQ9 | Mainline-DHT selbst umsetzen oder Bibliotheken (Rust `mainline`, Go `github.com/anacrolix/dht/v2` mit BEP 44, JS `bittorrent-dht`)? | **Entschieden vom Nutzer (2026-12-21): selbst umsetzen, nur als Client.** **Beim Zusammenführen bestätigt (2026-12-22):** Mainline nur als eigener Schalter, standardmäßig aus; das ersetzt die frühere Festlegung „Mainline-DHT nicht benutzen“. Hauptgrund: Der Eintrag wird mit dem geblindeten Schlüssel signiert (DH22), zu dem es keinen Seed gibt, nur einen Skalar; Rust `mainline` und Go `anacrolix/dht` erwarten nach bisheriger Kenntnis einen normalen Ed25519-Schlüssel aus einem Seed (nicht im Code geprüft; für die Entscheidung nicht mehr nötig), nur JS `bittorrent-dht` nimmt eine eigene Signierfunktion. Dazu: Die Suche aus 4d ist schon da, KRPC ist klein (bencode, vier Anfragen, etwa 400–600 Zeilen pro Sprache); die Bibliotheken bringen einen Server-Modus und große Abhängigkeiten (9.3) und verhalten sich je Sprache anders, gleiche Vektoren wären schwer (wie P2 bei pkarr). Kein Mittelweg mit einer Bibliothek nur in Rust. Rust `mainline` höchstens als Gegenstelle im lokalen Testnetz (Rückfrage vor dem Herunterladen), dazu ein Versuch von Hand gegen die echte DHT. **2026-12-24:** Der Nutzer hat die Bibliothek erlaubt, nur zum Testen; so genutzt in 4d.8 (`interop/mainline-peer`). Der Versuch von Hand ist nicht gemacht. |
@@ -6666,6 +6666,38 @@ Entscheid des Nutzers: Die App bekommt neben Deutsch und Englisch auch Schweizer
   - Die Übersetzungen hat niemand gegengelesen, der die Sprache als Muttersprache spricht.
   - Die Fachwörter sind je Sprache verschieden gewählt, zum Beispiel „Token“: fr „jeton“, it „autorizzazione“, es „permiso“. Vor einer Veröffentlichung sollte man sie gegenlesen lassen.
   - Der Befehl `alligator` (`cli/src/messages.rs`) kann nur Deutsch und Englisch; ob er dieselben Sprachen bekommt, ist offen.
+
+### UZ1 Umzug einer Peer-ID bei Schlüssel- oder Verfahrenswechsel (verworfen 2026-12-28)
+
+**Verworfen, Entscheidung des Nutzers vom 2026-12-28:** wird nicht gebaut. Wer den alten Schlüssel gestohlen hat, könnte den Umzug selbst
+unterschreiben und so die Identität samt Rechten übernehmen; gerade dann, wenn ein neuer Schlüssel nötig ist, hilft er dem Dieb. Es bleibt
+beim Weg von heute: den alten Knoten widerrufen und dem neuen seine Rechte neu geben (SPEC 9.4). Der Text darunter ist die Idee von 2026-12-23.
+
+**Heute:** Ein neuer Schlüssel ergibt immer eine neue Peer-ID (SPEC 1). Das Präfix lässt neue
+Verfahren zu, und das Vertrauen hängt an den Roots. Was andere Knoten zur alten ID verwalten,
+geht aber nicht mit: Tokens aus Einladungen, Gegen-Tokens, eigene Geräte, Einträge in
+`node.json`. Das muss man heute von Hand neu ausstellen lassen.
+
+**Idee:** Der alte Schlüssel signiert „meine neue Peer-ID ist X“ (mit Zeit und Ablauf, im Profil
+`pq` an die ganze neue ID gebunden), die neue ID signiert gegen. Ein Knoten, der der alten ID
+Rechte gegeben hat, kann sie nach der Prüfung übertragen: neue Tokens ausstellen, `node.json`
+anpassen, die alten Tokens widerrufen.
+
+**Offen:**
+
+- Automatisch oder erst nach einer Rückfrage beim Nutzer?
+- **Gestohlener Schlüssel:** Ein Dieb könnte ebenso „umziehen“. Der Umzug taugt also nur, solange
+  der alte Schlüssel gut ist, und gilt nie gegen einen Widerruf. Nach einem Diebstahl bleibt es
+  beim Weg aus SPEC 9.4.
+- **Wer signiert im Profil `pq`?** Ein Peer hat dort Ed25519 und ML-KEM; mit ML-KEM lässt sich
+  nicht signieren. Die Signatur des alten Schlüssels wäre also nur klassisch, und wer Ed25519
+  bricht, könnte Umzüge fälschen. Auswege: nur vor diesem Zeitpunkt nutzen, oder den Umzug nur
+  über eine offene Verbindung der alten ID annehmen (die ist mit ML-KEM authentisiert, SPEC 4.1).
+- Verteilung: direkt an bekannte Peers, im Adress-Record oder über ein Relay. Nur der erste Weg
+  passt zu einer offenen Verbindung.
+
+**Zeitpunkt:** erst, wenn ein Wechsel des Verfahrens absehbar ist, spätestens vor 2030 (Entwurf
+NIST IR 8547: Ed25519 und X25519 ab 2030 veraltet).
 
 ## Weitere Schritte, ohne eigene Nummer
 

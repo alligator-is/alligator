@@ -4,6 +4,7 @@ import {
 } from "@fluentui/react-components"
 import type { ServiceContainer } from "./core/service-container.ts"
 import { AppearanceServiceIdentity, NotificationServiceIdentity, ShellServiceIdentity } from "./core/identities.ts"
+import { MessageText } from "./extensions/node-view.tsx"
 import Shell from "./shell/Shell.tsx"
 import { ServiceContainerContext, useOptionalService, useStore } from "./shell/use-store.ts"
 import { darkTheme, lightTheme } from "./theme.ts"
@@ -14,7 +15,7 @@ function Notifications() {
 	const { dispatchToast } = useToastController(toasterId)
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	useEffect(() => notifications?.notifications.on((n) => dispatchToast(
-		<Toast><ToastTitle>{n.title}</ToastTitle>{n.body ? <ToastBody>{n.body}</ToastBody> : null}</Toast>,
+		<Toast><ToastTitle><MessageText text={n.title} /></ToastTitle>{n.body ? <ToastBody><MessageText text={n.body} /></ToastBody> : null}</Toast>,
 		// short for success, so that piled-up messages do not cover buttons for long
 		{ intent: n.intent, timeout: n.intent === "error" ? 8000 : n.intent === "warning" ? 5000 : 2500 },
 	)), [notifications, dispatchToast])

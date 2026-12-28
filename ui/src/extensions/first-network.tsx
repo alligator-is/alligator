@@ -25,7 +25,7 @@ import { errorText } from "../services/network-service.ts"
 import { I18nServiceIdentity } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { IdText, SecretInput, SecretText } from "./node-view.tsx"
+import { IdText, MessageText, SecretInput, SecretText } from "./node-view.tsx"
 import { PathInput } from "./path-input.tsx"
 import { joinOpen } from "./invites-view.tsx"
 
@@ -285,7 +285,7 @@ function Wizard() {
 	const progress = (
 		<div className={styles.steps} role="list" aria-label={t("wizard.progress")}>
 			{(mode === "restore" ? RESTORE_STEPS : STEPS).map((s) => <div key={s} className={styles.step} role="listitem" data-step={s} data-state={steps[s] ?? "todo"}>{icon(steps[s])}<Body1>{t("wizard.step." + s)}</Body1></div>)}
-			{error ? <Caption1 role="alert" className={styles.error}>{error}</Caption1> : null}
+			{error ? <Caption1 role="alert" className={styles.error}><MessageText text={error} /></Caption1> : null}
 		</div>
 	)
 	const done = result ? (

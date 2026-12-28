@@ -111,6 +111,9 @@ test("notification history: newest first, unread, limit", () => {
 	assert.equal(seen.length, HISTORY_MAX + 5)
 	n.clearHistory()
 	assert.equal(n.history.get().length, 0)
+	const ticket = "alg1" + "abcd2345".repeat(12)
+	n.record({ intent: "warning", title: "not connected", body: `${ticket} not reachable` })
+	assert.equal(n.history.get()[0]?.body, "alg1… not reachable")
 })
 
 test("nicknames: set, cut, remove, kept in the settings", () => {
