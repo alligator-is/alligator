@@ -598,7 +598,15 @@ async fn role_and_port_from_node_json() {
         ..options(1)
     })
     .unwrap();
-    let (n, _dir) = run(json!({ "dht": { "mode": "server" } })).await.unwrap();
+    let server = async || run(json!({ "dht": { "mode": "server" } })).await.unwrap();
+    let (mut n, mut _dir) = server().await;
+    for _ in 0..5 {
+        if n.dht_port_taken.is_none() {
+            break;
+        }
+        stop_node(&n).await; // another test took the port meanwhile
+        (n, _dir) = server().await;
+    }
     let tcp = tcp_port(&n);
     assert_eq!((n.dht_port, n.dht_port_taken), (Some(tcp), None));
     assert_eq!(n.discovery, ["dht"]);

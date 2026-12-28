@@ -5,12 +5,13 @@
 //! - Own record: addresses from `announce`, otherwise the public ones from `listen`;
 //!   `seq = max(now, last + 1)`; renewed after ¾ of the `ttl` and when addresses change.
 //! - `$lookup([peer-id])`: every admitted peer gets the own record; foreign ones only
-//!   with the right `$lookup`. Without a stored record the node asks a directly
-//!   connected peer for that peer's own record (one hop, no further).
+//!   with the right `$lookup`. The node asks a directly connected peer for that peer's own
+//!   record (one hop, no further); without a connection it answers with the stored one.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use crate::addrrecord::{
     AddressBook, AddressRecord, AddressRecordError, PutResult, create_address_record,
@@ -23,6 +24,10 @@ use crate::multiaddr::{MA_DNS, MA_DNS4, MA_DNS6, MA_IP4, MA_IP6, MA_UNIX, multia
 
 /// Default ttl of the own record in seconds.
 pub const OWN_RECORD_TTL: u64 = 3600;
+/// So long the record of a connected peer counts after it was asked for it (PLANUNG CI33).
+pub const LOOKUP_FRESH: Duration = Duration::from_secs(1);
+/// So long `$lookup` waits for a connected peer whose record is already stored.
+pub const LOOKUP_ASK: Duration = Duration::from_secs(2);
 /// At most this many records in one answer of `$lookup`.
 pub const MAX_LOOKUP_RECORDS: usize = 16;
 
@@ -146,7 +151,14 @@ struct LookupState {
     own: Option<(Vec<u8>, Vec<Vec<u8>>)>,
     own_seq: u64,
     /// open connections by peer ID, for the one hop
-    conns: HashMap<Vec<u8>, Vec<Weak<crate::rpc::RpcInner>>>,
+    conns: HashMap<Vec<u8>, Vec<LookupConn>>,
+}
+
+/// An open connection and when the last question over it ended (ms).
+#[derive(Clone)]
+struct LookupConn {
+    conn: Weak<crate::rpc::RpcInner>,
+    asked: u64,
 }
 
 /// State for `$lookup` of a node; shared by all connections.
@@ -222,13 +234,14 @@ pub fn renew_own_record(l: &Lookup, now_ms: u64) -> Result<(Vec<u8>, u64), Addre
 
 pub(crate) fn lookup_conn_opened(l: &Lookup, peer: &PeerId, c: Weak<crate::rpc::RpcInner>) {
     let mut st = l.state.lock().unwrap();
+    let c = LookupConn { conn: c, asked: 0 };
     st.conns.entry(peer.0.clone()).or_default().push(c);
 }
 
 pub(crate) fn lookup_conn_closed(l: &Lookup, peer: &PeerId, c: *const crate::rpc::RpcInner) {
     let mut st = l.state.lock().unwrap();
     if let Some(v) = st.conns.get_mut(&peer.0) {
-        v.retain(|w| w.as_ptr() != c);
+        v.retain(|x| x.conn.as_ptr() != c);
         if v.is_empty() {
             st.conns.remove(&peer.0);
         }
@@ -270,8 +283,9 @@ pub fn take_lookup_result(
     get_address_record(book, peer, now_ms).map(|(_, r)| r)
 }
 
-/// Answer to `$lookup(peer)`: the own record; otherwise (only with `may_others`) the
-/// stored one, and without such one the own record of a directly connected peer.
+/// Answer to `$lookup(peer)`: the own record; otherwise (only with `may_others`) that of a directly
+/// connected peer, asked anew at most once a second, because its addresses change (e.g. once it has
+/// a reservation at this relay); without a connection or an answer the stored one.
 pub async fn lookup_answer(l: &Lookup, peer: &PeerId, may_others: bool) -> Vec<Value> {
     if *peer == l.identity.peer_id {
         return own_record(l, now_ms())
@@ -281,9 +295,8 @@ pub async fn lookup_answer(l: &Lookup, peer: &PeerId, may_others: bool) -> Vec<V
     if !may_others {
         return vec![];
     }
-    if let Some((rec, _)) = get_address_record(&mut l.book.lock().unwrap(), peer, now_ms()) {
-        return vec![Value::Bytes(rec)];
-    }
+    let stored = || get_address_record(&mut l.book.lock().unwrap(), peer, now_ms());
+    let known = stored();
     let conns: Vec<_> = l
         .state
         .lock()
@@ -292,27 +305,51 @@ pub async fn lookup_answer(l: &Lookup, peer: &PeerId, may_others: bool) -> Vec<V
         .get(&peer.0)
         .cloned()
         .unwrap_or_default();
-    for w in conns {
-        let Some(c) = w.upgrade() else { continue };
-        if !crate::rpc::rpc_may_send(&c) {
-            continue; // responder's send block: do not wait
+    // responder's send block: do not wait
+    let conns: Vec<_> = conns
+        .into_iter()
+        .filter_map(|x| Some((x.conn.upgrade()?, x.asked)))
+        .filter(|(c, _)| crate::rpc::rpc_may_send(c))
+        .collect();
+    let (now, fresh) = (now_ms(), LOOKUP_FRESH.as_millis() as u64);
+    if known.is_some() && conns.iter().all(|x| now.abs_diff(x.1) < fresh) {
+        return known.map(|x| Value::Bytes(x.0)).into_iter().collect();
+    }
+    let ask = async {
+        for (c, _) in &conns {
+            let args = vec![Value::Bytes(peer.0.clone())];
+            let asked = Asked { l, peer, c };
+            let res = crate::rpc::invoke(c, crate::manifest::METHOD_LOOKUP, args).await;
+            drop(asked);
+            let Ok(res) = res else { continue };
+            if take_lookup_result(&mut l.book.lock().unwrap(), peer, &res, now_ms()).is_some() {
+                break;
+            }
         }
-        let Ok(res) = crate::rpc::invoke(
-            &c,
-            crate::manifest::METHOD_LOOKUP,
-            vec![Value::Bytes(peer.0.clone())],
-        )
-        .await
-        else {
-            continue;
-        };
-        let mut book = l.book.lock().unwrap();
-        take_lookup_result(&mut book, peer, &res, now_ms());
-        if let Some((rec, _)) = get_address_record(&mut book, peer, now_ms()) {
-            return vec![Value::Bytes(rec)];
+    };
+    if known.is_some() {
+        let _ = tokio::time::timeout(LOOKUP_ASK, ask).await;
+    } else {
+        ask.await;
+    }
+    stored().map(|x| Value::Bytes(x.0)).into_iter().collect()
+}
+
+/// A question to a connected peer; notes its end when dropped, also after a timeout.
+struct Asked<'a> {
+    l: &'a Lookup,
+    peer: &'a PeerId,
+    c: &'a Arc<crate::rpc::RpcInner>,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        let mut st = self.l.state.lock().unwrap();
+        let conns = st.conns.get_mut(&self.peer.0).into_iter().flatten();
+        for x in conns.filter(|x| x.conn.as_ptr() == Arc::as_ptr(self.c)) {
+            x.asked = now_ms();
         }
     }
-    vec![]
 }
 
 fn now_ms() -> u64 {

@@ -142,6 +142,36 @@ async fn dial(seed: &'static [u8; 32], to: &Node, lookup: Option<Arc<Lookup>>) -
     )
 }
 
+/// A connected peer is asked again, so new addresses count at once (CI33).
+#[tokio::test]
+async fn asks_again() {
+    let b = start_node(&S2, &[]).await;
+    let c = start_node(&S3, &[]).await;
+    let cb = dial(&S3, &b, Some(c.lookup.clone())).await;
+    lookup_peer(&cb, &b.id).await.unwrap();
+    let a = dial(&S1, &b, None).await;
+    let addrs = async || {
+        let recs = lookup_peer(&a, &c.id).await.unwrap();
+        parse_address_record(&recs[0]).unwrap().addrs.len()
+    };
+    let wait = async || tokio::time::sleep(LOOKUP_FRESH + Duration::from_millis(50)).await;
+    assert_eq!(
+        addrs().await,
+        0,
+        "before C has its reservation at the relay"
+    );
+    let public = parse_multiaddr("/ip4/203.0.113.9/tcp/1").unwrap();
+    set_announce(&c.lookup, vec![public]);
+    wait().await;
+    assert_eq!(addrs().await, 1);
+    set_announce(&c.lookup, vec![]);
+    assert_eq!(addrs().await, 1, "within a second the stored one");
+    close_rpc(&cb);
+    wait().await;
+    assert_eq!(addrs().await, 1, "C is gone: the stored one");
+    close_rpc(&a);
+}
+
 #[tokio::test]
 async fn one_hop() {
     let b = start_node(&S2, &[]).await;

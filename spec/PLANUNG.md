@@ -1533,6 +1533,11 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Relay. Der Router von A kannte noch die alte Verbindung vom selben Port und schickte die neue deshalb falsch weiter. Wie lange er sie behält, hängt davon ab, ob das Ende der alten bei ihm ankommt:
   sonst bis zu 5 min nach dem letzten Paket, hier gemessen 132 s. Der zweite Versuch nach 3 min kam dann noch zu früh, und weil nur die ersten 3 min als „nach dem Wechsel“ galten, folgte der dritte
   erst nach 30 min. Jetzt sind es 6 min, der dritte Versuch kommt also nach etwa 6 min (NW3). Der Test wartet so lange. SPEC 12.1, 0.193.
+- **CI33 Derselbe Lauf, „keep sym: A rust hält B ts“ (2026-12-28, behoben):** A fand B 20 s lang nicht und wäre auch danach noch lange ohne Verbindung geblieben. Was zum
+  Log passt: A fragte das Relay nach B, kaum dass B dort verbunden war. Da hatte B noch keine Reservierung, sein Record war also leer. Das Relay speicherte ihn und antwortete
+  auf jede weitere Frage damit, bis er nach einer Stunde ablief. Dasselbe galt für jeden verbundenen Peer, dessen Adressen sich ändern. Jetzt fragt der Knoten einen verbundenen Peer
+  neu, höchstens einmal in der Sekunde, und nimmt den gespeicherten Record nur, wenn keine Antwort kommt. Auf einem schnellen Rechner war die Reservierung immer vor der Frage
+  da; die Tests stellen die Reihenfolge deshalb selbst her, in allen drei Sprachen. SPEC 7.1, 0.196.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

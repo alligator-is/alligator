@@ -5,7 +5,7 @@
  * - Own record: addresses from `announce`, otherwise the public ones from `listen`;
  *   `seq = max(now, last + 1)`; renewed after ¾ of the `ttl` and when addresses change.
  * - `$lookup([peer-id])`: every admitted peer gets the own record; foreign ones only
- *   with the right `$lookup`. Without a stored record the node asks a directly
+ *   with the right `$lookup`. For these, even with a stored record, the node asks a directly
  *   connected peer for that peer's own record (one hop, no further).
  * - Same as go/lookup.go and rust/src/lookup.rs, checked with vectors/lookup.json.
  */
@@ -18,6 +18,10 @@ import { installRpcParts } from "./rpc.ts";
 
 /** Default ttl of the own record in seconds. */
 export const OWN_RECORD_TTL_S = 3600;
+/** So long the record of a connected peer counts after it was asked for it (PLANUNG CI33). */
+export const LOOKUP_FRESH_MS = 1000;
+/** So long `$lookup` waits for a connected peer whose record is already stored. */
+export const LOOKUP_ASK_MS = 2000;
 /** At most this many records in a response of `$lookup` (SPEC 7.1: `[* address-record]`). */
 export const MAX_LOOKUP_RECORDS = 16;
 
@@ -101,7 +105,13 @@ export type Lookup = {
  * What `$lookup` needs from a connection: peer ID, a query to the peer and whether the
  * node may already send there (as responder only after the first message, SPEC 4).
  */
-export type LookupConn = { peer: PeerId; ask: (peer: PeerId) => Promise<Value>; ready: () => boolean };
+export type LookupConn = {
+	peer: PeerId;
+	ask: (peer: PeerId, signal?: AbortSignal) => Promise<Value>;
+	ready: () => boolean;
+	/** When the last question over it ended (ms). */
+	asked?: number;
+};
 
 export function createLookup(identity: Identity, book: AddressBook, announce: Uint8Array[], opts: { ttlS?: number; withStaticEk?: boolean } = {}): Lookup {
 	return { identity, book, announce: [...announce], ttlS: opts.ttlS ?? OWN_RECORD_TTL_S, withStaticEk: opts.withStaticEk ?? false, conns: new Map() };
@@ -182,25 +192,30 @@ export function takeLookupResult(book: AddressBook, peer: PeerId, result: Value,
 }
 
 /**
- * Answer to `$lookup(peer)`: the own record; otherwise (only if `mayOthers`) the
- * stored one, and without such a one the own record of a directly connected peer.
+ * Answer to `$lookup(peer)`: the own record; otherwise (only if `mayOthers`) that of a directly
+ * connected peer, asked anew at most once a second, because its addresses change (e.g. once it has
+ * a reservation at this relay); without a connection or an answer the stored one.
  */
 export async function lookupAnswer(l: Lookup, peer: PeerId, mayOthers: boolean, nowMs = Date.now()): Promise<Uint8Array[]> {
 	if (equalBytes(peer, l.identity.peerId)) return [ownRecord(l, nowMs)];
 	if (!mayOthers) return [];
 	const known = getAddressRecord(l.book, peer, nowMs);
-	if (known) return [known.rec];
-	for (const c of l.conns.get(toHex(peer)) ?? []) {
-		if (!c.ready()) continue; // send lock of the responder: do not wait
+	// send lock of the responder: do not wait
+	const conns = [...(l.conns.get(toHex(peer)) ?? [])].filter((c) => c.ready());
+	if (known && conns.every((c) => Math.abs(nowMs - (c.asked ?? 0)) < LOOKUP_FRESH_MS)) return [known.rec];
+	const late = known && AbortSignal.timeout(LOOKUP_ASK_MS);
+	for (const c of conns) {
+		let found: AddressRecord | undefined;
 		try {
-			takeLookupResult(l.book, peer, await c.ask(peer), Date.now());
+			found = takeLookupResult(l.book, peer, await c.ask(peer, late), Date.now());
 		} catch {
-			continue; // next connection
+			// next connection
 		}
-		const r = getAddressRecord(l.book, peer, Date.now());
-		if (r) return [r.rec];
+		c.asked = Date.now();
+		if (found || late?.aborted) break;
 	}
-	return [];
+	const r = getAddressRecord(l.book, peer, Date.now());
+	return r ? [r.rec] : [];
 }
 
 // the call layer answers `$lookup` only through here (WS21)

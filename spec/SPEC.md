@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.195)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.196)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2600,10 +2600,12 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   beantwortet. Den **eigenen** Record bekommt jeder Peer, der den Knoten aufrufen darf
   (im geschlossenen Modus erst nach der Zulassung); fremde Records nur mit dem Recht
   `$lookup` (`right("$lookup")` oder ein passendes `right_prefix`, 8.3; sonst `ERROR 403`
-  und ein Eintrag `forbidden` im Audit-Log, zu lange geprüft wie in 8.5). Der
-  Knoten antwortet mit dem gespeicherten Record (2). Hat er keinen und ist der gesuchte
-  Peer direkt mit ihm verbunden, fragt er diesen nach dessen eigenem Record, übernimmt
-  ihn und gibt ihn weiter (**ein Hop**, nie weiter). Dafür kommen nur Verbindungen in
+  und ein Eintrag `forbidden` im Audit-Log, zu lange geprüft wie in 8.5). Ist der gesuchte
+  Peer direkt mit dem Knoten verbunden, fragt er diesen nach dessen eigenem Record, übernimmt
+  ihn und gibt ihn weiter (**ein Hop**, nie weiter). Das tut er auch, wenn er schon einen Record
+  gespeichert hat (2), denn die Adressen ändern sich, z. B. sobald der Peer eine Reservierung beim Relay hat;
+  dann aber höchstens einmal in der Sekunde und mit höchstens 2 s Wartezeit (seit 0.196, PLANUNG CI33). Kommt
+  keine Antwort oder ist der Peer nicht verbunden, gilt der gespeicherte. Gefragt wird nur über Verbindungen in
   Frage, auf denen er schon senden darf (Responder erst nach der ersten
   Transportnachricht des Initiators, 4); sonst wartete die Frage bis zur Frist. Ohne
   Record ist das Ergebnis `[]`. Der Empfänger prüft jeden Record (2) und nimmt nur den

@@ -9,7 +9,7 @@ import { toHex } from "./bytes.ts";
 import { loadNodeConfig } from "./config.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { addrScope, createLookup, dialableForeignAddrs, ownRecord, publishableAddrs, setAnnounce, takeLookupResult } from "./lookup.ts";
+import { addrScope, createLookup, dialableForeignAddrs, LOOKUP_ASK_MS, LOOKUP_FRESH_MS, lookupAnswer, lookupConnOpened, ownRecord, publishableAddrs, setAnnounce, takeLookupResult } from "./lookup.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { connectAddrs } from "./dial.ts";
 import { nodeFromConfig } from "./node.ts";
@@ -98,6 +98,44 @@ test("$lookup: A finds C via B (one hop), addresses filtered", async (t) => {
 	assert.deepEqual(parseAddressRecord((await lookupPeer(a, b.id))[0]!).peerId, b.id);
 	assert.deepEqual(await lookupPeer(a, createIdentity(seed(9), "classic").peerId), []);
 	await assert.rejects(lookupPeer(a, new Uint8Array(3)), (e) => isCallError(e) && e.callCode === 400);
+});
+
+test("$lookup: a connected peer is asked again, so new addresses count at once (CI33)", async (t) => {
+	const b = await startNode(t, 2, []);
+	const c = await startNode(t, 3, []);
+	const cb = await dial(c, 3, b);
+	await lookupPeer(cb, b.id);
+	const a = await dial(undefined, 1, b);
+	t.after(() => closeRpc(a));
+	const addrs = async () => parseAddressRecord((await lookupPeer(a, c.id))[0]!).addrs.map(multiaddrText);
+	// A asks before C has its reservation at the relay: a record without addresses
+	assert.deepEqual(await addrs(), []);
+	setAnnounce(c.cfg.lookup!, [parseMultiaddr("/ip4/203.0.113.9/tcp/1")]);
+	assert.deepEqual(await addrs(), [], "within a second the stored one");
+	await new Promise((r) => setTimeout(r, LOOKUP_FRESH_MS + 50));
+	assert.deepEqual(await addrs(), ["/ip4/203.0.113.9/tcp/1"]);
+	// C is gone: the stored one
+	closeRpc(cb);
+	await cb.done;
+	await new Promise((r) => setTimeout(r, 50));
+	assert.deepEqual(await addrs(), ["/ip4/203.0.113.9/tcp/1"]);
+});
+
+test("$lookup: a connected peer that does not answer costs 2 s at most, once a second (CI33)", async () => {
+	const c = createIdentity(seed(3), "classic");
+	const l = createLookup(createIdentity(seed(2), "classic"), createAddressBook(), []);
+	const rec = createAddressRecord(c, [parseMultiaddr("/ip4/203.0.113.9/tcp/1")], 3600, Date.now());
+	assert.ok(takeLookupResult(l.book, c.peerId, [rec], Date.now()));
+	let asked = 0;
+	lookupConnOpened(l, { peer: c.peerId, ask: (_, signal) => (asked++, new Promise((_, no) => signal!.addEventListener("abort", () => no(new Error("late"))))), ready: () => true });
+	const alive = setTimeout(() => {}, 10_000);
+	const t0 = Date.now();
+	assert.deepEqual(await lookupAnswer(l, c.peerId, true), [rec]);
+	clearTimeout(alive);
+	const ms = Date.now() - t0;
+	assert.ok(ms >= LOOKUP_ASK_MS - 50 && ms < LOOKUP_ASK_MS + 1500, `${ms} ms`);
+	assert.deepEqual(await lookupAnswer(l, c.peerId, true), [rec]);
+	assert.equal(asked, 1);
 });
 
 test("$lookup: loopback from foreign records is not dialed", async (t) => {

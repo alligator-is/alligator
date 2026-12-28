@@ -132,6 +132,61 @@ func dialLookup(t *testing.T, seed []byte, from *lookupNode, to *lookupNode) *RP
 	return c
 }
 
+// A connected peer is asked again, so new addresses count at once (CI33).
+func TestLookupAsksAgain(t *testing.T) {
+	ctx := context.Background()
+	b, c := startLookupNode(t, 2, nil), startLookupNode(t, 3, nil)
+	cb := dialLookup(t, c.seed, c, b)
+	if _, err := LookupPeer(ctx, cb, b.id.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	a := dialLookup(t, seedOf(1), nil, b)
+	addrs := func(step string, want int) {
+		t.Helper()
+		recs, err := LookupPeer(ctx, a, c.id.PeerID)
+		if err != nil || len(recs) != 1 {
+			t.Fatalf("%s: %v %v", step, recs, err)
+		}
+		if r, err := ParseAddressRecord(recs[0]); err != nil || len(r.Addrs) != want {
+			t.Fatalf("%s: %v %v", step, r.Addrs, err)
+		}
+	}
+	addrs("before C has its reservation at the relay", 0)
+	SetAnnounce(c.rpc.Lookup, mas(t, []string{"/ip4/203.0.113.9/tcp/1"}))
+	time.Sleep(LookupFresh + 50*time.Millisecond)
+	addrs("after it", 1)
+	SetAnnounce(c.rpc.Lookup, nil)
+	addrs("within a second the stored one", 1)
+	CloseRPC(cb)
+	time.Sleep(LookupFresh + 50*time.Millisecond)
+	addrs("C is gone: the stored one", 1)
+}
+
+// A connected peer that does not answer costs 2 s at most, once a second (CI33).
+func TestLookupSilentPeer(t *testing.T) {
+	c, asked := mustID(t, seedOf(3)), 0
+	l := NewLookup(mustID(t, seedOf(2)), NewAddressBook(0), nil, 0)
+	rec, err := CreateAddressRecord(c, mas(t, []string{"/ip4/203.0.113.9/tcp/1"}), 3600, nowMs(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	PutAddressRecord(l.Book, rec, nowMs())
+	lookupConnOpened(l, &LookupConn{Peer: c.PeerID, Ready: func() bool { return true }, Ask: func(ctx context.Context, _ PeerID) (any, error) {
+		asked++
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}})
+	t0 := time.Now()
+	for range 2 {
+		if recs, err := LookupAnswer(context.Background(), l, c.PeerID, true); err != nil || len(recs) != 1 {
+			t.Fatal(recs, err)
+		}
+	}
+	if d := time.Since(t0); asked != 1 || d < LookupAsk || d > LookupAsk+1500*time.Millisecond {
+		t.Fatal(asked, d)
+	}
+}
+
 func TestLookupOneHop(t *testing.T) {
 	ctx := context.Background()
 	b := startLookupNode(t, 2, nil)

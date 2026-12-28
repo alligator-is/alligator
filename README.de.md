@@ -1048,3 +1048,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   nicht, sonst ändert sich nichts. SPEC 0.194.
 - Apps in `alligator dev` (DA, 2026-12-28): Der Befehl startet die Apps eines Projekts zusammen mit den Services und nach jeder Änderung neu. Die Einladung, die eine
   App beim ersten Start braucht, holt er selbst. Ohne App ändert sich nichts, am Protokoll auch nicht. SPEC 0.195.
+- Peers sofort finden (CI33, 2026-12-28): Wer gleich nach dem Start eines Knotens beim Relay nach ihm fragte, bekam bis zu eine Stunde lang veraltete Adressen und fand ihn oft
+  nicht. Das Relay fragt den verbundenen Knoten jetzt jedes Mal neu. Es genügt, das Relay zu aktualisieren; alte und neue Knoten verstehen sich. SPEC 0.196.

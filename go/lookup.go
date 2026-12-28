@@ -7,7 +7,7 @@ package alligator
 //   - Own record: addresses from announce, otherwise the public ones from listen;
 //     seq = max(now, last + 1); new after ¾ of the ttl and when addresses change.
 //   - $lookup([peer-id]): every admitted peer gets the own record; foreign ones only
-//     with the right "$lookup". Without a stored record the node asks a directly
+//     with the right "$lookup". For these, even with a stored record, the node asks a directly
 //     connected peer for its own record (one hop, not further).
 
 import (
@@ -21,6 +21,13 @@ import (
 
 // OwnRecordTTL is the default ttl of the own record in seconds.
 const OwnRecordTTL = 3600
+
+const (
+	// LookupFresh is how long the record of a connected peer counts after it was asked for it (PLANUNG CI33).
+	LookupFresh = time.Second
+	// LookupAsk is how long $lookup waits for a connected peer whose record is already stored.
+	LookupAsk = 2 * time.Second
+)
 
 // MaxLookupRecords is the largest number of records in an answer of $lookup.
 const MaxLookupRecords = 16
@@ -146,6 +153,7 @@ type LookupConn struct {
 	Peer  PeerID
 	Ask   func(ctx context.Context, peer PeerID) (any, error)
 	Ready func() bool
+	asked uint64 // when the last question over it ended (ms); under Lookup.mu
 }
 
 // Lookup is the state for $lookup of a node; shared by all connections.
@@ -279,9 +287,9 @@ func TakeLookupResult(book *AddressBook, peer PeerID, result any, nowMs uint64) 
 
 func nowMs() uint64 { return uint64(time.Now().UnixMilli()) }
 
-// LookupAnswer is the answer to $lookup(peer): the own record; otherwise (only with
-// mayOthers) the stored one, and without such one the own record of a directly
-// connected peer.
+// LookupAnswer is the answer to $lookup(peer): the own record; otherwise (only with mayOthers)
+// that of a directly connected peer, asked anew at most once a second, because its addresses change
+// (e.g. once it has a reservation at this relay); without a connection or an answer the stored one.
 func LookupAnswer(ctx context.Context, l *Lookup, peer PeerID, mayOthers bool) ([]any, error) {
 	if peer == l.Identity.PeerID {
 		rec, _, err := OwnRecord(l, nowMs())
@@ -293,24 +301,40 @@ func LookupAnswer(ctx context.Context, l *Lookup, peer PeerID, mayOthers bool) (
 	if !mayOthers {
 		return []any{}, nil
 	}
-	if rec, _, ok := GetAddressRecord(l.Book, peer, nowMs()); ok {
-		return []any{rec}, nil
-	}
+	known, _, ok := GetAddressRecord(l.Book, peer, nowMs())
 	l.mu.Lock()
 	conns := slices.Clone(l.conns[peer])
 	l.mu.Unlock()
+	// send lock of the responder: do not wait
+	conns = slices.DeleteFunc(conns, func(c *LookupConn) bool { return !c.Ready() })
+	now, fresh := nowMs(), true
+	l.mu.Lock()
 	for _, c := range conns {
-		if !c.Ready() {
-			continue // send lock of the responder: do not wait
+		fresh = fresh && now-c.asked < uint64(LookupFresh.Milliseconds())
+	}
+	l.mu.Unlock()
+	if ok && fresh {
+		return []any{known}, nil
+	}
+	if ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, LookupAsk)
+		defer cancel()
+	}
+	for _, c := range conns {
+		found := false
+		if res, err := c.Ask(ctx, peer); err == nil {
+			_, found = TakeLookupResult(l.Book, peer, res, nowMs())
 		}
-		res, err := c.Ask(ctx, peer)
-		if err != nil {
-			continue
+		l.mu.Lock()
+		c.asked = nowMs()
+		l.mu.Unlock()
+		if found || ctx.Err() != nil {
+			break
 		}
-		TakeLookupResult(l.Book, peer, res, nowMs())
-		if rec, _, ok := GetAddressRecord(l.Book, peer, nowMs()); ok {
-			return []any{rec}, nil
-		}
+	}
+	if rec, _, ok := GetAddressRecord(l.Book, peer, nowMs()); ok {
+		return []any{rec}, nil
 	}
 	return []any{}, nil
 }

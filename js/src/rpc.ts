@@ -311,7 +311,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 	};
 	if (mayInitiate(sc)) c.setLive();
 	if (c.lookup && c.peer) {
-		c.lookupConn = { peer: c.peer, ask: (p) => invoke(c, METHOD.lookup, [p]), ready: () => !c.closed && mayInitiate(c.sc) };
+		c.lookupConn = { peer: c.peer, ask: (p, signal) => invoke(c, METHOD.lookup, [p], signal), ready: () => !c.closed && mayInitiate(c.sc) };
 		part("lookup").lookupConnOpened(c.lookup, c.lookupConn);
 	}
 	if (c.admitted) auditOpen(c); // open mode and the local transport admit at once
