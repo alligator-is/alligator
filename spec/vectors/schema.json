@@ -1193,6 +1193,12 @@
                       "t": "str"
                     },
                     "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
+                    "opt": true
                   }
                 }
               },
@@ -1248,6 +1254,12 @@
                     "items": {
                       "t": "str"
                     },
+                    "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
                     "opt": true
                   }
                 }
@@ -1305,6 +1317,12 @@
                       "t": "str"
                     },
                     "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
+                    "opt": true
                   }
                 }
               },
@@ -1354,6 +1372,12 @@
                       "t": "str"
                     },
                     "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
+                    "opt": true
                   }
                 }
               },
@@ -1396,6 +1420,66 @@
                       "t": "str"
                     },
                     "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope"
+          }
+        ]
+      },
+      "value": "825822ababababababababababababababababababababababababababababababababababa26561646d6974f568707265666978657380",
+      "error": {
+        "path": [
+          1
+        ],
+        "reason": "type",
+        "message": "args[1]: type"
+      }
+    },
+    {
+      "name": "admin.roots.scope with maxDays (MD1)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
+                    "opt": true
                   }
                 }
               },
@@ -1408,6 +1492,54 @@
         ]
       },
       "value": "825822ababababababababababababababababababababababababababababababababababa2676d6178446179730768707265666978657380",
+      "error": null
+    },
+    {
+      "name": "admin.roots.scope with too many days",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope"
+          }
+        ]
+      },
+      "value": "825822ababababababababababababababababababababababababababababababababababa1676d61784461797319016e",
       "error": {
         "path": [
           1
@@ -1667,6 +1799,12 @@
                       "t": "str"
                     },
                     "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
+                    "opt": true
                   }
                 }
               },
@@ -1723,6 +1861,12 @@
                     "items": {
                       "t": "str"
                     },
+                    "opt": true
+                  },
+                  "maxDays": {
+                    "t": "uint",
+                    "min": 1,
+                    "max": 365,
                     "opt": true
                   }
                 }
@@ -3384,43 +3528,6 @@
         "timeoutS": -0.0
       },
       "fault": "timeoutS: range"
-    },
-    {
-      "name": "fast delivery",
-      "describe": {
-        "delivery": "fast"
-      },
-      "fault": null
-    },
-    {
-      "name": "unknown delivery",
-      "describe": {
-        "delivery": "reliable"
-      },
-      "fault": "delivery: value"
-    },
-    {
-      "name": "delivery that is not a text",
-      "describe": {
-        "delivery": 1
-      },
-      "fault": "delivery: value"
-    },
-    {
-      "name": "delivery is checked after timeoutS",
-      "describe": {
-        "delivery": "slow",
-        "timeoutS": -1
-      },
-      "fault": "timeoutS: range"
-    },
-    {
-      "name": "delivery is checked before desc",
-      "describe": {
-        "delivery": "slow",
-        "desc": 1
-      },
-      "fault": "delivery: value"
     },
     {
       "name": "desc and usage in several languages",

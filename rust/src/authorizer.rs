@@ -612,8 +612,8 @@ pub fn token_here(
     now: i64,
 ) -> Option<(Vec<u8>, Vec<String>)> {
     let t = az.peers.get(peer)?.iter().find(|t| t.token_ref == r)?;
-    let code = holder_code(az, peer, now);
-    if counted(az, peer, |q| run(az, t, &code, 0, q)) != Outcome::Allow {
+    let code = |at| holder_code(az, peer, at);
+    if counted(az, peer, |q| run_within(az, t, &code, now, q)) != Outcome::Allow {
         return None;
     }
     Some((t.root.clone(), scoped_groups(az, t)))
@@ -785,6 +785,35 @@ fn run(az: &Authorizer, t: &StoredToken, code: &str, extra: u64, q: &mut Questio
     Outcome::Busy
 }
 
+/// This much longer (seconds) than `maxDays` a token may hold: the clocks of the issuer and the node
+/// differ (8.12).
+pub const MAX_DAYS_GRACE_SECS: i64 = 5 * 60;
+
+/// `run` at `now` (seconds), and for a token of a root with `maxDays` (8.12, PLANUNG MD1) once more for
+/// the time after these days: a token that still holds then is valid for too long and counts for
+/// nothing. Asking about a later time instead of reading the expiry: any form of it counts, also in an
+/// added block.
+fn run_within(
+    az: &Authorizer,
+    t: &StoredToken,
+    code: &dyn Fn(i64) -> String,
+    now: i64,
+    q: &mut Question,
+) -> Outcome {
+    let o = run(az, t, &code(now), 0, q);
+    let scope = az.roots.iter().find(|r| r.id == t.root);
+    let days = scope.and_then(|r| r.scope.as_ref()?.max_days);
+    let Some(days) = days.filter(|_| o == Outcome::Allow) else {
+        return o;
+    };
+    let later = now + i64::from(days) * 86_400 + MAX_DAYS_GRACE_SECS;
+    match run(az, t, &code(later), 0, q) {
+        Outcome::Allow => Outcome::Deny,
+        Outcome::Deny => Outcome::Allow,
+        o => o,
+    }
+}
+
 /// Runs `f`, one question about the tokens of `peer`, and counts what it cost: always if a check in
 /// it ended because of time, otherwise from `COSTLY_SHARE` of the time limit on (9.2).
 fn counted<T>(az: &Authorizer, peer: &[u8], f: impl FnOnce(&mut Question) -> T) -> T {
@@ -867,10 +896,12 @@ fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<
 fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts, q: &mut Question) -> Outcome {
     let takeover = is_takeover_method(c.method);
     let root = az.roots.iter().find(|r| r.id == t.root);
-    let facts = call_facts(az, c).filter(|_| !takeover || az.admin_remote);
-    let (Some(root), Some(facts)) = (root, facts) else {
+    let Some(root) = root.filter(|_| !takeover || az.admin_remote) else {
         return Outcome::Deny;
     };
+    if call_facts(az, c).is_none() {
+        return Outcome::Deny;
+    }
     // PLANUNG ZB1, TK1: a restricted root grants direct rights only within its prefixes and group
     // rights only outside admin.* and as access.datalog says; never the takeover methods.
     let scoped;
@@ -886,7 +917,11 @@ fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts, q: &mut Question) -
         None if takeover => STRICT_POLICIES,
         None => POLICIES,
     };
-    run(az, t, &format!("{facts}\n{}\n{policies}", az.local), 0, q)
+    let code = |now| {
+        let facts = call_facts(az, &CallFacts { now, ..*c }).unwrap_or_default();
+        format!("{facts}\n{}\n{policies}", az.local)
+    };
+    run_within(az, t, &code, c.now, q)
 }
 
 /// Decides a call (8.5). Without a token nothing is allowed.
@@ -961,7 +996,7 @@ pub fn peer_groups(
     let (entries, cached) = match az.group_cache.get(peer) {
         Some((entries, until)) if now < *until => (entries.clone(), true),
         _ => {
-            let code = holder_code(az, peer, now);
+            let code = |at| holder_code(az, peer, at);
             let mut entries = Vec::new();
             let mut limited = false;
             counted(az, peer, |q| {
@@ -970,7 +1005,7 @@ pub fn peer_groups(
                     if groups.is_empty() {
                         continue;
                     }
-                    match run(az, t, &code, 0, q) {
+                    match run_within(az, t, &code, now, q) {
                         Outcome::Allow => entries.push((t.root.clone(), groups)),
                         Outcome::Limit | Outcome::Busy => limited = true,
                         Outcome::Deny => {}
@@ -1003,14 +1038,15 @@ pub fn peer_groups(
 /// for `peer` against the roots of this authorizer and pass the group policy with `node` = own
 /// node. Only a hint for the operator: whether a caller accepts them depends on its roots.
 pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i64) -> Vec<String> {
-    let code = holder_code(az, peer, now);
+    let code = |at| holder_code(az, peer, at);
     let mut out = std::collections::BTreeSet::new();
     for b in bundles {
         let Ok(t) = verify_token(az, peer, b, false) else {
             continue;
         };
         let groups = scoped_groups(az, &t);
-        if !groups.is_empty() && counted(az, peer, |q| run(az, &t, &code, 0, q)) == Outcome::Allow {
+        let holds = |q: &mut Question| run_within(az, &t, &code, now, q);
+        if !groups.is_empty() && counted(az, peer, holds) == Outcome::Allow {
             out.extend(groups);
         }
     }

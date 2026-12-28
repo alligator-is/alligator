@@ -29,6 +29,10 @@
  *
  * adds the scenarios for roots with a scope (PLANUNG 68, EL3) the same way.
  *
+ *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --extend-days
+ *
+ * adds the tokens `d_*` and the scenario for `maxDays` of a scope (PLANUNG MD1) the same way.
+ *
  *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --busy
  *
  * adds (or replaces) the token `slow` and the scenario on checks that take too long (PLANUNG HL1,
@@ -435,6 +439,60 @@ if (process.argv.includes("--own-facts")) {
 	old["facts"] = [...(old["facts"] as Array<{ name: string }>).filter((x) => x.name !== name), fact];
 	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
 	for (const m of made) console.log(`${m.name}: ${m.steps.map((x) => ("call" in x ? `${x.call.method}=${(x.expect as { allow: boolean }).allow}` : "expect" in x ? x.expect : "revoke")).join(" ")}`);
+	process.exit(0);
+}
+
+if (process.argv.includes("--extend-days")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as { tokens: Record<string, { token: string }>; scenarios: Array<{ name: string } & Record<string, unknown>>; comment: string[] } & Record<string, unknown>;
+	const DAY = 86_400;
+	const to = (days: number, s = 0) => `check if time($t), $t < ${later(days * DAY + s)};`;
+	const mine = (code: string, blocks: string[] = []) => custom(rootB, `holder(hex:${toHex(P1)}); group("org:x"); ${code}`, blocks);
+	const d: Record<string, Uint8Array> = {
+		// ends exactly at the limit of 7 days and the 5 minutes for the clocks, and one second later
+		d_in: mine(`right("compute.in"); ${to(7, 300)}`),
+		d_out: mine(`right("compute.out"); ${to(7, 301)}`),
+		d_none: mine('right("compute.none");'),
+		// the holder has shortened it with a block of its own
+		d_short: mine(`right("compute.short"); ${to(90)}`, [to(5)]),
+		d_equal: mine(`right("compute.equal"); check if time($t), $t <= ${later(6 * DAY)};`),
+		// an expiry in a text is none
+		d_text: mine(`right("compute.text"); note("${to(5).replaceAll('"', "")}"); ${to(90)}`),
+		// only for one method: the question whether the token holds at all says no both times
+		d_method: mine(`right("compute.method"); check if method("compute.method"); ${to(90)}`),
+	};
+	const scope: RootScope = { prefixes: ["compute."], groups: ["org:x"], maxDays: 7 };
+	const free: RootScope = { prefixes: ["compute."], groups: ["org:x"] };
+	const all = (time: string) => Object.keys(d).map((k) => call("P1", k.replace("d_", "compute."), time));
+	type DStep = [string, string] | ReturnType<typeof call> | { scope: RootScope | null } | { groups: string };
+	const steps: unknown[] = [];
+	const run = async (name: string, plan: DStep[]) => {
+		const az = await createAuthorizer({ profile: "classic", node: NODE, roots: [rootA.rootId, rootB.rootId], access: [], limits: { timeMs: 1000, tokensPerPeer: 8 } });
+		setRootScope(az, rootB.rootId, scope);
+		for (const s of plan) {
+			if (Array.isArray(s)) steps.push({ add: { peer: s[0], token: s[1] }, expect: addToken(az, hexPeer[s[0]]!, { token: d[s[1]]! }) });
+			else if ("groups" in s) steps.push({ groups: { peer: "P1", time: s.groups }, expect: peerGroups(az, P1, new Date(s.groups)) });
+			else if ("scope" in s) {
+				setRootScope(az, rootB.rootId, s.scope);
+				steps.push({ scope: { root: toHex(rootB.rootId), scope: s.scope } });
+			} else steps.push({ call: { peer: s.p, method: s.method, kind: s.kind, args: toHex(encodeValue(s.args)), time: s.time }, expect: shownDecision(authorize(az, { peer: P1, method: s.method, kind: s.kind, args: s.args, now: new Date(s.time) })) });
+		}
+		return { name, profile: "classic", roots: [toHex(rootA.rootId), toHex(rootB.rootId)], scopes: [{ root: toHex(rootB.rootId), scope }], tokensPerPeer: 8, access: "", steps };
+	};
+	const made = await run("Tokens of a root only for so many days (MD1)", [
+		add("P1", "d_out"), add("P1", "d_none"), add("P1", "d_text"), add("P1", "d_method"), { groups: T1 },
+		add("P1", "d_in"), add("P1", "d_short"), add("P1", "d_equal"), { groups: T1 },
+		...all(T1),
+		// a day later two more end within 7 days or have ended
+		...all(later(DAY)), ...all(later(6 * DAY)),
+		{ scope: free }, ...all(T1), { scope }, ...all(T1),
+	]);
+	old.scenarios = [...old.scenarios.filter((x) => x.name !== made.name), made];
+	for (const [k, t] of Object.entries(d)) old.tokens[k] = { token: toHex(t) };
+	const note = "maxDays in a scope (PLANUNG MD1): a token of this root counts only if it ends within so many days and 5 minutes.";
+	if (!old.comment.includes(note)) old.comment.splice(old.comment.length - 1, 0, note);
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	console.log((steps as Array<{ call?: { method: string; time: string }; expect?: { allow?: boolean; groups?: string[] } | string }>).map((x) => (x.call ? `${x.call.time.slice(8, 10)} ${x.call.method}=${(x.expect as { allow: boolean }).allow}` : JSON.stringify(x))).join("\n"));
 	process.exit(0);
 }
 

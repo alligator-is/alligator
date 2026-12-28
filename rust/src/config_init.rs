@@ -2,7 +2,7 @@
 
 use crate::config::{
     ConfigIssue, LIMITS, MAX_ANNOUNCE, MAX_KEEP, MAX_PKARR_RELAYS, MAX_RELAY_USE, MAX_ROOT_GROUPS,
-    MAX_SCOPE_ENTRIES, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, TOP_KEYS,
+    MAX_SCOPE_DAYS, MAX_SCOPE_ENTRIES, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, TOP_KEYS,
 };
 use crate::config_check::check_node_config;
 use crate::config_dht::{
@@ -110,7 +110,8 @@ pub fn node_config_schema() -> J {
                 "id": {"type": "string"},
                 "scope": {"type": ["object", "null"], "additionalProperties": false, "properties": {
                     "prefixes": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SCOPE_ENTRIES, "description": "method prefixes; \"\" = all methods"},
-                    "groups": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_SCOPE_ENTRIES, "description": "groups that count"}}}}}]}},
+                    "groups": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_SCOPE_ENTRIES, "description": "groups that count"},
+                    "maxDays": {"type": "integer", "minimum": 1, "maximum": MAX_SCOPE_DAYS, "description": "a token counts only if it ends within so many days"}}}}}]}},
         "mode": {"enum": ["closed", "open"], "default": "closed", "description": "closed: only peers with a valid token are admitted"},
         "metadata": {"type": "integer", "minimum": 0, "maximum": crate::hello::MAX_METADATA_LEVEL, "default": 1, "description": "metadata protection level: 0 off, 1 padding"},
         "local": {"type": ["string", "boolean", "null"], "description": "local transport for the admin API: path, false (off) or null (default)"},

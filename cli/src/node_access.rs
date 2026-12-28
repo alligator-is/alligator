@@ -17,18 +17,30 @@ fn root_id_arg(s: Option<&String>, io: &Io) -> R<Vec<u8>> {
     parse_root_id_text(&read_arg(s, io)).ok_or_else(|| text("invalid root ID"))
 }
 
-/// Scope from `--prefix` and `--group` (PLANUNG BR11); `None` without either.
-fn scope_args(a: &Args) -> Option<Value> {
+/// Scope from `--prefix`, `--group` (PLANUNG BR11) and `--max-days` (MD1); `None` without any. Only
+/// `--max-days` would be a scope that allows nothing, so it needs one of the others.
+fn scope_args(a: &Args) -> R<Option<Value>> {
     let (prefixes, groups) = (many(a, "prefix"), many(a, "group"));
-    (!prefixes.is_empty() || !groups.is_empty()).then(|| {
-        Value::Map(vec![
-            (Value::Text("prefixes".into()), texts(&prefixes)),
-            (Value::Text("groups".into()), texts(&groups)),
-        ])
-    })
+    let days = one(a, "max-days")?;
+    if prefixes.is_empty() && groups.is_empty() {
+        return match days {
+            Some(_) => Err(fail("usageRoots", p!())),
+            None => Ok(None),
+        };
+    }
+    let mut m = vec![
+        (Value::Text("prefixes".into()), texts(&prefixes)),
+        (Value::Text("groups".into()), texts(&groups)),
+    ];
+    if let Some(d) = days {
+        let d = d.parse::<u16>().map_err(|_| fail("usageRoots", p!()))?;
+        m.push((Value::Text("maxDays".into()), Value::Int(d.into())));
+    }
+    Ok(Some(Value::Map(m)))
 }
 
-/// A line of `node roots ls`: the ID, with a scope its prefixes and groups (`-` = none).
+/// A line of `node roots ls`: the ID, with a scope its prefixes and groups (`-` = none) and the longest
+/// lifetime of its tokens, if there is one.
 fn root_line(info: &Value) -> Option<String> {
     let Value::Map(m) = info else { return None };
     let get = |k: &str| {
@@ -58,8 +70,12 @@ fn root_line(info: &Value) -> Option<String> {
                     .find(|(x, _)| *x == Value::Text(k.into()))
                     .map(|(_, v)| v)
             };
+            let days = match sv("maxDays") {
+                Some(Value::Int(d)) => format!(" max-days={d}"),
+                _ => String::new(),
+            };
             format!(
-                "{}  prefixes={} groups={}",
+                "{}  prefixes={} groups={}{days}",
                 root_id_text(id),
                 list(sv("prefixes")),
                 list(sv("groups"))
@@ -101,7 +117,7 @@ pub(crate) fn roots(a: &Args, io: &mut Io) -> R<()> {
                     )),
                     None => None,
                 };
-                match (pq, scope_args(a)) {
+                match (pq, scope_args(a)?) {
                     (None, None) => {}
                     (Some(k), None) => args.push(k),
                     (k, Some(s)) => {
@@ -114,7 +130,7 @@ pub(crate) fn roots(a: &Args, io: &mut Io) -> R<()> {
             }
             "scope" => {
                 let id = root_id_arg(arg.as_ref(), io)?;
-                let scope = match (flag(a, "all"), scope_args(a)) {
+                let scope = match (flag(a, "all"), scope_args(a)?) {
                     (true, None) => Value::Null,
                     (false, Some(s)) => s,
                     _ => return Err(fail("usageRoots", p!())),

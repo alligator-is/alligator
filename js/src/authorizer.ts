@@ -285,7 +285,7 @@ export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array): boo
 export function setRootScope(az: Authorizer, id: Uint8Array, scope: RootScope | null): boolean {
 	const r = az.roots.find((x) => equalBytes(x.id, id));
 	if (!r) return false;
-	if (scope) r.scope = { prefixes: [...scope.prefixes], groups: [...scope.groups] };
+	if (scope) r.scope = copyScope(scope);
 	else delete r.scope;
 	clearCaches(az);
 	return true;
@@ -294,8 +294,10 @@ export function setRootScope(az: Authorizer, id: Uint8Array, scope: RootScope | 
 /** Scope of a root; `null` = unrestricted or unknown. */
 export function rootScopeOf(az: Authorizer, id: Uint8Array): RootScope | null {
 	const s = az.roots.find((x) => equalBytes(x.id, id))?.scope;
-	return s ? { prefixes: [...s.prefixes], groups: [...s.groups] } : null;
+	return s ? copyScope(s) : null;
 }
+
+const copyScope = (s: RootScope): RootScope => ({ ...s, prefixes: [...s.prefixes], groups: [...s.groups] });
 
 /** The root that signed a stored token. */
 function rootOf(az: Authorizer, id: Uint8Array): Root | undefined {
@@ -455,8 +457,7 @@ export function tokenHere(az: Authorizer, peer: Uint8Array, ref: Uint8Array, now
 	const p = toHex(peer);
 	const r = toHex(ref);
 	const t = az.peers.get(p)?.find((x) => x.ref === r);
-	const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
-	if (!t || counted(az, p, () => run(az, p, t, code)) !== "allow") return undefined;
+	if (!t || counted(az, p, () => runWithin(az, p, t, groupCode(az, p), now)) !== "allow") return undefined;
 	return { root: t.root, groups: scopedGroups(az, t) };
 }
 
@@ -567,6 +568,27 @@ function run(az: Authorizer, p: string, t: Evaluated, code: string, extra = 0, f
 	return "busy";
 }
 
+/** This much longer than `maxDays` a token may hold: the clocks of the issuer and the node differ (8.12). */
+export const MAX_DAYS_GRACE_MS = 5 * 60_000;
+
+/**
+ * `run` at `now`, and for a token of a root with `maxDays` (8.12, PLANUNG MD1) once more for the time
+ * after these days: a token that still holds then is valid for too long and counts for nothing. Asking
+ * about a later time instead of reading the expiry: any form of it counts, also in an added block.
+ */
+function runWithin(az: Authorizer, p: string, t: StoredToken, code: (now: Date) => string, now: Date, full?: boolean): Outcome {
+	const o = run(az, p, t, code(now), 0, full);
+	const days = rootOf(az, t.root)?.scope?.maxDays;
+	if (o !== "allow" || days === undefined) return o;
+	const later = run(az, p, t, code(new Date(now.getTime() + days * DAY_MS + MAX_DAYS_GRACE_MS)), 0, full);
+	return later === "allow" ? "deny" : later === "deny" ? "allow" : later;
+}
+
+const DAY_MS = 86_400_000;
+
+/** The question whether a token of the peer `p` (hex) holds here, whatever it is for. */
+const groupCode = (az: Authorizer, p: string) => (now: Date): string => `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+
 /**
  * Runs `f`, one question about the tokens of the peer `p` (hex), and counts what it cost: always if a
  * check in it ended because of time, otherwise from `COSTLY_SHARE` of the time limit on (9.2). `own` counts
@@ -612,10 +634,9 @@ function runOnce(az: Authorizer, t: Evaluated, code: string, extra: number, time
 
 /** What one token says about a call. */
 function evaluate(az: Authorizer, t: StoredToken, c: CallFacts, full?: boolean): Outcome {
-	const facts = callFacts(az, c);
 	const takeover = isTakeoverMethod(c.method);
 	const root = rootOf(az, t.root);
-	if (!root || facts === undefined || (takeover && !az.adminRemote)) return "deny";
+	if (!root || callFacts(az, c) === undefined || (takeover && !az.adminRemote)) return "deny";
 	let policies = takeover ? STRICT_POLICIES : POLICIES;
 	if (root.scope) {
 		// PLANUNG ZB1, TK1: a restricted root grants direct rights only within its prefixes and group
@@ -624,7 +645,7 @@ function evaluate(az: Authorizer, t: StoredToken, c: CallFacts, full?: boolean):
 		if (!r.direct && r.groups.length === 0) return "deny";
 		policies = scopePolicies(r.direct, r.groups);
 	}
-	return run(az, toHex(c.peer), t, `${facts}\n${az.local}\n${policies}`, 0, full);
+	return runWithin(az, toHex(c.peer), t, (now) => `${callFacts(az, { ...c, now })}\n${az.local}\n${policies}`, c.now, full);
 }
 
 /** `evaluate` for a question of its own: asks the limit before and counts what it cost. */
@@ -717,14 +738,14 @@ export function bundleAllows(az: Authorizer, peer: Uint8Array, t: TokenBundle, m
  */
 export function holdsValidToken(az: Authorizer, peer: Uint8Array, now: Date, calls: Array<Omit<CallFacts, "peer" | "now">> = []): boolean {
 	const p = toHex(peer);
-	const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+	const code = groupCode(az, p);
 	const [full, list] = [isFull(az, p), az.peers.get(p) ?? []];
 	// at least two: a single one may have ended because the computer was busy
 	const [n, ms] = [Math.max(2, Math.floor(BUSY_CHECKS / list.length)), BUSY_WINDOW_MS / BUSY_SHARE / list.length];
 	return list.some((t) => {
 		const own: BusyChecks = { from: 0, n: BUSY_CHECKS - n, ms: BUSY_WINDOW_MS / BUSY_SHARE - ms };
 		const holds = (f: () => Outcome) => !isSpent(own) && counted(az, p, f, own) === "allow";
-		return holds(() => run(az, p, t, code, 0, full)) || calls.some((c) => holds(() => evaluate(az, t, { ...c, peer, now }, full)));
+		return holds(() => runWithin(az, p, t, code, now, full)) || calls.some((c) => holds(() => evaluate(az, t, { ...c, peer, now }, full)));
 	});
 }
 
@@ -750,13 +771,13 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 	} else {
 		entries = [];
 		let limited = false;
-		const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+		const code = groupCode(az, p);
 		const full = isFull(az, p);
 		counted(az, p, () => {
 			for (const st of az.peers.get(p) ?? []) {
 				const groups = scopedGroups(az, st);
 				if (!groups.length) continue;
-				const o = run(az, p, st, code, 0, full);
+				const o = runWithin(az, p, st, code, now, full);
 				if (o === "allow") entries.push({ root: toHex(st.root), groups });
 				else if (o !== "deny") limited = true;
 			}
@@ -778,13 +799,14 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
  * node. Only a hint for the operator: whether a caller accepts them depends on its roots.
  */
 export function heldGroups(az: Authorizer, peer: Uint8Array, bundles: TokenBundle[], now: Date): string[] {
-	const code = `peer(hex:${toHex(peer)});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+	const p = toHex(peer);
+	const code = groupCode(az, p);
 	const out = new Set<string>();
 	for (const b of bundles) {
 		const st = verifyToken(az, peer, b, []);
 		if (typeof st === "string") continue;
 		const groups = scopedGroups(az, st);
-		if (groups.length && counted(az, toHex(peer), () => run(az, toHex(peer), st, code)) === "allow") for (const g of groups) out.add(g);
+		if (groups.length && counted(az, p, () => runWithin(az, p, st, code, now)) === "allow") for (const g of groups) out.add(g);
 	}
 	return [...out].sort();
 }

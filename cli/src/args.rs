@@ -67,6 +67,7 @@ const OPTIONS: &[&str] = &[
     "only",
     "out",
     "peer",
+    "max-days",
     "pq-key",
     "prefix",
     "profile",

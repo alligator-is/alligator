@@ -8,9 +8,10 @@ package alligator
 import (
 	"bytes"
 	"encoding/hex"
-	"fmt"
 	"slices"
 	"time"
+
+	"github.com/eclipse-biscuit/biscuit-go/v2"
 )
 
 // TokenGrant is a right of a peer: Until is when its tokens end, at most the time asked for;
@@ -78,9 +79,9 @@ func (az *Authorizer) evaluate(t *storedToken, c CallFacts, full bool) string {
 	if i < 0 || (takeover && !az.adminRemote) {
 		return "deny"
 	}
-	facts, err := az.callBlock(c)
-	if err != nil {
-		return "deny"
+	facts := func(now time.Time) (biscuit.ParsedBlock, error) {
+		c.Now = now
+		return az.callBlock(c)
 	}
 	local := az.local
 	if takeover {
@@ -93,11 +94,12 @@ func (az *Authorizer) evaluate(t *storedToken, c CallFacts, full bool) string {
 		if !direct && len(groups) == 0 {
 			return "deny"
 		}
+		var err error
 		if local, err = az.scopedPolicies(direct, groups); err != nil {
 			return "deny"
 		}
 	}
-	return az.run(t, facts, local, 0, full)
+	return az.runWithin(t, facts, local, c.Now, full)
 }
 
 // ask is evaluate for a question of its own: it asks the limit before and counts what it cost.
@@ -136,18 +138,14 @@ func bundleAllows(az *Authorizer, peer []byte, t TokenBundle, method string, now
 // may take as long as calls that follow each other, each its part of it, so that a slow one does not hide a
 // good one behind it (9.2, PLANUNG NS13).
 func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFacts) bool {
-	facts, err := parseFacts(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
-	if err != nil {
-		return false
-	}
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	full, list := az.isFull(peer), az.peers[hex.EncodeToString(peer)]
+	full, list, facts := az.isFull(peer), az.peers[hex.EncodeToString(peer)], az.groupFacts(peer, now)
 	return slices.ContainsFunc(list, func(t *storedToken) bool {
 		// at least two: a single one may have ended because the computer was busy
 		own := busyChecks{n: BusyChecks - max(2, BusyChecks/len(list)), took: BusyWindow/BusyShare - BusyWindow/BusyShare/time.Duration(len(list))}
 		holds := func(f func() string) bool { return !isSpent(own) && countedToo(az, peer, &own, f) == "allow" }
-		return holds(func() string { return az.run(t, facts, groupPolicy, 0, full) }) || slices.ContainsFunc(calls, func(c CallFacts) bool {
+		return holds(func() string { return az.runWithin(t, facts, groupPolicy, now, full) }) || slices.ContainsFunc(calls, func(c CallFacts) bool {
 			c.Peer, c.Now = peer, now
 			return holds(func() string { return az.evaluate(t, c, full) })
 		})
@@ -157,15 +155,13 @@ func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFac
 // tokenHere is a token the peer has presented, by its ref, if it holds on this node at now (EL24): its
 // root and the groups it gives here. Without the caches: a decision may be a minute old.
 func tokenHere(az *Authorizer, peer, ref []byte, now time.Time) (root []byte, groups []string, ok bool) {
-	facts, err := parseFacts(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
-	if err != nil {
-		return nil, nil, false
-	}
 	az.mu.Lock()
 	defer az.mu.Unlock()
 	r, list := hex.EncodeToString(ref), az.peers[hex.EncodeToString(peer)]
 	i := slices.IndexFunc(list, func(t *storedToken) bool { return t.ref == r })
-	if i < 0 || counted(az, peer, func() string { return az.run(list[i], facts, groupPolicy, 0, az.isFull(peer)) }) != "allow" {
+	if i < 0 || counted(az, peer, func() string {
+		return az.runWithin(list[i], az.groupFacts(peer, now), groupPolicy, now, az.isFull(peer))
+	}) != "allow" {
 		return nil, nil, false
 	}
 	return bytes.Clone(list[i].root.id), slices.Clone(scopedGroups(list[i])), true

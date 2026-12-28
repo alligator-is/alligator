@@ -441,10 +441,14 @@ fn json_of(v: &Value) -> Result<J, CallError> {
 /// A scope as CBOR value (PLANUNG BR10).
 fn scope_value(s: &RootScope) -> Value {
     let list = |l: &[String]| Value::Array(l.iter().map(|x| text(x)).collect());
-    Value::Map(vec![
+    let mut m = vec![
         (text("prefixes"), list(&s.prefixes)),
         (text("groups"), list(&s.groups)),
-    ])
+    ];
+    if let Some(d) = s.max_days {
+        m.push((text("maxDays"), Value::Int(d.into())));
+    }
+    Value::Map(m)
 }
 
 /// A root entry for `admin.config.get`: text, or `{id, scope}` when restricted (PLANUNG BR1).
@@ -456,11 +460,6 @@ fn root_entry_value(e: &RootEntry) -> Value {
             (text("scope"), scope_value(s)),
         ]),
     }
-}
-
-/// A scope in raw `node.json`.
-fn scope_json(s: &RootScope) -> J {
-    serde_json::json!({"prefixes": s.prefixes, "groups": s.groups})
 }
 
 /// A scope from the admin API (PLANUNG BR10), checked like in `node.json`; `None` = unrestricted.
@@ -551,7 +550,7 @@ fn roots_scope(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
             if raw_root_id(r).as_deref() == Some(t.as_str()) {
                 *r = match &scope {
                     None => J::String(t.clone()),
-                    Some(s) => serde_json::json!({"id": t, "scope": scope_json(s)}),
+                    Some(s) => serde_json::json!({"id": t, "scope": s.to_json()}),
                 };
             }
         }
@@ -609,7 +608,7 @@ pub fn add_node_root(
                 .unwrap_or_default();
             roots.push(match &scope {
                 None => J::String(t.clone()),
-                Some(s) => serde_json::json!({"id": t, "scope": scope_json(s)}),
+                Some(s) => serde_json::json!({"id": t, "scope": s.to_json()}),
             });
             raw.insert("roots".into(), J::Array(roots));
         })?;

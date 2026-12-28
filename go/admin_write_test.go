@@ -425,16 +425,18 @@ func TestRootScopes(t *testing.T) {
 	if c := callCode(admin, "admin.roots.scope", root9, map[any]any{"prefixes": []any{"a b"}}); c != CodeBadRequest {
 		t.Fatal(c)
 	}
-	if c := callCode(admin, "admin.roots.scope", root9, map[any]any{"prefixes": []any{}, "maxDays": uint64(7)}); c != CodeBadRequest {
-		t.Fatal(c)
+	for _, bad := range []map[any]any{{"prefixes": []any{}, "admit": true}, {"prefixes": []any{}, "maxDays": uint64(366)}} {
+		if c := callCode(admin, "admin.roots.scope", root9, bad); c != CodeBadRequest {
+			t.Fatal(bad, c)
+		}
 	}
-	must(t, admin, "admin.roots.scope", root9, map[any]any{"groups": []any{"ops"}})
+	must(t, admin, "admin.roots.scope", root9, map[any]any{"groups": []any{"ops"}, "maxDays": uint64(7)})
 	data, _ := os.ReadFile(filepath.Join(dir, "node.json"))
 	ln, err := LoadNodeConfig(filepath.Join(dir, "node.json"))
 	if err != nil {
 		t.Fatal(err, string(data))
 	}
-	want := []RootEntry{{ID: RootIDText(root7)}, {ID: RootIDText(root9), Scope: &RootScope{Prefixes: []string{}, Groups: []string{"ops"}}}}
+	want := []RootEntry{{ID: RootIDText(root7)}, {ID: RootIDText(root9), Scope: &RootScope{Prefixes: []string{}, Groups: []string{"ops"}, MaxDays: 7}}}
 	if !reflect.DeepEqual(ln.Config.Roots, want) {
 		t.Fatal(ln.Config.Roots)
 	}

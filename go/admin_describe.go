@@ -153,7 +153,7 @@ var AdminDescribe = map[string]map[string]any{
 // scopeOrNull: schema of a scope of a root (PLANUNG BR1, BR10) or null = unrestricted.
 func scopeOrNull(opt bool) sm {
 	names := sm{"t": "array", "items": sm{"t": "str"}, "opt": true}
-	s := sm{"t": "union", "elems": []any{sm{"t": "struct", "fields": sm{"prefixes": names, "groups": names}}, sm{"t": "null"}}, "desc": "scope"}
+	s := sm{"t": "union", "elems": []any{sm{"t": "struct", "fields": sm{"prefixes": names, "groups": names, "maxDays": sm{"t": "uint", "min": 1, "max": MaxScopeDays, "opt": true}}}, sm{"t": "null"}}, "desc": "scope"}
 	if opt {
 		s["opt"] = true
 	}

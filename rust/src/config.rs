@@ -112,6 +112,19 @@ impl ConnectConfig {
 pub struct RootScope {
     pub prefixes: Vec<String>,
     pub groups: Vec<String>,
+    /// A token counts only if it ends within so many days (8.12, PLANUNG MD1); `None` = no such limit.
+    pub max_days: Option<u16>,
+}
+
+impl RootScope {
+    /// The checked form for `node.json`.
+    pub fn to_json(&self) -> J {
+        let mut o = json!({"prefixes": self.prefixes, "groups": self.groups});
+        if let Some(d) = self.max_days {
+            o["maxDays"] = d.into();
+        }
+        o
+    }
 }
 
 /// A root in `roots`: its ID in text form, with a scope only if restricted (PLANUNG BR1).
@@ -126,9 +139,7 @@ impl RootEntry {
     pub fn to_json(&self) -> J {
         match &self.scope {
             None => J::String(self.id.clone()),
-            Some(s) => {
-                json!({"id": self.id, "scope": {"prefixes": s.prefixes, "groups": s.groups}})
-            }
+            Some(s) => json!({"id": self.id, "scope": s.to_json()}),
         }
     }
 }
@@ -140,6 +151,9 @@ pub fn root_ids(roots: &[RootEntry]) -> Vec<String> {
 
 /// At most this many prefixes and groups in a scope (PLANUNG BR3).
 pub const MAX_SCOPE_ENTRIES: usize = 32;
+
+/// Most days in `maxDays` of a scope.
+pub const MAX_SCOPE_DAYS: u16 = 365;
 
 /// Checks a scope (PLANUNG BR3); `null`/missing = unrestricted (`Ok(None)`). Findings go to
 /// `add` with paths below `path`; `Err(())` on an error (the findings say what).
@@ -159,7 +173,7 @@ pub fn check_root_scope(
     };
     let mut ok = true;
     for k in m.keys() {
-        if k != "prefixes" && k != "groups" {
+        if k != "prefixes" && k != "groups" && k != "maxDays" {
             add(
                 &format!("{path}.{k}"),
                 "unknown",
@@ -210,8 +224,23 @@ pub fn check_root_scope(
     };
     let prefixes = names("prefixes", &is_name, &mut ok);
     let groups = names("groups", &crate::balance::is_group_name, &mut ok);
+    let mut max_days = None;
+    if let Some(d) = m.get("maxDays") {
+        match check_int(d, 1, MAX_SCOPE_DAYS.into()) {
+            Ok(n) => max_days = Some(n as u16),
+            Err(code) => {
+                let msg = format!("must be a whole number of days, 1 to {MAX_SCOPE_DAYS}");
+                add(&format!("{path}.maxDays"), code, msg);
+                ok = false;
+            }
+        }
+    }
     if ok {
-        Ok(Some(RootScope { prefixes, groups }))
+        Ok(Some(RootScope {
+            prefixes,
+            groups,
+            max_days,
+        }))
     } else {
         Err(())
     }

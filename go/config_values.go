@@ -205,6 +205,10 @@ func checkInt(v any, lo, hi int64) (int64, string) {
 		}
 	case float64:
 		f = x
+	case uint64: // from the admin API
+		f = float64(x)
+	case int64:
+		f = float64(x)
 	default:
 		return 0, "type"
 	}

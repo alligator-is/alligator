@@ -708,20 +708,20 @@ async fn root_scopes() {
         code(&admin, "admin.roots.scope", vec![b(r9.clone()), wrong]).await,
         400
     );
-    let unknown = Value::Map(vec![
-        (t("prefixes"), arr(vec![])),
-        (t("maxDays"), Value::Int(7)),
-    ]);
-    assert_eq!(
-        code(&admin, "admin.roots.scope", vec![b(r9.clone()), unknown]).await,
-        400
-    );
+    for bad in [("admit", Value::Bool(true)), ("maxDays", Value::Int(366))] {
+        let scope = Value::Map(vec![(t("prefixes"), arr(vec![])), (t(bad.0), bad.1)]);
+        let args = vec![b(r9.clone()), scope];
+        assert_eq!(code(&admin, "admin.roots.scope", args).await, 400);
+    }
     must(
         &admin,
         "admin.roots.scope",
         vec![
             b(r9.clone()),
-            Value::Map(vec![(t("groups"), arr(vec![t("ops")]))]),
+            Value::Map(vec![
+                (t("groups"), arr(vec![t("ops")])),
+                (t("maxDays"), Value::Int(7)),
+            ]),
         ],
     )
     .await;
@@ -732,7 +732,8 @@ async fn root_scopes() {
             id: root_id_text(&r9),
             scope: Some(alligator::config::RootScope {
                 prefixes: vec![],
-                groups: vec!["ops".into()]
+                groups: vec!["ops".into()],
+                max_days: Some(7),
             }),
         }
     );
@@ -868,7 +869,8 @@ async fn root_only_groups() {
             id: root_id_text(&root_id(&ROOT9)),
             scope: Some(alligator::config::RootScope {
                 prefixes: vec![],
-                groups: vec!["other".into()]
+                groups: vec!["other".into()],
+                max_days: None,
             }),
         }
     );

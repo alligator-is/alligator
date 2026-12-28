@@ -15,6 +15,7 @@ fn scope_of(j: &J) -> Option<alligator::config::RootScope> {
     (!j.is_null()).then(|| alligator::config::RootScope {
         prefixes: list("prefixes"),
         groups: list("groups"),
+        max_days: j["maxDays"].as_u64().map(|d| d as u16),
     })
 }
 
@@ -381,6 +382,7 @@ fn token_grants() {
     let scope = RootScope {
         prefixes: vec!["admin.".into()],
         groups: vec![],
+        max_days: None,
     };
     assert!(set_root_scope(&mut az, &root, Some(&scope)));
     assert!(authorizer_version(&az) > before && !token_grant_holds(&az, &g, start));

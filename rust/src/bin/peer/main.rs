@@ -401,6 +401,7 @@ async fn main() {
                     .filter(|x| !x.is_empty())
                     .map(String::from)
                     .collect(),
+                max_days: None,
             };
             let mut az = a.authorizer.lock().unwrap();
             add_root(&mut az, &id);

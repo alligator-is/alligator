@@ -1801,6 +1801,7 @@ fn node_call_balance_with_groups() {
         "en",
         &[
             &["node", "roots", "scope", &other, "--prefix", "compute."][..],
+            &["--max-days", "7"],
             &ch,
         ]
         .concat(),
@@ -1808,7 +1809,7 @@ fn node_call_balance_with_groups() {
     let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
     assert!(
         ls.lines()
-            .any(|l| l == format!("{other}  prefixes=compute. groups=-")),
+            .any(|l| l == format!("{other}  prefixes=compute. groups=- max-days=7")),
         "{ls}"
     );
     ok(
@@ -1818,12 +1819,20 @@ fn node_call_balance_with_groups() {
     );
     let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
     assert!(ls.lines().any(|l| l == other), "{ls}");
-    let usage = cmd(
-        dir,
-        "en",
-        &[&["node", "roots", "scope", &other][..], &ch].concat(),
-    );
-    assert_eq!(usage.code, 1, "{}", usage.err);
+    // the days alone would be a scope that allows nothing
+    for more in [
+        &[][..],
+        &["--max-days", "7"],
+        &["--group", "a", "--max-days", "x"],
+    ] {
+        let usage = cmd(
+            dir,
+            "en",
+            &[&["node", "roots", "scope", &other][..], more, &ch].concat(),
+        );
+        assert_eq!(usage.code, 1, "{}", usage.err);
+        assert!(usage.err.contains("[--max-days n]"), "{}", usage.err);
+    }
     drop(running);
 }
 

@@ -390,6 +390,7 @@ pub fn node_from_config_with(
             let scope = RootScope {
                 prefixes: vec![],
                 groups: ic.groups.clone(),
+                max_days: None,
             };
             if !add_root(&mut az, &r.root_id)
                 || !r

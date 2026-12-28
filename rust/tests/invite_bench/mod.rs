@@ -246,6 +246,7 @@ pub fn devices(h: &Host, bs: &[u8]) -> Vec<Device> {
         let scope = RootScope {
             prefixes: vec![],
             groups: n.invite.as_ref().unwrap().groups.clone(),
+            max_days: None,
         };
         let pq = root.mldsa.as_ref().map(|m| m.public_key.clone());
         let mut node = n.admin.lock().unwrap();

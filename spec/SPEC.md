@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.193)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.194)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3361,7 +3361,7 @@ verschieden beschränken. Seit 0.96 sind damit auch die Roots mit Bereich aus 0.
 Einladungs-Root und die Roots eigener Geräte, 2) vereinheitlicht (PLANUNG ZB1).
 
 - **Form** (11.4): Ein Eintrag in `roots` ist eine Root-ID in Textform (ohne Bereich)
-  oder `{"id": root-id, "scope": {"prefixes": [* name], "groups": [* name]}}`. Ein Objekt
+  oder `{"id": root-id, "scope": {"prefixes": [* name], "groups": [* name], ? "maxDays": uint}}`. Ein Objekt
   ohne `scope` (oder mit `null`) heißt ohne Bereich. In der geprüften Konfiguration
   (`admin.config.get`, Zurückschreiben) steht ein Root ohne Bereich immer als Text, einer
   mit Bereich immer als Objekt mit beiden Listen.
@@ -3376,6 +3376,15 @@ Einladungs-Root und die Roots eigener Geräte, 2) vereinheitlicht (PLANUNG ZB1).
   `org:partner` in `access.datalog` bestätigt nur die Mitgliedschaft. Höchstens 32
   Einträge je Liste; Präfixe sind Namen nach 8.3, `""` erlaubt (`node check` warnt dann),
   Gruppen nicht leer.
+- **Höchstdauer** (`maxDays`, 1 bis 365, freiwillig; seit 0.194, PLANUNG MD1): Ein Token dieses Roots zählt nur, wenn es in
+  höchstens so vielen Tagen endet; 5 min mehr sind erlaubt, weil Uhren verschieden gehen. Ein Token ohne Ablauf zählt nie,
+  eines mit späterem Ablauf erst in seinen letzten `maxDays` Tagen. Der Knoten kürzt nichts: Das Token gilt ganz oder gar nicht.
+  Er liest den Ablauf nicht aus dem Text, sondern wertet das Token ein zweites Mal aus, mit `time` = jetzt + `maxDays` + 5 min
+  und sonst denselben Facts. Erlaubt es den Aufruf auch dann, gilt es zu lange. So zählt jede Form eines Ablaufs, auch einer, den
+  der Inhaber mit einem eigenen Block angefügt hat (8.6). Das gilt für Aufrufe, für die Zulassung (8.10) und für Gruppen (12.5).
+  Es hilft, wenn der Aussteller Tokens länger ausstellt, als dem Knoten lieb ist: Wer bei ihm ausscheidet, kommt nach höchstens
+  `maxDays` Tagen nicht mehr herein, auch ohne Widerruf. Gegen einen Aussteller, der täuschen will, hilft es nicht: Er kann Tokens
+  im Voraus ausstellen, die erst später beginnen.
 - **Regeln im Code**: Bevor der Authorizer ein Token eines Roots mit Bereich auswertet,
   entscheidet er im Code, welche Regeln für die Methode gelten: die direkten, wenn sie mit
   einem Präfix des Bereichs beginnt, bei `admin.*` nur mit einem Präfix, der selbst mit
@@ -3417,6 +3426,7 @@ Einladungs-Root und die Roots eigener Geräte, 2) vereinheitlicht (PLANUNG ZB1).
   keine Personen.
 - **Ältere Knoten** lesen ein Objekt mit `scope` in `roots` als Fehler (`type` vor 0.82,
   `unknown` von 0.82 bis 0.95) und starten nicht; sie laufen also nie ohne die Grenze.
+  Dasselbe gilt für `maxDays` vor 0.194.
   Wer zurückgeht, entfernt die Bereiche vorher.
 
 Beispiel (Knoten einer Klinik):
@@ -7604,7 +7614,7 @@ peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "i
 
 ; Admin-API, schreibender Teil (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
-root-scope  = {"prefixes": [* tstr], "groups": [* tstr]}  ; 8.12, seit 0.96 (0.82–0.95: {"id", "groups"})
+root-scope  = {"prefixes": [* tstr], "groups": [* tstr], ? "maxDays": 1..365}  ; 8.12, seit 0.96 (0.82–0.95: {"id", "groups"}); maxDays seit 0.194
 root-info   = {"id": root-id, ? "scope": root-scope}    ; admin.roots.info
 node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen": [* tstr],
                                                           ; ohne v, seed, appKey, appKeyFile

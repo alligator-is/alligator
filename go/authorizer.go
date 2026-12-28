@@ -301,7 +301,7 @@ func SetRootScope(az *Authorizer, id []byte, scope *RootScope) bool {
 		if scope == nil {
 			r.scope = nil
 		} else {
-			s := RootScope{Prefixes: slices.Clone(scope.Prefixes), Groups: slices.Clone(scope.Groups)}
+			s := RootScope{Prefixes: slices.Clone(scope.Prefixes), Groups: slices.Clone(scope.Groups), MaxDays: scope.MaxDays}
 			if _, err := az.scopedPolicies(true, s.Groups); err != nil {
 				return false // a group that no policy can name
 			}
@@ -319,7 +319,7 @@ func RootScopeOf(az *Authorizer, id []byte) *RootScope {
 	defer az.mu.Unlock()
 	for _, r := range az.roots {
 		if bytes.Equal(r.id, id) && r.scope != nil {
-			return &RootScope{Prefixes: slices.Clone(r.scope.Prefixes), Groups: slices.Clone(r.scope.Groups)}
+			return &RootScope{Prefixes: slices.Clone(r.scope.Prefixes), Groups: slices.Clone(r.scope.Groups), MaxDays: r.scope.MaxDays}
 		}
 	}
 	return nil
@@ -715,26 +715,23 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 		entries, cached = e.entries, true
 	} else {
 		limited := false
-		text := fmt.Sprintf("peer(hex:%s);\nnode(hex:%x);\ntime(%s);", p, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339))
-		if facts, err := parseFacts(text); err == nil {
-			full := az.isFull(peer)
-			limited = counted(az, peer, func() bool {
-				limited := false
-				for _, t := range az.peers[p] {
-					groups := scopedGroups(t)
-					if len(groups) == 0 {
-						continue
-					}
-					switch az.run(t, facts, groupPolicy, 0, full) {
-					case "allow":
-						entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
-					case "limit", "busy":
-						limited = true
-					}
+		full, facts := az.isFull(peer), az.groupFacts(peer, now)
+		limited = counted(az, peer, func() bool {
+			limited := false
+			for _, t := range az.peers[p] {
+				groups := scopedGroups(t)
+				if len(groups) == 0 {
+					continue
 				}
-				return limited
-			})
-		}
+				switch az.runWithin(t, facts, groupPolicy, now, full) {
+				case "allow":
+					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
+				case "limit", "busy":
+					limited = true
+				}
+			}
+			return limited
+		})
 		if !limited {
 			if len(az.groupCache) >= MaxDecisionCache {
 				clear(az.groupCache)
@@ -764,12 +761,7 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Time) []string {
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	out := []string{}
-	text := fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339))
-	facts, err := parseFacts(text)
-	if err != nil {
-		return out
-	}
+	out, facts := []string{}, az.groupFacts(peer, now)
 	for _, b := range bundles {
 		st, r := az.verifyToken(peer, b, nil)
 		if r != "ok" {
@@ -779,7 +771,7 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 		if len(groups) == 0 {
 			continue
 		}
-		if counted(az, peer, func() string { return az.run(st, facts, groupPolicy, 0, az.isFull(peer)) }) == "allow" {
+		if counted(az, peer, func() string { return az.runWithin(st, facts, groupPolicy, now, az.isFull(peer)) }) == "allow" {
 			for _, g := range groups {
 				if !slices.Contains(out, g) {
 					out = append(out, g)

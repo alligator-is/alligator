@@ -11,7 +11,7 @@ import { NAME_PATTERN } from "./roots.ts";
 import type { DhtConfig } from "./config-dht.ts";
 import type { MainlineConfig } from "./config-mainline.ts";
 import type { LogConfig } from "./config-log.ts";
-import { isObject } from "./config-values.ts";
+import { checkInt, isObject } from "./config-values.ts";
 export { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isListenAddr, isWsListen, listenHostPort, configSummary } from "./config-values.ts";
 export { checkNodeConfig, NAT_KEYS, MAX_RELAY_USE } from "./config-check.ts";
 export { type AccessFact, MAX_ACCESS_FACTS, parseAccess, accessCode } from "./config-access.ts";
@@ -237,14 +237,20 @@ export const MAX_PKARR_RELAYS = 8;
 /** Most groups in `invite.groups` (EL3). */
 export const MAX_ROOT_GROUPS = 16;
 
-/** What tokens of a root may do on this node (PLANUNG BR2): method prefixes and groups. */
-export type RootScope = { prefixes: string[]; groups: string[] };
+/**
+ * What tokens of a root may do on this node (PLANUNG BR2): method prefixes and groups. `maxDays`: a token
+ * counts only if it ends within so many days (8.12, PLANUNG MD1); missing = no such limit.
+ */
+export type RootScope = { prefixes: string[]; groups: string[]; maxDays?: number };
 
 /** A root in `roots`: its ID (unrestricted) or ID with scope (PLANUNG BR1). */
 export type RootEntry = string | { id: string; scope: RootScope };
 
 /** At most this many prefixes and groups in a scope (PLANUNG BR3). */
 export const MAX_SCOPE_ENTRIES = 32;
+
+/** Most days in `maxDays` of a scope. */
+export const MAX_SCOPE_DAYS = 365;
 
 /** ID of a root entry in text form. */
 export function rootEntryId(e: RootEntry): string {
@@ -273,7 +279,7 @@ export function checkRootScope(v: unknown, path: string, add: (path: string, cod
 	}
 	let ok = true;
 	for (const k of Object.keys(v)) {
-		if (k !== "prefixes" && k !== "groups") {
+		if (k !== "prefixes" && k !== "groups" && k !== "maxDays") {
 			add(`${path}.${k}`, "unknown", `unknown key "${k}"`);
 			ok = false;
 		}
@@ -305,7 +311,13 @@ export function checkRootScope(v: unknown, path: string, add: (path: string, cod
 	};
 	const prefixes = names("prefixes", (s) => NAME_PATTERN.test(s));
 	const groups = names("groups", isGroupName);
-	return ok ? { prefixes, groups } : undefined;
+	const { maxDays } = v;
+	const wrong = maxDays === undefined ? undefined : checkInt(maxDays, 1, MAX_SCOPE_DAYS);
+	if (wrong) {
+		add(`${path}.maxDays`, wrong, `must be a whole number of days, 1 to ${MAX_SCOPE_DAYS}`);
+		ok = false;
+	}
+	return ok ? { prefixes, groups, ...(maxDays === undefined ? {} : { maxDays: maxDays as number }) } : undefined;
 }
 
 /**

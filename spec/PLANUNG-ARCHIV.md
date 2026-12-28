@@ -5842,12 +5842,19 @@ unabhängig voneinander, Admin-API danach, Interop zuletzt.
 | BRB3 | **Interop des Aufrufers**: Die Test-Peers kannten für den verteilten Aufruf nur einen Root (`--root`). | Neue Option `--scoped-root <hex>=<g1,g2>` in allen drei Test-Peers: ein weiterer Root mit Bereich `{prefixes: [], groups: […]}`. Fremdes `zone:ch` zählt nur, wenn `zone:ch` in seinem Bereich steht. |
 | BRB4 | **Ältere Knoten**: `admin.roots.info` antwortet einem älteren Knoten mit `404` (BR12). | Befehl und App fallen dann auf `admin.roots.ls` zurück (ohne Bereiche). Der Blick in die laufende App (Root mit Bereich anlegen, Aufruf außerhalb `403`) steht noch aus; Rust-Teil der App und Oberfläche sind getestet. |
 
-### Später (entschieden 2026-12-22)
+### Später (entschieden 2026-12-22, MD1 fertig 2026-12-28)
 
-- **Höchstdauer je Root**: Ein Bereich soll später eine kürzere Höchstdauer der Tokens dieses
-  Roots erzwingen können (z. B. 7 statt 90 Tage), als eigener Schlüssel im Bereich (`maxDays`).
-  Gefahrlos nachrüstbar: Unbekannte Schlüssel im Bereich sind ein Fehler (BR3), ältere Knoten
-  laufen also nie ohne die Grenze.
+- **MD1 Höchstdauer je Root** (SPEC 0.194, 8.12): Ein Bereich kann eine Höchstdauer der Tokens dieses
+  Roots erzwingen (z. B. 7 statt 90 Tage), als eigener Schlüssel im Bereich (`maxDays`, 1 bis 365), freiwillig.
+  Unbekannte Schlüssel im Bereich sind ein Fehler (BR3), ältere Knoten laufen also nie ohne die Grenze.
+  - Ein Biscuit sagt nicht, wann es ausgestellt wurde, nur, wann es endet. Geprüft wird darum die **Restlaufzeit**: Endet das
+    Token erst später als in `maxDays` Tagen (und 5 min für Uhren) oder nie, gilt es nicht. Gekürzt wird nichts, denn dann würde
+    aus einem Token für ein Jahr still eines für 7 Tage, das jeden Tag neu beginnt.
+  - Der Ablauf steht als Check im Token, in beliebiger Form. Ihn herauszulesen hieße Datalog verstehen; stattdessen läuft dieselbe
+    Auswertung noch einmal mit einer späteren Zeit. Das kostet eine zweite Auswertung, nur bei Roots mit `maxDays`, und das
+    Ergebnis kommt wie immer in den Cache (8.5).
+  - Setzen: `alligator node roots add|scope … --max-days 7`, in der App bei den Hauptschlüsseln, oder in `node.json`.
+  - Grenze: Ein Aussteller, der täuschen will, kann viele Tokens im Voraus ausstellen. Dagegen hilft nur, ihm nicht zu vertrauen.
 
 ### Offene Fragen
 

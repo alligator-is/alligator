@@ -1043,3 +1043,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   eingetragen hat, und verteilen die Aufrufe auf seine Instanzen, in Rust, Go und TypeScript und auch bei Streams. Am Protokoll ändert sich nichts. SPEC 0.192.
 - Direkte Verbindung nach einem Netzwechsel (CI32, 2026-12-28): Wechselt ein Rechner das Netz und merkt sich der Router die alte Verbindung noch, klappt der direkte Weg erst später.
   Der Knoten versucht es jetzt 6 min lang alle 3 min statt nur einmal. Alte und neue Knoten verstehen sich. SPEC 0.193.
+- Höchstdauer für Tokens je Aussteller (MD1, 2026-12-28): Ein Knoten kann festlegen, dass Tokens eines Roots nur gelten, wenn sie in höchstens so vielen Tagen enden,
+  zum Beispiel 7. Das ist freiwillig: `alligator node roots scope … --max-days 7`, in der App oder in `node.json`. Ein Knoten vor 0.194 startet mit dieser Angabe
+  nicht, sonst ändert sich nichts. SPEC 0.194.

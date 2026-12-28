@@ -9,6 +9,7 @@
     "facts: facts of a call as Datalog text (8.3) or null if the method name is not allowed.",
     "groups: groups of a peer (4e.6, PLANUNG GZ3–GZ6) at time, roots narrows down (trustGroupsFrom); expects groups (sorted) and cached (60 s, not after a run limit). tokenGroups: group facts of the authority block, read from the protobuf without evaluation.",
     "scopes (PLANUNG BR1–BR9): scope of a restricted root at the start; step scope sets it anew (null = unrestricted) and clears the caches. adminRemote: takeover methods over the network (11.1).",
+    "maxDays in a scope (PLANUNG MD1): a token of this root counts only if it ends within so many days and 5 minutes.",
     "Generated with node examples/authorizer-vectors.ts; Biscuit signatures are random."
   ],
   "node": "ed016e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
@@ -202,6 +203,27 @@
     },
     "f_negative": {
       "token": "12f2010a87010a06686f6c6465720a046563686f0a036172670a016e1803222b0a2908800812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39422090a070804120318810832350a330a02081b120c0882081202100012030883081a1f0a040a0210000a050a030883080a041a02080a0a040a0210070a041a0208041224080012203af099fea1fccbe09a1ca0dbe8bc8938095a83912c11020885c132dbab7d63891a40ef46e75175e860321190b2b735bc1425947fc0549b44fa4aecbdb8842e723acf3027ae517c7038ea7a0c900871594ca1a26f4fce035516bace226e6592423b0322220a20cf6b44d3730cfa9992a9563699ac9631648ef0722362cefa90985e6a95890f50"
+    },
+    "d_in": {
+      "token": "12f8010a8d010a06686f6c6465720a056f72673a780a0a636f6d707574652e696e0a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a070804120318820832280a260a02081b1207080512030883081a170a050a030883080a080a0620acd080da060a041a020800122408001220c727d75a9dac1d1262b4f89305cadae4bc5b8ca320929d70f22abe09d9d9715f1a40dc8e4b99465b2caafec4c7f0c3b93a507455fa06af0c65d10a3620191e91a16b1616cc465f838239335b8253e6af06f69de532cdd06616b3d7ea7a30c677410122220a205b7b7a3b6925b846e0f105ea61e583c35e35c487c5a17c30e41360e9c4ef0511"
+    },
+    "d_out": {
+      "token": "12f9010a8e010a06686f6c6465720a056f72673a780a0b636f6d707574652e6f75740a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a070804120318820832280a260a02081b1207080512030883081a170a050a030883080a080a0620add080da060a041a020800122408001220e059180a209bf70b4bd0fbbf36b7c22a72ffabb2d888cff54333067f8fa0f3dc1a4082018c1e124ca7535fa60fe05265939d7f6c417110365d562f94118b5614f7531de46cb79570cb9fd187028d6d3992cc61e25f433439e3ef12fda8ab353b3b0522220a20631da83f79dd2719ada959e52da8a9c4ceed45d028d959e283989b7409b1db5f"
+    },
+    "d_none": {
+      "token": "12cc010a620a06686f6c6465720a056f72673a780a0c636f6d707574652e6e6f6e651803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a07080412031882081224080012203cf8291744387ab8029b29764fd91503c5797aa98cec47126c7f840d3c0b76181a4088a1bce7be3488d2c90f3fe8f5aa759fbe3692d86ab7c193f0f1f8a9f70350b6ea2803facfca8a0990bd02079003daa5638c6ea09d6d085b3f0cfe484fc3550d22220a20fd2a46434351c7eb770462369324f35b7881a1090ead0f75a2cc00bae71d6bae"
+    },
+    "d_short": {
+      "token": "12fb010a90010a06686f6c6465720a056f72673a780a0d636f6d707574652e73686f72740a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a070804120318820832280a260a02081b1207080512030883081a170a050a030883080a080a062080a7b6dd060a041a0208001224080012202b285c604faf703da23ff6cd3238b60a67b88b1c7b7d9a7ace8e8d6eaef0d42f1a406479f21e87443e85905a179d16aab63985897204bc563634555e50491b4b770b86d5c5efb7bfa74a781bda90fc85389e3b3bfe4fa62c2c31984be029473b23031a96010a2c180332280a260a02081b1207080512030883081a170a050a030883080a080a06208088f6d9060a041a020800122408001220dc62c5ab3010a90d953ae7dc78c9712a30cf6bbffa06dcfc78bb0801094e973c1a40af9102522e6220b65d8e0f8ef85638914f22edb094b4df02a62770a13c883975343adf61795f8578b748e705cfcc18455486efdda29cfedb39cb4f6f3ebc150a22220a20f9f611688765f0f1608432253af2b3a07f9ff45ae708c7d7605efe9b0a0a9dfd"
+    },
+    "d_equal": {
+      "token": "12fb010a90010a06686f6c6465720a056f72673a780a0d636f6d707574652e657175616c0a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a070804120318820832280a260a02081b1207080512030883081a170a050a030883080a080a062080abfbd9060a041a020802122408001220a59e5c273f48bd89670008bd193f2b8ff0f45fb4091e71e9cb688aec488b38381a4062778355385f36ac458741bfbb5629808c8d10680ccda5e776f5e4dcffa02b40e11c32f0f00a2a98c279e48189e27a17893c405a03f0e3b14ee5ffdf4488940422220a20f8a6c8cce541db8d10e29c1e719b1007bf8e9694ad6ab56a3bb6345694ec9188"
+    },
+    "d_text": {
+      "token": "12bb020ad0010a06686f6c6465720a056f72673a780a0c636f6d707574652e746578740a046e6f74650a2d636865636b2069662074696d65282474292c202474203c20323032372d30312d30365430303a30303a30305a3b0a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a0708041203188208220a0a08088308120318840832280a260a02081b1207080512030885081a170a050a030885080a080a062080a7b6dd060a041a020800122408001220c302bfd18b996c19e53bc9136a4f98d140fdabc6fc078c4edd95af10d53a951a1a408c436c9617daa6d3475ab86571933eeedb200b8f5468891d92dc8fbd459fd0f91743b0f75ec198a748e7fa36ea98c24f78306418d0d3568590e0b3a3a2437b0522220a20af37eba59ab76264ca58c169cfd18980b303722e47a9b0e43c834cb49454aff1"
+    },
+    "d_method": {
+      "token": "1296020aab010a06686f6c6465720a056f72673a780a0e636f6d707574652e6d6574686f640a066d6574686f640a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a070804120318820832100a0e0a02081b1208088308120318820832280a260a02081b1207080512030884081a170a050a030884080a080a062080a7b6dd060a041a0208001224080012207b875d963818373b076c5f64f9d0f99e37a0b463a0e96ea3e479ddaac318a2b41a40ce95df5bfcfb9abd236f50ae86ace154001eaa81425b71377e1eeaf6e05393aae09f12053d898802c062a9800ce23a57584c7a0ed8ff1652f45d5a74fff7860422220a2067a401c9c5ced9b1f28a1e53a019590903ca7bff982c2d9dc4c29d2cabb9077a"
     }
   },
   "scenarios": [
@@ -2902,6 +2924,585 @@
             "token": "f_same_length"
           },
           "expect": "revoked"
+        }
+      ]
+    },
+    {
+      "name": "Tokens of a root only for so many days (MD1)",
+      "profile": "classic",
+      "roots": [
+        "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca"
+      ],
+      "scopes": [
+        {
+          "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+          "scope": {
+            "prefixes": [
+              "compute."
+            ],
+            "groups": [
+              "org:x"
+            ],
+            "maxDays": 7
+          }
+        }
+      ],
+      "tokensPerPeer": 8,
+      "access": "",
+      "steps": [
+        {
+          "add": {
+            "peer": "P1",
+            "token": "d_out"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "d_none"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "d_text"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "d_method"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "d_in"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "d_short"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "d_equal"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "org:x"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.in",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.out",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.none",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.short",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.equal",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.text",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.method",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.in",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-02T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.out",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-02T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.none",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-02T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.short",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-02T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.equal",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-02T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.text",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-02T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.method",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-02T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.in",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-07T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.out",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-07T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.none",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-07T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.short",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-07T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.equal",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-07T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.text",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-07T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.method",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-07T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "scope": {
+            "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+            "scope": {
+              "prefixes": [
+                "compute."
+              ],
+              "groups": [
+                "org:x"
+              ]
+            }
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.in",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.out",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.none",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.short",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.equal",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.text",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.method",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "scope": {
+            "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+            "scope": {
+              "prefixes": [
+                "compute."
+              ],
+              "groups": [
+                "org:x"
+              ],
+              "maxDays": 7
+            }
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.in",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.out",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.none",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.short",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.equal",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.text",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "compute.method",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
         }
       ]
     }

@@ -8,7 +8,7 @@ import { Button, Caption1, Checkbox, Field, Input, Text, Tooltip } from "@fluent
 import { AddRegular, ArrowClockwiseRegular, DeleteRegular, LocationRegular, ShieldDismissRegular, ShieldKeyholeRegular } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import { NotificationServiceIdentity, ShellServiceIdentity, type IShellService } from "../core/identities.ts"
-import { rootInfos, scopeLine, scopeText, words, type RootInfo } from "../services/admin-forms.ts"
+import { daysValid, rootInfos, scopeForm, scopeLine, scopeText, words, type RootInfo, type ScopeForm } from "../services/admin-forms.ts"
 import { useOptionalService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { ConfirmButton, NoNode, useNodeData, useSelectedNode, useViewStyles, IdText, LoadError } from "./node-view.tsx"
@@ -45,23 +45,25 @@ function Reload({ onClick, busy }: { onClick: () => void, busy: boolean }) {
 	)
 }
 
-/** Inputs of a scope (PLANUNG BR11): unrestricted, or two lists of words. */
-function ScopeFields({ all, setAll, prefixes, setPrefixes, groups, setGroups }: {
-	all: boolean, setAll: (v: boolean) => void, prefixes: string, setPrefixes: (v: string) => void, groups: string, setGroups: (v: string) => void,
-}) {
+/** Inputs of a scope (PLANUNG BR11): unrestricted, or two lists of words and the days (MD1). */
+function ScopeFields({ form, set }: { form: ScopeForm, set: (f: ScopeForm) => void }) {
 	const t = useText()
+	const wrongDays = daysValid(form.maxDays) ? {} : { validationState: "error" as const, validationMessage: t("roots.maxDaysWrong") }
 	return (
 		<>
-			<Checkbox label={t("roots.all")} checked={all} onChange={(_, d) => setAll(d.checked === true)} />
-			{all ? null : (
+			<Checkbox label={t("roots.all")} checked={form.all} onChange={(_, d) => set({ ...form, all: d.checked === true })} />
+			{form.all ? null : (
 				<>
-					<Field label={t("roots.prefixes")} hint={t("roots.prefixesHint")}><Input value={prefixes} onChange={(_, d) => setPrefixes(d.value)} /></Field>
-					<Field label={t("roots.groups")} hint={t("roots.groupsHint")}><Input value={groups} onChange={(_, d) => setGroups(d.value)} /></Field>
+					<Field label={t("roots.prefixes")} hint={t("roots.prefixesHint")}><Input value={form.prefixes} onChange={(_, d) => set({ ...form, prefixes: d.value })} /></Field>
+					<Field label={t("roots.groups")} hint={t("roots.groupsHint")}><Input value={form.groups} onChange={(_, d) => set({ ...form, groups: d.value })} /></Field>
+					<Field label={t("roots.maxDays")} hint={t("roots.maxDaysHint")} {...wrongDays}><Input value={form.maxDays} onChange={(_, d) => set({ ...form, maxDays: d.value })} /></Field>
 				</>
 			)}
 		</>
 	)
 }
+/** Whether a scope as typed can be sent. */
+const ready = (f: ScopeForm) => f.all || daysValid(f.maxDays)
 
 /** The scope column of a root: "all" or the prefixes and groups. */
 export function ScopeText({ root }: { root: RootInfo }) {
@@ -69,7 +71,8 @@ export function ScopeText({ root }: { root: RootInfo }) {
 	const styles = useViewStyles()
 	if (!root.scope) return <Caption1 className={styles.hint}>{t("roots.scopeAll")}</Caption1>
 	const [p, g] = scopeLine(root.scope)
-	return <div className={styles.mono}>{t("roots.scopeLine", { prefixes: p, groups: g })}</div>
+	const days = root.scope.maxDays === undefined ? "" : ` · ${t("roots.scopeDays", { days: String(root.scope.maxDays) })}`
+	return <div className={styles.mono}>{t("roots.scopeLine", { prefixes: p, groups: g })}{days}</div>
 }
 
 /** Panel "Roots": the roots whose tokens the node accepts, each with its scope (`admin.roots.*`). */
@@ -81,19 +84,13 @@ export function RootsPanel() {
 	const action = useAction()
 	const [root, setRoot] = useState("")
 	const [pqKey, setPqKey] = useState("")
-	const [all, setAll] = useState(true)
-	const [prefixes, setPrefixes] = useState("")
-	const [groups, setGroups] = useState("")
+	const [scope, setScope] = useState(scopeForm())
 	const [editing, setEditing] = useState<string | undefined>(undefined)
-	const [eAll, setEAll] = useState(true)
-	const [ePrefixes, setEPrefixes] = useState("")
-	const [eGroups, setEGroups] = useState("")
+	const [edited, setEdited] = useState(scopeForm())
 	if (id === undefined) return <NoNode />
 	const edit = (r: RootInfo) => {
 		setEditing(r.id)
-		setEAll(!r.scope)
-		setEPrefixes((r.scope?.prefixes ?? []).map((p) => (p === "" ? '""' : p)).join(" "))
-		setEGroups((r.scope?.groups ?? []).join(" "))
+		setEdited(scopeForm(r.scope))
 	}
 	return (
 		<div className={styles.root}>
@@ -118,10 +115,10 @@ export function RootsPanel() {
 			{editing === undefined ? null : (
 				<div className={styles.section}>
 					<Text weight="semibold">{t("roots.scopeOf")} <IdText id={editing} keep={16} /></Text>
-					<ScopeFields all={eAll} setAll={setEAll} prefixes={ePrefixes} setPrefixes={setEPrefixes} groups={eGroups} setGroups={setEGroups} />
+					<ScopeFields form={edited} set={setEdited} />
 					<div className={styles.row}>
-						<Button appearance="primary" disabled={action.busy}
-							onClick={() => void action.run("roots.scopeSaved", () => network.admin(id, "roots.scope", [editing, scopeText(eAll, ePrefixes, eGroups)]), () => {
+						<Button appearance="primary" disabled={action.busy || !ready(edited)}
+							onClick={() => void action.run("roots.scopeSaved", () => network.admin(id, "roots.scope", [editing, scopeText(edited)]), () => {
 								setEditing(undefined)
 								return roots.reload()
 							})}>
@@ -138,15 +135,13 @@ export function RootsPanel() {
 				<Field label={t("roots.pqKey")} hint={t("roots.pqKeyHint")}>
 					<Input value={pqKey} onChange={(_, d) => setPqKey(d.value)} />
 				</Field>
-				<ScopeFields all={all} setAll={setAll} prefixes={prefixes} setPrefixes={setPrefixes} groups={groups} setGroups={setGroups} />
-				{root.trim() && all ? <Caption1 className={styles.hint}>{t("roots.allWarning")}</Caption1> : null}
-				<Button appearance="primary" icon={<AddRegular />} disabled={!root.trim() || action.busy}
-					onClick={() => void action.run("roots.added", () => network.admin(id, "roots.add", all ? (pqKey.trim() ? [root, pqKey] : [root]) : [root, pqKey, scopeText(false, prefixes, groups)]), () => {
+				<ScopeFields form={scope} set={setScope} />
+				{root.trim() && scope.all ? <Caption1 className={styles.hint}>{t("roots.allWarning")}</Caption1> : null}
+				<Button appearance="primary" icon={<AddRegular />} disabled={!root.trim() || action.busy || !ready(scope)}
+					onClick={() => void action.run("roots.added", () => network.admin(id, "roots.add", scope.all ? (pqKey.trim() ? [root, pqKey] : [root]) : [root, pqKey, scopeText(scope)]), () => {
 						setRoot("")
 						setPqKey("")
-						setAll(true)
-						setPrefixes("")
-						setGroups("")
+						setScope(scopeForm())
 						return roots.reload()
 					})}>
 					{t("roots.addButton")}

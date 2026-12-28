@@ -556,7 +556,7 @@ pub fn json_value(j: &serde_json::Value) -> Value {
 /// Schema of a scope of a root (PLANUNG BR1, BR10) or `null` = unrestricted.
 fn scope_or_null(opt: bool) -> serde_json::Value {
     let names = serde_json::json!({"t": "array", "items": {"t": "str"}, "opt": true});
-    let mut s = serde_json::json!({"t": "union", "elems": [{"t": "struct", "fields": {"prefixes": names, "groups": names}}, {"t": "null"}], "desc": "scope"});
+    let mut s = serde_json::json!({"t": "union", "elems": [{"t": "struct", "fields": {"prefixes": names, "groups": names, "maxDays": {"t": "uint", "min": 1, "max": crate::config::MAX_SCOPE_DAYS, "opt": true}}}, {"t": "null"}], "desc": "scope"});
     if opt {
         s["opt"] = serde_json::json!(true);
     }

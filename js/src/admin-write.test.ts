@@ -256,12 +256,13 @@ test("scopes of roots (PLANUNG BR10): set, remove, 404, 400, add keeps an existi
 	assert.equal(await code(nine, "contacts.put", []), 0);
 	assert.equal(await code(admin, "admin.roots.scope", [createRoot(seed(11), "classic").rootId, null]), CODE.notFound);
 	assert.equal(await code(admin, "admin.roots.scope", [root9.rootId, { prefixes: ["a b"] }]), CODE.badRequest);
-	assert.equal(await code(admin, "admin.roots.scope", [root9.rootId, { prefixes: [], maxDays: 7 }]), CODE.badRequest);
+	assert.equal(await code(admin, "admin.roots.scope", [root9.rootId, { prefixes: [], admit: true }]), CODE.badRequest);
+	assert.equal(await code(admin, "admin.roots.scope", [root9.rootId, { prefixes: [], maxDays: 366 }]), CODE.badRequest);
 	// written to node.json, effective after a restart
-	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, { groups: ["ops"] }]), null);
+	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, { groups: ["ops"], maxDays: 7 }]), null);
 	const raw = JSON.parse(readFileSync(join(dir, "node.json"), "utf8")) as { roots: unknown[] };
-	assert.deepEqual(raw.roots, [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["ops"] } }]);
-	assert.deepEqual(JSON.parse(JSON.stringify(((await invokeName(admin, "admin.config.get", [])) as { roots: Value }).roots)), [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["ops"] } }]);
+	assert.deepEqual(raw.roots, [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["ops"], maxDays: 7 } }]);
+	assert.deepEqual(JSON.parse(JSON.stringify(((await invokeName(admin, "admin.config.get", [])) as { roots: Value }).roots)), [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["ops"], maxDays: 7 } }]);
 	s.stop();
 	const again = await start(t, dir);
 	assert.equal(await code(await dial(t, again, [await token(4, { rights: ["echo"] }, root9)], 4), "echo", ["y"]), CODE.forbidden, "no prefixes: no rights");

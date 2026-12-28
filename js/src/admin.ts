@@ -19,7 +19,7 @@ import { addRoot, checkForeignToken, checkToken, clearGroupCache, removeRoot, re
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { isInt, isUint, type Value } from "./cbor.ts";
-import { type AccessFact, accessCode, checkNodeConfig, checkRootScope, type ConfigIssue, type NodeConfigFile, rootEntryId, rootEntryScope, type RootScope } from "./config.ts";
+import { type AccessFact, accessCode, checkNodeConfig, checkRootScope, type ConfigIssue, MAX_SCOPE_DAYS, type NodeConfigFile, rootEntryId, rootEntryScope, type RootScope } from "./config.ts";
 import { heldDir, keepForeignToken, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
 import { addRevocation, addRevocationRoot, removeRevocationRoot } from "./revocations.ts";
 import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roots.ts";
@@ -215,7 +215,7 @@ const strs = (desc: string): Value => ({ t: "array", items: { t: "str" }, desc }
 /** Scope of a root (PLANUNG BR1, BR10) or `null` = unrestricted. */
 const SCOPE_OR_NULL: { [key: string]: Value } = {
 	t: "union",
-	elems: [{ t: "struct", fields: { prefixes: { t: "array", items: { t: "str" }, opt: true }, groups: { t: "array", items: { t: "str" }, opt: true } } }, { t: "null" }],
+	elems: [{ t: "struct", fields: { prefixes: { t: "array", items: { t: "str" }, opt: true }, groups: { t: "array", items: { t: "str" }, opt: true }, maxDays: { t: "uint", min: 1, max: MAX_SCOPE_DAYS, opt: true } } }, { t: "null" }],
 	desc: "scope",
 };
 const tuple = (...elems: Value[]): Value => ({ t: "tuple", elems });
@@ -557,7 +557,7 @@ function scopeArg(v: Value | undefined): RootScope | null {
 
 /** `root-info` for admin.roots.info (PLANUNG BR10). */
 function rootInfoValue(id: string, scope: RootScope | null): Value {
-	return scope ? { id: parseRootIdText(id), scope: { prefixes: scope.prefixes, groups: scope.groups } } : { id: parseRootIdText(id) };
+	return scope ? { id: parseRootIdText(id), scope: { ...scope } } : { id: parseRootIdText(id) };
 }
 
 /** A root entry in raw node.json as text, also inside an object; `undefined` if neither. */

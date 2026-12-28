@@ -62,8 +62,8 @@ export function groups(value: unknown): Group[] {
 	}))
 }
 
-/** Scope of a root (PLANUNG BR1): only these method prefixes and groups count. */
-export type RootScope = { prefixes: string[], groups: string[] }
+/** Scope of a root (PLANUNG BR1): only these method prefixes and groups count; `maxDays`: a token only if it ends within so many days (MD1). */
+export type RootScope = { prefixes: string[], groups: string[], maxDays?: number }
 /** A root of `admin.roots.info`; without `scope` unrestricted. */
 export type RootInfo = { id: string, scope?: RootScope }
 
@@ -75,16 +75,38 @@ export function rootInfos(value: unknown): RootInfo[] {
 		if (typeof r !== "object" || r === null || typeof (r as { id?: unknown }).id !== "string") return []
 		const { id, scope } = r as { id: string, scope?: unknown }
 		if (typeof scope !== "object" || scope === null) return [{ id }]
-		const s = scope as { prefixes?: unknown, groups?: unknown }
-		return [{ id, scope: { prefixes: texts(s.prefixes), groups: texts(s.groups) } }]
+		const s = scope as { prefixes?: unknown, groups?: unknown, maxDays?: unknown }
+		const days = typeof s.maxDays === "number" ? { maxDays: s.maxDays } : {}
+		return [{ id, scope: { prefixes: texts(s.prefixes), groups: texts(s.groups), ...days } }]
 	})
 }
 
-/** A scope from two inputs (words, `""` for all methods) as JSON text; `null` when unrestricted. */
-export function scopeText(unrestricted: boolean, prefixes: string, groups: string): string {
-	if (unrestricted) return "null"
-	const p = words(prefixes).map((w) => (w === '""' ? "" : w))
-	return JSON.stringify({ prefixes: p, groups: words(groups) })
+/** What is typed for a scope: words (`""` for all methods) and the days, empty for no limit. */
+export type ScopeForm = { all: boolean, prefixes: string, groups: string, maxDays: string }
+/** The form for a scope; a root without one is unrestricted. */
+export function scopeForm(s?: RootScope): ScopeForm {
+	return {
+		all: !s,
+		prefixes: (s?.prefixes ?? []).map((p) => (p === "" ? '""' : p)).join(" "),
+		groups: (s?.groups ?? []).join(" "),
+		maxDays: s?.maxDays === undefined ? "" : String(s.maxDays),
+	}
+}
+
+/** Most days in `maxDays` of a scope, as in the library. */
+export const MAX_SCOPE_DAYS = 365
+/** Whether the days are empty or a whole number that a node takes. */
+export function daysValid(maxDays: string): boolean {
+	const d = maxDays.trim()
+	return d === "" || (/^\d{1,3}$/.test(d) && Number(d) >= 1 && Number(d) <= MAX_SCOPE_DAYS)
+}
+
+/** A scope as JSON text; `null` when unrestricted. */
+export function scopeText(f: ScopeForm): string {
+	if (f.all) return "null"
+	const prefixes = words(f.prefixes).map((w) => (w === '""' ? "" : w))
+	const days = f.maxDays.trim()
+	return JSON.stringify({ prefixes, groups: words(f.groups), ...(days ? { maxDays: Number(days) } : {}) })
 }
 
 /** A scope for display: prefixes with `*`, groups as they are; `-` for an empty list. */

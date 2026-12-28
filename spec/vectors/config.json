@@ -3606,7 +3606,7 @@
               "prefixes": [
                 "a."
               ],
-              "maxDays": 7
+              "admit": true
             }
           }
         ]
@@ -3617,8 +3617,245 @@
           "unknown"
         ],
         [
-          "roots[0].scope.maxDays",
+          "roots[0].scope.admit",
           "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "roots: scope with maxDays (MD1)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "groups": [
+                "org:partner"
+              ],
+              "maxDays": 7
+            }
+          },
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "scope": {
+              "prefixes": [
+                "a."
+              ],
+              "maxDays": 365
+            }
+          }
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "prefixes": [],
+              "groups": [
+                "org:partner"
+              ],
+              "maxDays": 7
+            }
+          },
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "scope": {
+              "prefixes": [
+                "a."
+              ],
+              "groups": [],
+              "maxDays": 365
+            }
+          }
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "quic": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {},
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "roots: wrong maxDays",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "maxDays": 0
+            }
+          },
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "scope": {
+              "maxDays": 366
+            }
+          },
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "maxDays": 1.5
+            }
+          },
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "scope": {
+              "maxDays": "7"
+            }
+          },
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "maxDays": null
+            }
+          },
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "scope": {
+              "maxDays": -1
+            }
+          }
+        ]
+      },
+      "issues": [
+        [
+          "roots[0].scope.maxDays",
+          "range"
+        ],
+        [
+          "roots[1].scope.maxDays",
+          "range"
+        ],
+        [
+          "roots[2].id",
+          "duplicate"
+        ],
+        [
+          "roots[2].scope.maxDays",
+          "type"
+        ],
+        [
+          "roots[3].id",
+          "duplicate"
+        ],
+        [
+          "roots[3].scope.maxDays",
+          "type"
+        ],
+        [
+          "roots[4].id",
+          "duplicate"
+        ],
+        [
+          "roots[4].scope.maxDays",
+          "type"
+        ],
+        [
+          "roots[5].id",
+          "duplicate"
+        ],
+        [
+          "roots[5].scope.maxDays",
+          "range"
         ]
       ]
     },

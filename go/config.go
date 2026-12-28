@@ -53,6 +53,8 @@ type NodeLimits struct {
 type RootScope struct {
 	Prefixes []string `json:"prefixes"`
 	Groups   []string `json:"groups"`
+	// MaxDays: a token counts only if it ends within so many days (8.12, PLANUNG MD1); 0 = no such limit.
+	MaxDays int `json:"maxDays,omitempty"`
 }
 
 // RootEntry is a root in "roots": its ID in text form, with a scope only if restricted
@@ -95,7 +97,7 @@ func CheckRootScope(v any, path string, add func(path, code, msg string)) (scope
 	}
 	ok = true
 	for k := range m {
-		if k != "prefixes" && k != "groups" {
+		if k != "prefixes" && k != "groups" && k != "maxDays" {
 			add(path+"."+k, "unknown", fmt.Sprintf("unknown key \"%s\"", k))
 			ok = false
 		}
@@ -141,10 +143,18 @@ func CheckRootScope(v any, path string, add func(path, code, msg string)) (scope
 	}
 	prefixes := names("prefixes", namePattern.MatchString)
 	groups := names("groups", GroupName.MatchString)
+	maxDays := int64(0)
+	if d, present := m["maxDays"]; present {
+		var code string
+		if maxDays, code = checkInt(d, 1, MaxScopeDays); code != "" {
+			add(path+".maxDays", code, fmt.Sprintf("must be a whole number of days, 1 to %d", MaxScopeDays))
+			ok = false
+		}
+	}
 	if !ok {
 		return nil, false
 	}
-	return &RootScope{Prefixes: prefixes, Groups: groups}, true
+	return &RootScope{Prefixes: prefixes, Groups: groups, MaxDays: int(maxDays)}, true
 }
 
 // UnmarshalJSON reads both forms (without checks; those are in CheckNodeConfig).

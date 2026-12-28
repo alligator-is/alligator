@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { INetworkService, StreamEvent } from "../core/identities.ts"
 import { filterLog, logItem, logKinds, logKindText, logReducer, openLive, peersReducer, type PeerItem } from "./live.ts"
-import { configArgs, flatten, groups, inputValue, rootInfos, scopeLine, scopeText, words } from "./admin-forms.ts"
+import { configArgs, daysValid, flatten, groups, inputValue, rootInfos, scopeForm, scopeLine, scopeText, words } from "./admin-forms.ts"
 
 /** A network whose stream is driven by the test. */
 function fakeNetwork(fail = false) {
@@ -95,10 +95,16 @@ test("scopes of roots (PLANUNG BR11): column, editing, unrestricted", () => {
 	assert.deepEqual(rootInfos([{ id: "ed01a" }, { id: "ed01b", scope: { prefixes: ["compute."], groups: [] } }, { x: 1 }, "bad"]),
 		[{ id: "ed01a" }, { id: "ed01b", scope: { prefixes: ["compute."], groups: [] } }])
 	assert.deepEqual(rootInfos({}), [])
-	assert.equal(scopeText(true, "compute.", "org:x"), "null")
-	assert.equal(scopeText(false, "compute., contacts.", " org:x "), '{"prefixes":["compute.","contacts."],"groups":["org:x"]}')
-	assert.equal(scopeText(false, '""', ""), '{"prefixes":[""],"groups":[]}')
-	assert.equal(scopeText(false, "", ""), '{"prefixes":[],"groups":[]}', "restricted with nothing: no rights")
+	const text = (all: boolean, prefixes: string, groups: string, maxDays = "") => scopeText({ all, prefixes, groups, maxDays })
+	assert.equal(text(true, "compute.", "org:x", "7"), "null")
+	assert.equal(text(false, "compute., contacts.", " org:x "), '{"prefixes":["compute.","contacts."],"groups":["org:x"]}')
+	assert.equal(text(false, '""', ""), '{"prefixes":[""],"groups":[]}')
+	assert.equal(text(false, "", ""), '{"prefixes":[],"groups":[]}', "restricted with nothing: no rights")
+	const scope = { prefixes: ["", "a."], groups: ["g"], maxDays: 7 }
+	assert.equal(scopeText(scopeForm(scope)), JSON.stringify(scope), "what is there stays when it is edited")
+	assert.equal(scopeText(scopeForm()), "null")
+	assert.deepEqual(rootInfos([{ id: "r", scope }]), [{ id: "r", scope }])
+	assert.deepEqual(["", " 7 ", "365", "0", "366", "1.5", "x"].map(daysValid), [true, true, true, false, false, false, false])
 	assert.deepEqual(scopeLine({ prefixes: ["compute."], groups: [] }), ["compute.*", "-"])
 	assert.deepEqual(scopeLine({ prefixes: [], groups: ["org:x", "zone:ch"] }), ["-", "org:x zone:ch"])
 })

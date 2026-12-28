@@ -33,7 +33,7 @@
 	"With --as node.json over the network as that node: its identity and its tokens from held/ (e.g. as an invited node); --token and --app-key are then not needed.": "Avec --as node.json par le réseau en tant que ce nœud : son identité et ses jetons de held/ (par exemple comme nœud invité) ; --token et --app-key ne sont alors pas nécessaires.",
 	"own peer ID (creates admin.seed), for “token issue”": "son propre ID de pair (crée admin.seed), pour « token issue »",
 	"check the target and remember it in admin.target.json": "vérifier la cible et la retenir dans admin.target.json",
-	"scope of a root: only these method prefixes and groups count; without a scope (--all) a root can grant all rights": "portée d’un root : seuls ces préfixes de méthodes et ces groupes comptent ; sans portée (--all), un root peut accorder tous les droits",
+	"scope of a root: only these method prefixes and groups count; without a scope (--all) a root can grant all rights. --max-days: a token counts only if it ends within so many days": "portée d’un root : seuls ces préfixes de méthodes et ces groupes comptent ; sans portée (--all), un root peut accorder tous les droits. --max-days : un jeton ne compte que s’il prend fin dans ce nombre de jours au plus",
 	"(e.g. mode=open limits.admissionS=5 invite.groups=[\"g\"])": "(par exemple mode=open limits.admissionS=5 invite.groups=[\"g\"])",
 	"export or deletion (SPEC 13.4)": "export ou suppression (SPEC 13.4)",
 	"addresses of a node, looked up only in the DHT": "adresses d’un nœud, cherchées seulement dans la DHT",

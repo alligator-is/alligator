@@ -299,6 +299,7 @@ pub(crate) fn add_device(
         Some(crate::config::RootScope {
             prefixes: vec![],
             groups: x.groups.clone(),
+            max_days: None,
         }),
     )?;
     if !ok {

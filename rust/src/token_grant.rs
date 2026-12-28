@@ -5,8 +5,8 @@
 
 use super::{
     Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW, BusyChecks, CallFacts, Outcome, Question,
-    StoredToken, TokenBundle, counted, counted_too, evaluate, holder_code, is_full, is_spent, run,
-    verify_token,
+    StoredToken, TokenBundle, counted, counted_too, evaluate, holder_code, is_full, is_spent,
+    run_within, verify_token,
 };
 use crate::cbor::Value;
 use std::time::Instant;
@@ -112,7 +112,7 @@ pub struct CallOf {
 /// each other, each its part of it, so that a slow one does not hide a good one behind it (9.2, PLANUNG
 /// NS13).
 pub fn holds_valid_token(az: &Authorizer, peer: &[u8], now: i64, calls: &[CallOf]) -> bool {
-    let code = holder_code(az, peer, now);
+    let code = |at| holder_code(az, peer, at);
     let tokens = az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]);
     let allows = |t: &StoredToken, c: &CallOf, q: &mut Question| {
         let call = CallFacts {
@@ -136,7 +136,7 @@ pub fn holds_valid_token(az: &Authorizer, peer: &[u8], now: i64, calls: &[CallOf
         let mut holds = |f: &dyn Fn(&mut Question) -> bool| {
             !is_spent(&own) && counted_too(az, peer, full, Some(&mut own), |q| f(q))
         };
-        holds(&|q| run(az, t, &code, 0, q) == Outcome::Allow)
+        holds(&|q| run_within(az, t, &code, now, q) == Outcome::Allow)
             || calls.iter().any(|c| holds(&|q| allows(t, c, q)))
     })
 }

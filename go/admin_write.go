@@ -324,7 +324,11 @@ func scopeValue(s RootScope) map[string]any {
 		}
 		return out
 	}
-	return map[string]any{"prefixes": list(s.Prefixes), "groups": list(s.Groups)}
+	v := map[string]any{"prefixes": list(s.Prefixes), "groups": list(s.Groups)}
+	if s.MaxDays > 0 {
+		v["maxDays"] = uint64(s.MaxDays)
+	}
+	return v
 }
 
 // scopeArg reads a scope from the admin API (PLANUNG BR10), checked like in node.json; nil =
