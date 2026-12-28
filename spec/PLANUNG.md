@@ -1198,6 +1198,10 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Noise: die eigene Umsetzung in TypeScript, dazu der Zugriff auf die Split-Schlüssel in Rust (`snow`, `risky-raw-split`).
     - Vorschlag, noch nicht entschieden: auch die verdeckten Schlüssel der DHT (4d.0), weil das ebenfalls eigener Kryptocode ist.
     - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen (PUB2). Die Bedingung gilt ab der Beta. Für Prüfer gibt es die Seite `spec/REVIEW.md` (Englisch): was geschützt ist und was nicht, wo man zuerst liest, zehn Fragen.
+    - **Was für die Beta genügt (Entscheid des Nutzers 2026-12-28):** Mindestens eine Person mit Fachwissen hat den Handshake angesehen (Noise mit dem Zusatz ML-KEM-768 und dem eigenen Code in
+      TypeScript), und mindestens eine die Tokens (Biscuit und unsere Anbindung). Eine bezahlte Prüfung ist nicht nötig. Der Weg: einzelne, genaue Fragen an die Leute hinter Noise und
+      Biscuit. Der neue Netzschlüssel (GS) und die verdeckten Schlüssel der DHT (4d.0) gehören nicht zur Bedingung; wer sie ansieht, hilft trotzdem.
+    - **Zum Ausprobieren** suchen wir daneben Programmierer, ab der nächsten Alpha (nach DK): Sie finden Fehler, unklare Anleitungen und fehlende Funktionen, ersetzen aber das Fachwissen oben nicht.
     - **Noise IK bleibt, `Noise_XK` ist verworfen** (Entscheid des Nutzers 2026-12-26, vor der Prüfung). Der Anlass: Mit IK steht die Peer-ID des
       Anrufers in Nachricht 1, geschützt nur durch den festen X25519-Schlüssel des Angerufenen (L14). Wer den später bekommt oder X25519
       bricht, liest aus Aufzeichnungen, wer angerufen hat, nicht den Inhalt.
@@ -1252,7 +1256,7 @@ Erledigt TX.1 bis TX.4 (2026-12-25): `docs/en/` und `docs/de/` mit Einstieg, 12 
 | Stufe | Version (npm, Crates / Go) | Bedeutung |
 |---|---|---|
 | Alpha | `2.0.0-alpha.1` / `go/v0.1.0-alpha.1` | Zum Ausprobieren. Format und API dürfen sich noch ändern. In README, auf der Seite des Pakets und in der Anleitung steht: „Alligator ist noch in Entwicklung, Fehler sind möglich.“ |
-| Beta | `2.0.0-beta.1` / `go/v0.1.0-beta.1` | Nach der externen Prüfung (PUB1). Das Format auf der Leitung steht fest, es kommen nur noch Korrekturen. |
+| Beta | `2.0.0-beta.1` / `go/v0.1.0-beta.1` | Nach der externen Prüfung (PUB1; seit 2026-12-28 genügt je eine Person mit Fachwissen für Handshake und Tokens). Das Format auf der Leitung steht fest, es kommen nur noch Korrekturen. |
 | Fertig | `2.0.0` / `go/v0.1.0` | Website mit Impressum. |
 
 **Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, Beta und 2.0.0 erst danach. Später am selben Tag: Der Hinweis auf die fehlende Prüfung entfällt; es heißt nur, dass Alligator noch in Entwicklung ist. Eine `SECURITY.md` gibt es doch, aber kurz: Sie nennt nur den Weg, eine Schwachstelle vertraulich über GitHub zu melden. Eine Prüfung wird aber auch nirgends behauptet, und Alligator heißt „verschlüsselt“, nicht „sicher“.
