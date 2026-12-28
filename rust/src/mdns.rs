@@ -511,28 +511,35 @@ fn octets(ip: IpAddr) -> Vec<u8> {
     }
 }
 
-/// Own IPs to announce: the address from `listen`. For `0.0.0.0` or `::` the
-/// address through which the machine reaches the network (without an interface library: via
-/// UDP "connect" to the group, nothing is sent); for `::` also the IPv6 source address the
-/// system picks for a global target (PLANUNG J2; with privacy addresses the temporary one,
-/// from which the node also dials, J3).
+/// Own IPs to announce: the address from `listen`. For `0.0.0.0` the IPv4 addresses of all
+/// interfaces, for `::` also the IPv6 ones (PLANUNG J2, OF8). The addresses through which the
+/// machine reaches the network come first (with privacy addresses the temporary one, from which
+/// the node also dials, J3): the lists they go into are short. A UDP "connect" tells them, it
+/// sends nothing.
 pub fn local_ips(listen_host: &str) -> Vec<Vec<u8>> {
     let h = listen_host.trim_start_matches('[').trim_end_matches(']');
     if !h.is_empty() && h != "0.0.0.0" && h != "::" {
         return ip_bytes(h).into_iter().collect();
     }
-    let source = |bind: &str, target: SocketAddr| -> Option<Vec<u8>> {
+    let source = |bind: &str, target: SocketAddr| -> Option<IpAddr> {
         let s = std::net::UdpSocket::bind(bind).ok()?;
         s.connect(target).ok()?;
-        Some(octets(s.local_addr().ok()?.ip()))
+        Some(s.local_addr().ok()?.ip())
     };
-    let mut out: Vec<Vec<u8>> = source("0.0.0.0:0", SocketAddr::from((MDNS_GROUP, MDNS_PORT)))
-        .into_iter()
-        .collect();
+    let mut ips: Vec<IpAddr> = Vec::new();
+    ips.extend(source("0.0.0.0:0", (MDNS_GROUP, MDNS_PORT).into()));
     if h == "::" {
-        // any global address; a UDP "connect" sends nothing
+        // any global address
         let global = SocketAddr::from(([0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888], 9));
-        out.extend(source("[::]:0", global));
+        ips.extend(source("[::]:0", global));
+    }
+    ips.extend(crate::netwatch::interface_ips().unwrap_or_default());
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for ip in ips {
+        let b = octets(ip);
+        if (ip.is_ipv4() || h == "::") && !out.contains(&b) {
+            out.push(b);
+        }
     }
     out
 }

@@ -38,34 +38,24 @@ pub struct NetWatch {
     pub lost: Vec<u64>,
 }
 
-/// The source address the system picks for `target`: a UDP "connect" only looks at the
-/// routes, it sends nothing. `Err` when no socket can be made, `None` without a route.
-fn source_addr(bind: &str, target: SocketAddr) -> std::io::Result<Option<IpAddr>> {
-    let s = std::net::UdpSocket::bind(bind)?;
-    if s.connect(target).is_err() {
-        return Ok(None);
+/// The IPs of all interfaces of the machine, without loopback. IPv6 link-local ones are left out,
+/// they are of no use without their zone. `Err` when the system does not say.
+pub(crate) fn interface_ips() -> std::io::Result<Vec<IpAddr>> {
+    let mut out: Vec<IpAddr> = Vec::new();
+    for i in if_addrs::get_if_addrs()? {
+        let ip = i.ip();
+        let link_local = matches!(ip, IpAddr::V6(a) if a.is_unicast_link_local());
+        if !ip.is_loopback() && !ip.is_unspecified() && !link_local && !out.contains(&ip) {
+            out.push(ip);
+        }
     }
-    Ok(Some(s.local_addr()?.ip()))
+    Ok(out)
 }
 
 /// The addresses of the own interfaces, without loopback, sorted and without duplicates.
-/// Without an interface library: the addresses through which the machine reaches the LAN
-/// (the mDNS group) and the internet over IPv4 and IPv6, as the routes of the system say
-/// (like the mDNS answers, `local_ips`). `Err` when nothing can be read.
+/// `Err` when nothing can be read.
 pub fn interface_addrs() -> std::io::Result<Vec<String>> {
-    let v4 = SocketAddr::from((crate::mdns::MDNS_GROUP, crate::mdns::MDNS_PORT));
-    let global4 = SocketAddr::from(([8, 8, 8, 8], 9));
-    let global6 = SocketAddr::from(([0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888], 9));
-    let mut out: Vec<IpAddr> = Vec::new();
-    out.extend(source_addr("0.0.0.0:0", v4)?);
-    out.extend(source_addr("0.0.0.0:0", global4)?);
-    // IPv6 only where the system has it
-    out.extend(source_addr("[::]:0", global6).ok().flatten());
-    let list: Vec<String> = out
-        .into_iter()
-        .filter(|a| !a.is_loopback() && !a.is_unspecified())
-        .map(|a| a.to_string())
-        .collect();
+    let list: Vec<String> = interface_ips()?.iter().map(IpAddr::to_string).collect();
     Ok(norm_addrs(&list))
 }
 

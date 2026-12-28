@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.198)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.199)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -5854,6 +5854,7 @@ Verwendet (mit „später“: nur vorgesehen):
 | ML-DSA-65 (Roots) | `crypto/mldsa` (Standardbibliothek) | `ml-dsa` 0.1.3 (RustCrypto, ohne Standard-Features, mit `alloc`; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65`; Kontext und deterministisches Signieren geprüft) |
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
 | Port-Mapping (UPnP, NAT-PMP) | **eigene Teilmenge** (UPnP-IGD) über `net`, `net/http` (seit 0.123), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | **eigene Teilmenge** (UPnP-IGD) über `node:dgram`, `node:http` (seit 0.123) |
+| Adressen der Schnittstellen (Netzwechsel 12.1, mDNS, Kandidaten beim Hole Punching) | `net` | `if-addrs` 0.16 (seit 0.199; vorher nur die Adressen, die das System für ausgehende Verbindungen wählt) | `node:os` |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` |
 | WebSocket (3.1, seit 0.87) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` 0.11 (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
 | TLS für `/tls/ws` (3.1, seit 0.87) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` 0.23 (ohne Standard-Features, `ring`, `std`, `tls12`) mit `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (seit 0.91, PLANUNG WS.7); `ring` kommt über `rustls`. `rustls` markiert den Anbieter `ring` seit 0.23.48 als veraltet, weil er im TLS keinen Post-Quanten-Schlüsseltausch hat; der Noise-Handshake darin hat ihn im Profil `pq` | `node:tls`; im Browser der Browser |
@@ -7328,8 +7329,6 @@ Noch offen:
   (PLANUNG VM13).
 - QR-Code einmal mit einer Handy-Kamera lesen (kein QR-Leser auf dem Testrechner).
 - mDNS über IPv6 (`ff02::fb`): Antworten enthalten AAAA, gefragt wird nur über IPv4.
-- mDNS in Rust: bei `listen` auf `0.0.0.0` nur die Adresse der Standardroute (ohne
-  Bibliothek für Schnittstellen); JS und Go nennen alle.
 - mDNS in einem echten LAN mit mehreren Rechnern (bisher ein Pod; zwischen Pods gibt es in
   Kubernetes kein Multicast).
 - pkarr: ein eigener Relay als Dienst (bisher nur der Test-Relay im Speicher); in Rust

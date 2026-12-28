@@ -1054,3 +1054,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   bis 400 statt 300 Zeichen lang sein, der QR-Code wird etwas feiner; gewöhnliche Einladungen bleiben kurz. Ältere Knoten lesen auch die längeren. SPEC 0.197.
 - Annehmen im lokalen Netz (4c.7, 2026-12-28): Läuft der eigene Knoten beim Annehmen einer Einladung nicht und stimmen ihre Adressen nicht mehr, sucht der Befehl den
   Einladenden jetzt auch im lokalen Netz, wenn beide Knoten mDNS eingeschaltet haben. Ein laufender Knoten machte das schon. Alte und neue Knoten verstehen sich. SPEC 0.198.
+- Alle Netzwerkkarten in Rust (OF8, 2026-12-28): Ein Rust-Knoten merkt jetzt auch, wenn sich nur eine zweite Netzwerkkarte ändert, und nennt im lokalen Netz die
+  Adressen aller Karten, wie Go und Node.js. Dafür kam das kleine Paket `if-addrs` dazu. Alte und neue Knoten verstehen sich. SPEC 0.199.

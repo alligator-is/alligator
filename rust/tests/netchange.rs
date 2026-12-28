@@ -228,6 +228,35 @@ fn interface_addrs_sorted_without_loopback() {
     }
 }
 
+/// What a node announces: every address the watch reads, so also those of a second interface (OF8).
+#[test]
+fn local_ips_of_all_interfaces() {
+    let text = |b: Vec<u8>| -> std::net::IpAddr {
+        match b.len() {
+            4 => <[u8; 4]>::try_from(b).unwrap().into(),
+            _ => <[u8; 16]>::try_from(b).unwrap().into(),
+        }
+    };
+    let of = |host: &str| -> Vec<std::net::IpAddr> {
+        alligator::local_ips(host).into_iter().map(text).collect()
+    };
+    let (v4, all) = (of("0.0.0.0"), of("::"));
+    assert!(v4.iter().all(|ip| ip.is_ipv4()));
+    for a in interface_addrs().unwrap() {
+        let ip = a.parse().unwrap();
+        assert!(all.contains(&ip), "{a}");
+        assert_eq!(v4.contains(&ip), ip.is_ipv4(), "{a}");
+    }
+    let mut once = all.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), all.len(), "no address twice");
+    assert_eq!(
+        of("127.0.0.1"),
+        ["127.0.0.1".parse::<std::net::IpAddr>().unwrap()]
+    );
+}
+
 /// The states `on_peer` reports for `peer`.
 fn states_of(peer: PeerId) -> (OnPeer, Arc<Mutex<Vec<String>>>) {
     let seen: Arc<Mutex<Vec<String>>> = Arc::default();
