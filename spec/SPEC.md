@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.191)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.192)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3910,7 +3910,9 @@ jede die Widerrufe: `admin.revocations.put` erreicht nur eine davon.
 
 `alligator types [ziel] --lang ts|go|rust [--out datei] [--prefix p.]` (seit 0.114) fragt einen
 laufenden Knoten nach `$manifest` und `$describe` (7) und schreibt eine Quelldatei mit Typen und
-je Methode einer Funktion, die sie aufruft. Ein zentrales Verzeichnis braucht es dafür nicht. Das
+je Methode einer Funktion, die sie aufruft. Wen die Funktion aufruft, sagt eine Peer-ID oder (seit 0.192) der
+Name eines Service unter `peers` (11.4); hat er mehrere Instanzen, verteilt sie die Aufrufe wie in 12.5.
+Ein zentrales Verzeichnis braucht es dafür nicht. Das
 Ziel ist dasselbe wie bei `alligator node …` (unten); eine Einladung allein genügt nicht, weil
 `$describe` erst nach der Aufnahme antwortet (7.1). Die Datei nennt den Knoten (gekürzt) und den
 Hash seines Manifests; derselbe Knoten ergibt dieselbe Datei, darum fragt der Befehl nie in einer

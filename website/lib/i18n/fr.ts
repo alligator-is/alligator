@@ -240,7 +240,7 @@ export const fr: Dict = {
 				intro: "La commande demande ses méthodes à un nœud en marche et écrit un fichier source avec des fonctions typées pour les appeler.",
 				steps: [
 					"Démarrez le service, ici avec `alligator dev` dans le projet.",
-					"Écrivez les types pour TypeScript. `--prefix` ne prend que ces méthodes, et les fonctions sont nommées sans le préfixe.",
+					"Écrivez les types pour TypeScript. `--prefix` ne prend que ces méthodes, et les fonctions sont nommées sans le préfixe. Vous dites qui appeler avec le nom du service, tel que `alligator allow` l’a inscrit, ou avec un ID de pair.",
 					"Vérifiez si le fichier est encore à jour, par exemple en CI : le code de sortie est 1 s’il est périmé.",
 				],
 				tip: "`--lang go` ou `--lang rust` pour les autres langages ; `--all` prend aussi les méthodes intégrées `admin.*` et `node.*`. La cible peut être un dossier, un `node.json` ou un ticket. Si le fichier se trouve dans le projet du service, `alligator dev` le réécrit de lui-même dès que ses méthodes changent.",

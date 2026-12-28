@@ -4,7 +4,8 @@
  * schema, streams in every direction, names and descriptions that try to break out) and one
  * that changes after its files were made (`types/versions.ts`). For each language the files are generated over TCP by an invited node, the tools of the language
  * accept them as they are (format, strict checks, no code in the documentation of Rust), and a
- * small program built with them (`types/caller.*`) calls the services. The same node gives the
+ * small program built with them (`types/caller.*`) calls the services, by their peer IDs and by
+ * their names in node.json. The same node gives the
  * same file again, and `--check` finds a file that is out of date.
  *
  *   node interop/types.ts [--only rust,ts,go]
@@ -116,6 +117,8 @@ function stop(s: Service): Promise<void> {
 	});
 }
 
+const local = (s: Service) => `/ip4/127.0.0.1/tcp/${s.addr.split(":").at(-1)}`;
+
 /** A node of the caller, admitted to the services by their invitations. */
 async function caller(l: Lang, services: Service[]): Promise<string> {
 	const dir = join(tmp, `node-${l}`);
@@ -125,8 +128,11 @@ async function caller(l: Lang, services: Service[]): Promise<string> {
 		if (i === 0) await sh(project, alligatorBin, "node", "init", "--dir", dir, "--invite", invite);
 		else await sh(project, alligatorBin, "invite", "accept", invite, file);
 	}
+	// the names of the services, for the calls without a peer ID (SA10)
+	const peers: Record<string, string> = {};
+	for (const s of services) peers[s.name] = (await sh(project, alligatorBin, "ticket", "create", join(s.dir, "node.json"), "--addr", local(s))).split("\n")[0]!.trim();
 	const settings = JSON.parse(readFileSync(file, "utf8"));
-	writeFileSync(file, JSON.stringify({ ...settings, listen: [], mdns: false }, null, 2));
+	writeFileSync(file, JSON.stringify({ ...settings, listen: [], mdns: false, peers }, null, 2));
 	return file;
 }
 
@@ -177,7 +183,7 @@ async function check(l: Lang, services: Service[]): Promise<string> {
 		const out = join(dir, FILES[l](s.name));
 		const types = (...more: string[]) => run(dir, alligatorBin, "types", ...from, "--lang", l, "--prefix", `${s.name}.`, ...more);
 		mkdirSync(dir, { recursive: true });
-		args.push(s.peer, `/ip4/127.0.0.1/tcp/${s.addr.split(":").at(-1)}`);
+		args.push(s.peer, local(s));
 		if (s.name === "versions") {
 			mkdirSync(dirname(out), { recursive: true });
 			copyFileSync(join(old, FILES[l](s.name)), out);

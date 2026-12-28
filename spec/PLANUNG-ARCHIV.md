@@ -7013,7 +7013,12 @@ den 8, die er vorlegt, und ihr Ablauf würde gemeldet.
 je Name, der so lange lebt wie der Knoten und damit weiß, wer zuletzt ausfiel. Seine Verbindungen gehören dem Knoten (`shared`).
 (5) **Gefunden:** Der Verteiler wartete auf jede Verbindung zu einem Anbieter der Liste. Eine Instanz, die nicht antwortet, hätte den ersten Aufruf
 15 s aufgehalten. Jetzt wartet er höchstens 1 s auf die übrigen, sobald eine steht, und baut jede nur einmal auf, auch wenn mehrere Aufrufe zugleich warten.
-Offen bleibt: Die Funktionen aus `alligator types` nehmen eine Peer-ID und verteilen nicht (SA10).
+**SA10, Typ-Dateien mit dem Namen eines Service (2026-12-28, SPEC 0.192, Wunsch des Nutzers):** Die Funktionen aus `alligator types` nahmen nur eine
+Peer-ID und verteilten nicht. Jetzt nehmen sie an derselben Stelle auch den Namen unter `peers`: TypeScript `peer: Peer` (Peer-ID oder Text), Go den
+Typparameter `P Peer`, Rust `impl Into<Peer<'_>>`. Alle Arten von Methoden gehen so, auch Streams und NOTIFY; bei mehreren Instanzen verteilt der
+Verteiler des Knotens, derselbe wie bei `namedCall`. Vorgaben dafür (`needs`, `mode` …) stehen in TypeScript mit in den Optionen, in Go in
+`Balanced{…}`, in Rust in `("name", &options)`. Bisheriger Code mit Peer-IDs übersetzt weiter. Rust: `balanced_sink` nimmt dafür jetzt auch
+Iteratoren, die etwas ausleihen. Geprüft mit `interop/types.ts` in allen drei Sprachen.
 Geprüft: in allen drei Sprachen drei Instanzen unter einem Namen, davon eine stumm und eine, die später ausfällt; mit dem Befehl zwei
 Aufrufer und zwei Services je mit eigenem Schlüssel, samt `deny`; ein zweiter Entwickler mit eigenem Benutzerordner in `interop/new.ts`.
 

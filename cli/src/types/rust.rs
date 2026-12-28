@@ -27,11 +27,15 @@ pub const STYLE: Style = Style {
     params: &["args", "input", "method", "node", "options", "peer"],
     types: &[
         "BTreeMap",
+        "BalanceOptions",
         "CallError",
         "ConnectOptions",
+        "From",
+        "Into",
         "IntoIterator",
         "MapKey",
         "NodeRef",
+        "Peer",
         "PeerId",
         "PhantomData",
     ],
@@ -276,7 +280,7 @@ fn function(m: &Model, f: &Function) -> String {
     let mut docs = doc(&desc, "");
     let mut params = vec![
         ("node".to_string(), "&NodeRef".to_string()),
-        ("peer".into(), "&PeerId".into()),
+        ("peer".into(), "impl Into<Peer<'_>>".into()),
     ];
     let mut args = String::new();
     match &f.params {
@@ -317,7 +321,7 @@ fn function(m: &Model, f: &Function) -> String {
         .map(|(n, t)| format!("    {n}: {t},\n"))
         .collect();
     let code = format!(
-        "pub async fn {}(\n{params}) -> Result<{returns}, CallError> {{\n    let method = {};\n{args}    wire::{how}(node, peer, method, args, {input}options).await\n}}",
+        "pub async fn {}(\n{params}) -> Result<{returns}, CallError> {{\n    let method = {};\n{args}    wire::{how}(node, peer.into(), method, args, {input}options).await\n}}",
         f.name,
         string(&f.method),
     );
@@ -348,7 +352,7 @@ pub fn render(m: &Model, head: &str) -> String {
         .collect();
     let uses = if uses.is_empty() { uses } else { uses + "\n" };
     format!(
-        "{head}#![allow(dead_code, clippy::all)]\n\n{uses}use alligator::{{CallError, ConnectOptions, NodeRef, PeerId}};\n\n{s}/// The types of this file as values of the protocol and back.\n#[rustfmt::skip]\nmod wire {{\n{}{impls}}}\n",
+        "{head}#![allow(dead_code, clippy::all)]\n\n{uses}use alligator::{{BalanceOptions, CallError, ConnectOptions, NodeRef, PeerId}};\n\n{s}/// The types of this file as values of the protocol and back.\n#[rustfmt::skip]\nmod wire {{\n{}{impls}}}\n",
         wire.trim_end_matches('\n').to_string() + "\n",
     )
 }

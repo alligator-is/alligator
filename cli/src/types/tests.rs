@@ -193,9 +193,9 @@ fn the_same_schema_is_the_same_type() {
         ),
     ];
     let [ts, go, rust] = files(&methods, "u.");
-    assert_eq!(ts.matches("export type ").count(), 1, "{ts}");
-    assert!(ts.contains("export async function put(node: alligator.RunningNode, peer: alligator.PeerId, user: GetResult, options?: alligator.ConnectOptions): Promise<void> {"), "{ts}");
-    assert_eq!(go.matches("\ntype ").count(), 2, "{go}"); // GetResult and fields
+    assert_eq!(ts.matches("export type ").count(), 3, "{ts}"); // GetResult, Peer, Options
+    assert!(ts.contains("export async function put(node: alligator.RunningNode, peer: Peer, user: GetResult, options?: Options): Promise<void> {"), "{ts}");
+    assert_eq!(go.matches("\ntype ").count(), 4, "{go}"); // GetResult, fields, Peer, Balanced
     assert_eq!(rust.matches("pub struct ").count(), 1, "{rust}");
 }
 
@@ -216,7 +216,7 @@ fn a_new_method_leaves_the_old_names() {
                 .to_string()
         };
         assert!(after.contains(&line(before)), "{}\n{after}", line(before));
-        assert!(after.contains("_12("), "{after}");
+        assert!(after.contains("_12(") || after.contains("_12["), "{after}");
     }
 }
 

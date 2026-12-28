@@ -8,6 +8,102 @@ import (
 	alligator "alligator.is/go"
 )
 
+//# Peer Balanced
+// Peer is whom a function calls: a node by its peer ID, or a service by its name under "peers" in
+// node.json, where `alligator allow` enters it. The calls to a service with several instances are
+// spread over them, as by alligator.NamedCall. ConnectOptions only count for a peer ID.
+type Peer interface {
+	string | alligator.PeerID | Balanced
+}
+
+// Balanced is a service by its name, with options for the choice of the instance.
+type Balanced struct {
+	Name string
+	alligator.BalanceOptions
+}
+
+//# named
+// named: is it the name of a service, and not a peer ID?
+func named(peer any) (Balanced, bool) {
+	if name, ok := peer.(string); ok {
+		return Balanced{Name: name}, true
+	}
+	s, ok := peer.(Balanced)
+	return s, ok
+}
+
+//# callPeer
+func callPeer(ctx context.Context, node *alligator.RunningNode, peer any, method string, args []any, o alligator.ConnectOptions) (any, error) {
+	if s, ok := named(peer); ok {
+		return alligator.NamedCall(ctx, node, s.Name, method, args, s.BalanceOptions)
+	}
+	return alligator.NodeCall(ctx, node, peer.(alligator.PeerID), method, args, o)
+}
+
+//# notifyPeer
+func notifyPeer(ctx context.Context, node *alligator.RunningNode, peer any, method string, args []any, o alligator.ConnectOptions) error {
+	if s, ok := named(peer); ok {
+		b, err := alligator.NamedBalancer(node, s.Name)
+		if err != nil {
+			return err
+		}
+		return alligator.BalancedNotify(ctx, b, method, args, s.BalanceOptions)
+	}
+	conn, err := alligator.NodeConnect(ctx, node, peer.(alligator.PeerID), o)
+	if err != nil {
+		return err
+	}
+	return alligator.Notify(ctx, conn, method, args...)
+}
+
+//# sinkPeer
+func sinkPeer(ctx context.Context, node *alligator.RunningNode, peer any, method string, args []any, input iter.Seq[any], o alligator.ConnectOptions) (any, error) {
+	if s, ok := named(peer); ok {
+		b, err := alligator.NamedBalancer(node, s.Name)
+		if err != nil {
+			return nil, err
+		}
+		return alligator.BalancedSink(ctx, b, method, args, input, s.BalanceOptions)
+	}
+	conn, err := alligator.NodeConnect(ctx, node, peer.(alligator.PeerID), o)
+	if err != nil {
+		return nil, err
+	}
+	return alligator.Sink(ctx, conn, method, args, input)
+}
+
+//# sourcePeer
+func sourcePeer(ctx context.Context, node *alligator.RunningNode, peer any, method string, args []any, o alligator.ConnectOptions) (*alligator.Stream, error) {
+	if s, ok := named(peer); ok {
+		b, err := alligator.NamedBalancer(node, s.Name)
+		if err != nil {
+			return nil, err
+		}
+		return alligator.BalancedSource(ctx, b, method, args, s.BalanceOptions)
+	}
+	conn, err := alligator.NodeConnect(ctx, node, peer.(alligator.PeerID), o)
+	if err != nil {
+		return nil, err
+	}
+	return alligator.Source(ctx, conn, method, args...)
+}
+
+//# duplexPeer
+func duplexPeer(ctx context.Context, node *alligator.RunningNode, peer any, method string, args []any, o alligator.ConnectOptions) (*alligator.Stream, error) {
+	if s, ok := named(peer); ok {
+		b, err := alligator.NamedBalancer(node, s.Name)
+		if err != nil {
+			return nil, err
+		}
+		return alligator.BalancedDuplex(ctx, b, method, args, s.BalanceOptions)
+	}
+	conn, err := alligator.NodeConnect(ctx, node, peer.(alligator.PeerID), o)
+	if err != nil {
+		return nil, err
+	}
+	return alligator.Duplex(ctx, conn, method, args...)
+}
+
 //# Stream
 // Stream is a running call with typed items. Raw is the stream of the library, e.g. for
 // alligator.StreamCancel.

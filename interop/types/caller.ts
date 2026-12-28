@@ -90,6 +90,24 @@ assert.match(message, /403/)
 await fails(greeter.hello(node, parsePeerIdText(greeterPeer), 42, { addrs: [parseMultiaddr(greeterAddr)] }))
 assert.match(message, /400|schema|type/)
 
+// by the names under "peers" in node.json, every kind of method
+assert.equal(await greeter.hello(node, "greeter", "Ben"), "Hello, Ben!")
+assert.equal(await greeter.hello(node, "greeter", "Ben", { mode: "roundRobin" }), "Hello, Ben!")
+const two: Array<number | bigint> = []
+for await (const n of await greeter.count(node, "greeter", 2)) two.push(n)
+assert.deepEqual(two, [1, 2])
+assert.equal(await forms.sum(node, "forms", 1, [2, 3]), 6)
+const named = await forms.chat(node, "forms")
+await named.send(point)
+await named.close()
+for await (const i of named) assert.deepEqual(i, [1, point])
+await named.result
+await forms.note(node, "forms", "by name")
+for (let i = 0; i < 100 && (await forms.noted(node, "forms")) !== "by name"; i++) await new Promise((r) => setTimeout(r, 50))
+assert.equal(await forms.noted(node, "forms"), "by name")
+await fails(greeter.hello(node, "nobody", "Ben"))
+assert.match(message, /no peer "nobody"/)
+
 // the file is from the first version of this service, the second one answers: what it has
 // added is left out, at every depth, and a union takes the form that leaves out the least
 peer = parsePeerIdText(versionsPeer)

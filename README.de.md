@@ -1039,3 +1039,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schlüssel am Ende einer Verbindung (ES6, 2026-12-28): TypeScript, Go und Rust überschreiben die Schlüssel einer Verbindung, sobald sie endet, über QUIC auch die
   ihrer Streams und Datagramme. Wer Traffic aufgezeichnet hat und später den Speicher liest, findet sie dort nicht mehr. Auf der Leitung ändert sich nichts.
   SPEC 0.191.
+- Typ-Dateien mit dem Namen eines Service (SA10, 2026-12-28): Die Funktionen aus `alligator types` nehmen statt der Peer-ID auch den Namen, den `alligator allow`
+  eingetragen hat, und verteilen die Aufrufe auf seine Instanzen, in Rust, Go und TypeScript und auch bei Streams. Am Protokoll ändert sich nichts. SPEC 0.192.

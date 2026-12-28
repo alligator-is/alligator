@@ -64,7 +64,7 @@ pub const STYLE: Style = Style {
         "yield",
     ],
     functions: &["alligator"],
-    params: &["alligator", "conn", "input", "node", "options", "peer"],
+    params: &["alligator", "input", "node", "options", "peer"],
     types: &["AsyncGenerator", "AsyncIterable", "Uint8Array"],
 };
 
@@ -271,10 +271,7 @@ fn function_doc(f: &Function) -> String {
 }
 
 fn function(m: &Model, f: &Function) -> String {
-    let mut params = vec![
-        "node: alligator.RunningNode".into(),
-        "peer: alligator.PeerId".into(),
-    ];
+    let mut params = vec!["node: alligator.RunningNode".into(), "peer: Peer".into()];
     let args = match &f.params {
         None => {
             params.push("args: alligator.Value[]".into());
@@ -295,37 +292,36 @@ fn function(m: &Model, f: &Function) -> String {
     if f.kind == KIND_INPUT {
         params.push(format!("input: Iterable<{input}> | AsyncIterable<{input}>"));
     }
-    params.push("options?: alligator.ConnectOptions".into());
+    params.push("options?: Options".into());
     let method = string(&f.method);
-    let connect = "\tconst conn = await alligator.nodeConnect(node, peer, options)\n";
     let (items, results) = (schema(&f.item_schema), schema(&f.result_schema));
     let (returns, body) = match f.kind {
         KIND_CALL => (
             result.clone(),
             format!(
-                "\treturn $read<{result}>(await alligator.nodeCall(node, peer, {method}, {args}, options), {results}, \"result\")\n"
+                "\treturn $read<{result}>(await $call(node, peer, {method}, {args}, options), {results}, \"result\")\n"
             ),
         ),
         KIND_NOTIFY => (
             "void".into(),
-            format!("{connect}\tawait alligator.notify(conn, {method}, {args}, options)\n"),
+            format!("\tawait $notify(node, peer, {method}, {args}, options)\n"),
         ),
         KIND_INPUT => (
             result.clone(),
             format!(
-                "{connect}\treturn $read<{result}>(await alligator.sink(conn, {method}, {args}, $values(input), options), {results}, \"result\")\n"
+                "\treturn $read<{result}>(await $sink(node, peer, {method}, {args}, $values(input), options), {results}, \"result\")\n"
             ),
         ),
         KIND_OUTPUT => (
             format!("Source<{item}, {result}>"),
             format!(
-                "{connect}\treturn $source(alligator.source(conn, {method}, {args}, options), {items}, {results})\n"
+                "\treturn $source(await $openSource(node, peer, {method}, {args}, options), {items}, {results})\n"
             ),
         ),
         KIND_DUPLEX => (
             format!("Duplex<{input}, {item}, {result}>"),
             format!(
-                "{connect}\treturn $duplex(alligator.duplex(conn, {method}, {args}, options), {items}, {results})\n"
+                "\treturn $duplex(await $openDuplex(node, peer, {method}, {args}, options), {items}, {results})\n"
             ),
         ),
         _ => return String::new(),

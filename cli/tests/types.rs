@@ -105,15 +105,15 @@ async fn types_of_a_running_node() {
     for (lang, function) in [
         (
             "ts",
-            "export async function hello(node: alligator.RunningNode, peer: alligator.PeerId, name: string, ",
+            "export async function hello(node: alligator.RunningNode, peer: Peer, name: string, ",
         ),
         (
             "go",
-            "func Hello(ctx context.Context, node *alligator.RunningNode, peer alligator.PeerID, name string, ",
+            "func Hello[P Peer](ctx context.Context, node *alligator.RunningNode, peer P, name string, ",
         ),
         (
             "rust",
-            "pub async fn hello(\n    node: &NodeRef,\n    peer: &PeerId,\n    name: &str,\n",
+            "pub async fn hello(\n    node: &NodeRef,\n    peer: impl Into<Peer<'_>>,\n    name: &str,\n",
         ),
     ] {
         let args = [&args[..], &[lang]].concat();
@@ -166,7 +166,7 @@ async fn types_of_a_running_node() {
     )
     .await;
     assert!(
-        !file.contains("\"greeter.hello\"") && file.contains("func Status("),
+        !file.contains("\"greeter.hello\"") && file.contains("func Status[P Peer]("),
         "{file}"
     );
 
@@ -352,7 +352,7 @@ async fn dev_writes_outdated_types_again() {
     write("services/greeter/main.ts", "setInterval(() => {}, 2000)\n");
     assert_eq!(renewed(&run, 2), [go, ts]);
     assert!(read(ts).contains("function bye(") && read(ts).contains(line));
-    assert!(read(go).contains("func Bye("));
+    assert!(read(go).contains("func Bye[P Peer]("));
     for (file, text) in [
         (foreign, &no_line),
         ("web/other.ts", &other),

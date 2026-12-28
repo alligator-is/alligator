@@ -238,7 +238,7 @@ export const de: Dict = {
 				intro: "Der Befehl fragt einen laufenden Knoten nach seinen Methoden und schreibt eine Quelldatei mit typisierten Funktionen, um sie aufzurufen.",
 				steps: [
 					"Den Service starten, hier mit `alligator dev` im Projekt.",
-					"Die Typen für TypeScript schreiben. `--prefix` nimmt nur diese Methoden, und die Funktionen heißen ohne den Vorsatz.",
+					"Die Typen für TypeScript schreiben. `--prefix` nimmt nur diese Methoden, und die Funktionen heißen ohne den Vorsatz. Wen sie aufrufen, sagst du mit dem Namen des Service, wie ihn `alligator allow` eingetragen hat, oder mit einer Peer-ID.",
 					"Prüfen, ob die Datei noch aktuell ist, z. B. in der CI: Der Exit-Code ist 1, wenn sie veraltet ist.",
 				],
 				tip: "`--lang go` oder `--lang rust` für die anderen Sprachen; `--all` nimmt auch die eingebauten `admin.*` und `node.*`. Ziel kann ein Ordner, eine `node.json` oder ein Ticket sein. Liegt die Datei im Projekt des Service, schreibt `alligator dev` sie von selbst neu, sobald sich seine Methoden ändern.",

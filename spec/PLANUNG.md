@@ -37,7 +37,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
 | „Später“ | 74 | Höchstdauer der Tokens je Root als Schlüssel im Bereich (`maxDays`). |
 | SP2 | 75 | Die Übersetzungen der App hat niemand mit dieser Muttersprache gelesen; ob der Befehl mehr als Deutsch und Englisch spricht. |
-| SA10 | PN1 | Die Funktionen aus `alligator types` nehmen eine Peer-ID. Mit dem Namen eines Service könnten sie die Aufrufe auf seine Instanzen verteilen wie `namedCall`. |
 | Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | ES3 | ES | Go: den Einmal-Schlüssel von ML-KEM mit `runtime/secret` löschen, sobald es ohne Schalter zu Go gehört (Entscheidung des Nutzers, 2026-12-27). Bei jeder neuen Go-Version nachsehen. |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |

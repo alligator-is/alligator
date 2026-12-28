@@ -238,7 +238,7 @@ export const en = {
 				intro: "The command asks a running node for its methods and writes a source file with typed functions to call them.",
 				steps: [
 					"Start the service, here with `alligator dev` in the project.",
-					"Write the types for TypeScript. `--prefix` takes only these methods, and the functions are named without it.",
+					"Write the types for TypeScript. `--prefix` takes only these methods, and the functions are named without it. Whom to call you say with the name of the service, as `alligator allow` has entered it, or with a peer ID.",
 					"Check whether the file is still up to date, e.g. in CI: the exit code is 1 when it is outdated.",
 				],
 				tip: "`--lang go` or `--lang rust` for the other languages; `--all` also takes the built-in `admin.*` and `node.*`. The target can be a folder, a `node.json` or a ticket. If the file is in the project of the service, `alligator dev` writes it again by itself as soon as its methods change.",

@@ -3,7 +3,10 @@
 //! versions
 
 use alligator::run::{RunOptions, RunningNode, run_node, stop_node};
-use alligator::{CallError, ConnectOptions, PeerId, Value, parse_multiaddr, parse_peer_id_text};
+use alligator::{
+    BalanceOptions, CallError, ConnectOptions, NodeRef, PeerId, Value, parse_multiaddr,
+    parse_peer_id_text,
+};
 use caller::{forms, greeter, versions};
 use std::path::Path;
 use std::time::Duration;
@@ -21,6 +24,11 @@ async fn main() {
     let peer = |text: &str| parse_peer_id_text(text).expect("peer ID");
     call_greeter(&node, &peer(&args[2]), &at(&args[3])).await;
     call_forms(&node, &peer(&args[4]), &at(&args[5])).await;
+    // spawned: the calls must also work in a task of their own
+    let n = node.clone();
+    tokio::spawn(async move { call_named(&n).await })
+        .await
+        .expect("by name");
     call_versions(&node, &peer(&args[6]), &at(&args[7])).await;
     println!("ok");
     stop_node(&node).await;
@@ -108,6 +116,12 @@ async fn call_forms(node: &RunningNode, peer: &PeerId, at: &ConnectOptions) {
         6.5
     );
 
+    // by its name, with an iterator that borrows
+    let numbers = vec![2, 3];
+    let input = numbers.iter().map(|n| forms::SumInput::Int(*n));
+    let got = forms::sum(node, "forms", 1, input, at).await;
+    assert_eq!(got.expect("sum by name"), 6.0);
+
     let chat = forms::chat(node, peer, at).await.expect("chat");
     for p in [point.clone(), plain(7.0, 8.0)] {
         forms::stream_send(&chat, p).await.expect("send");
@@ -151,6 +165,52 @@ async fn call_forms(node: &RunningNode, peer: &PeerId, at: &ConnectOptions) {
         .await
         .expect_err("method 20");
     assert_eq!(e.code, 403);
+}
+
+/// By the names under `peers` in node.json, every kind of method.
+async fn call_named(node: &NodeRef) {
+    let at = &ConnectOptions::default();
+    let hello = greeter::hello(node, "greeter", "Ben", at).await;
+    assert_eq!(hello.expect("hello"), "Hello, Ben!");
+    let spread = BalanceOptions {
+        mode: Some("roundRobin".into()),
+        ..Default::default()
+    };
+    let hello = greeter::hello(node, ("greeter", &spread), "Ben", at).await;
+    assert_eq!(hello.expect("hello"), "Hello, Ben!");
+    let count = greeter::count(node, "greeter", 2, at).await.expect("count");
+    assert_eq!(greeter::stream_recv(&count).await.expect("item"), Some(1));
+    assert_eq!(greeter::stream_recv(&count).await.expect("item"), Some(2));
+    let input = [2, 3].map(forms::SumInput::Int);
+    let sum = forms::sum(node, "forms", 1, input, at).await;
+    assert_eq!(sum.expect("sum"), 6.0);
+    let chat = forms::chat(node, "forms", at).await.expect("chat");
+    let point = forms::AllValueListItem {
+        x: 7.0,
+        y: 8.0,
+        label: None,
+    };
+    forms::stream_send(&chat, point.clone())
+        .await
+        .expect("send");
+    forms::stream_close_send(&chat).expect("close");
+    let item = forms::stream_recv(&chat).await.expect("item");
+    assert_eq!(item, Some(forms::ChatItem(1, point)));
+    let name = String::from("forms");
+    forms::note(node, &name, "by name", at).await.expect("note");
+    for _ in 0..100 {
+        if forms::noted(node, &name, at).await.expect("noted") == "by name" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        forms::noted(node, &name, at).await.expect("noted"),
+        "by name"
+    );
+    let e = greeter::hello(node, "nobody", "Ben", at).await;
+    let e = e.expect_err("nobody").to_string();
+    assert!(e.contains("no peer \"nobody\""), "{e}");
 }
 
 /// The file is from the first version of this service, the second one answers: what it has

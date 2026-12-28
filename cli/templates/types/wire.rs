@@ -38,9 +38,17 @@
 
 //# call
     pub async fn call<T: Wire>(
-        node: &NodeRef, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
+        node: &NodeRef, peer: Peer<'_>, method: &str, args: Args, options: &ConnectOptions,
     ) -> Result<T, CallError> {
-        typed("result", alligator::run::node_call(node, peer, method, list(args), options).await?)
+        let args = list(args);
+        let v = match peer {
+            Peer::Id(id) => alligator::run::node_call(node, id, method, args, options).await?,
+            Peer::Service(name, o) => {
+                let own = BalanceOptions::default();
+                alligator::named_call(node, name, method, args, o.unwrap_or(&own)).await?
+            }
+        };
+        typed("result", v)
     }
 
 //# connect
@@ -54,36 +62,69 @@
 
 //# notify
     pub async fn notify(
-        node: &NodeRef, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
+        node: &NodeRef, peer: Peer<'_>, method: &str, args: Args, options: &ConnectOptions,
     ) -> Result<(), CallError> {
-        alligator::notify(&connect(node, peer, options).await?, method, list(args)).await
+        let args = list(args);
+        match peer {
+            Peer::Id(id) => {
+                alligator::notify(&connect(node, id, options).await?, method, args).await
+            }
+            Peer::Service(name, o) => {
+                let (b, own) = (alligator::named_balancer(node, name)?, BalanceOptions::default());
+                alligator::balanced_notify(&b, method, args, o.unwrap_or(&own)).await
+            }
+        }
     }
 
 //# sink
     pub async fn sink<I: Wire, T: Wire>(
-        node: &NodeRef, peer: &PeerId, method: &str, args: Args,
+        node: &NodeRef, peer: Peer<'_>, method: &str, args: Args,
         input: impl IntoIterator<Item = I>, options: &ConnectOptions,
     ) -> Result<T, CallError> {
-        let conn = connect(node, peer, options).await?;
-        let input = input.into_iter().map(I::write);
-        typed("result", alligator::sink(&conn, method, list(args), input).await?)
+        let (args, input) = (list(args), input.into_iter().map(I::write));
+        let v = match peer {
+            Peer::Id(id) => {
+                alligator::sink(&connect(node, id, options).await?, method, args, input).await?
+            }
+            Peer::Service(name, o) => {
+                let (b, own) = (alligator::named_balancer(node, name)?, BalanceOptions::default());
+                alligator::balanced_sink(&b, method, args, input, o.unwrap_or(&own)).await?
+            }
+        };
+        typed("result", v)
     }
 
 //# source
     pub async fn source<I, T, O>(
-        node: &NodeRef, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
+        node: &NodeRef, peer: Peer<'_>, method: &str, args: Args, options: &ConnectOptions,
     ) -> Result<Stream<I, T, O>, CallError> {
-        let conn = connect(node, peer, options).await?;
-        let raw = alligator::source(&conn, method, list(args)).await?;
+        let args = list(args);
+        let raw = match peer {
+            Peer::Id(id) => {
+                alligator::source(&connect(node, id, options).await?, method, args).await?
+            }
+            Peer::Service(name, o) => {
+                let (b, own) = (alligator::named_balancer(node, name)?, BalanceOptions::default());
+                alligator::balanced_source(&b, method, args, o.unwrap_or(&own)).await?
+            }
+        };
         Ok(Stream { raw, types: PhantomData })
     }
 
 //# duplex
     pub async fn duplex<I, T, O>(
-        node: &NodeRef, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
+        node: &NodeRef, peer: Peer<'_>, method: &str, args: Args, options: &ConnectOptions,
     ) -> Result<Stream<I, T, O>, CallError> {
-        let conn = connect(node, peer, options).await?;
-        let raw = alligator::duplex(&conn, method, list(args)).await?;
+        let args = list(args);
+        let raw = match peer {
+            Peer::Id(id) => {
+                alligator::duplex(&connect(node, id, options).await?, method, args).await?
+            }
+            Peer::Service(name, o) => {
+                let (b, own) = (alligator::named_balancer(node, name)?, BalanceOptions::default());
+                alligator::balanced_duplex(&b, method, args, o.unwrap_or(&own)).await?
+            }
+        };
         Ok(Stream { raw, types: PhantomData })
     }
 

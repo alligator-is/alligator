@@ -44,6 +44,7 @@ func main() {
 	defer alligator.CloseNode(node)
 	callGreeter(ctx, node, must(alligator.ParsePeerIDText(os.Args[2])), at(os.Args[3]))
 	callForms(ctx, node, must(alligator.ParsePeerIDText(os.Args[4])), at(os.Args[5]))
+	callNamed(ctx, node)
 	callVersions(ctx, node, must(alligator.ParsePeerIDText(os.Args[6])), at(os.Args[7]))
 	fmt.Println("ok")
 }
@@ -107,6 +108,34 @@ func callForms(ctx context.Context, node *alligator.RunningNode, peer alligator.
 	// no right covers such a name (SPEC 8.3), but it is a function
 	if _, err := forms.Method20(ctx, node, peer, o); err == nil || !strings.Contains(err.Error(), "403") {
 		panic(fmt.Sprint("method 20: ", err))
+	}
+}
+
+// callNamed calls by the names under "peers" in node.json, every kind of method.
+func callNamed(ctx context.Context, node *alligator.RunningNode) {
+	var o alligator.ConnectOptions
+	equal("hello by name", must(greeter.Hello(ctx, node, "greeter", "Ben", o)), "Hello, Ben!")
+	spread := greeter.Balanced{Name: "greeter", BalanceOptions: alligator.BalanceOptions{Mode: "roundRobin"}}
+	equal("hello by name", must(greeter.Hello(ctx, node, spread, "Ben", o)), "Hello, Ben!")
+	var seen []uint64
+	for n, err := range greeter.Items(ctx, must(greeter.Count(ctx, node, "greeter", 2, o))) {
+		seen = append(seen, must(n, err))
+	}
+	equal("count by name", seen, []uint64{1, 2})
+	input := []forms.SumInput{forms.SumInputInt(2), forms.SumInputInt(3)}
+	equal("sum by name", must(forms.Sum(ctx, node, "forms", 1, slices.Values(input), o)), 6.0)
+	chat := must(forms.Chat(ctx, node, "forms", o))
+	must(0, forms.StreamSend(ctx, chat, forms.AllValueListItem{X: 7, Y: 8}))
+	must(0, forms.StreamCloseSend(chat))
+	equal("chat by name", must(forms.StreamRecv(ctx, chat)).Elem1, uint64(1))
+	must(forms.StreamResult(ctx, chat))
+	must(0, forms.Note(ctx, node, "forms", "by name", o))
+	for i := 0; i < 100 && must(forms.Noted(ctx, node, "forms", o)) != "by name"; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	equal("note by name", must(forms.Noted(ctx, node, "forms", o)), "by name")
+	if _, err := greeter.Hello(ctx, node, "nobody", "Ben", o); err == nil || !strings.Contains(err.Error(), `"nobody"`) {
+		panic(fmt.Sprint("nobody: ", err))
 	}
 }
 

@@ -46,9 +46,10 @@ pub const STYLE: Style = Style {
         "arguments",
         "bool",
         "byte",
-        "conn",
+        "callPeer",
         "context",
         "ctx",
+        "duplexPeer",
         "err",
         "error",
         "false",
@@ -58,12 +59,14 @@ pub const STYLE: Style = Style {
         "iter",
         "nil",
         "node",
-        "none",
+        "notifyPeer",
         "o",
         "optional",
         "optionalNil",
         "peer",
         "raw",
+        "sinkPeer",
+        "sourcePeer",
         "string",
         "true",
         "typed",
@@ -76,6 +79,7 @@ pub const STYLE: Style = Style {
 /// What the helpers define, or name in lower case with `read` and `write` in front.
 const TYPES: &[&str] = &[
     "Any",
+    "Balanced",
     "BytesOrNull",
     "Elems",
     "Fields",
@@ -89,6 +93,8 @@ const TYPES: &[&str] = &[
     "Null",
     "OneOf",
     "OrNil",
+    "P",
+    "Peer",
     "PeerID",
     "Pointer",
     "Stream",
@@ -449,7 +455,7 @@ fn function(m: &Model, f: &Function) -> String {
     let mut params = vec![
         "ctx context.Context".into(),
         "node *alligator.RunningNode".into(),
-        "peer alligator.PeerID".into(),
+        "peer P".into(),
     ];
     let args = match &f.params {
         None => {
@@ -479,21 +485,6 @@ fn function(m: &Model, f: &Function) -> String {
     }
     params.push("o alligator.ConnectOptions".into());
     let method = string(&f.method);
-    let connect = |none: &str| {
-        format!(
-            "\tconn, err := alligator.NodeConnect(ctx, node, peer, o)\n\tif err != nil {{\n\t\treturn {none}err\n\t}}\n"
-        )
-    };
-    let none = if no_result {
-        String::new()
-    } else {
-        "none, ".into()
-    };
-    let var = if no_result {
-        String::new()
-    } else {
-        format!("\tvar none {result}\n")
-    };
     let answer = match no_result {
         true => "\t_, err = typed(\"result\", v, err, readNull)\n\treturn err\n".to_string(),
         false => format!(
@@ -507,11 +498,6 @@ fn function(m: &Model, f: &Function) -> String {
         format!("({result}, error)")
     };
     let stream = format!("Stream[{input}, {item}, {result}]");
-    let spread = if args == "nil" {
-        String::new()
-    } else {
-        format!(", {args}...")
-    };
     let open = |kind: &str| {
         let write = if f.kind == KIND_DUPLEX {
             writer(m, &f.input)
@@ -519,8 +505,7 @@ fn function(m: &Model, f: &Function) -> String {
             "nil".into()
         };
         format!(
-            "{}\traw, err := alligator.{kind}(ctx, conn, {method}{spread})\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &{stream}{{raw, {write}, {}, {}}}, nil\n",
-            connect("nil, "),
+            "\traw, err := {kind}Peer(ctx, node, peer, {method}, {args}, o)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &{stream}{{raw, {write}, {}, {}}}, nil\n",
             reader(m, &f.item),
             reader(m, &f.result),
         )
@@ -528,31 +513,25 @@ fn function(m: &Model, f: &Function) -> String {
     let (returns, body) = match f.kind {
         KIND_CALL => (
             returns,
-            format!(
-                "\tv, err := alligator.NodeCall(ctx, node, peer, {method}, {args}, o)\n{answer}"
-            ),
+            format!("\tv, err := callPeer(ctx, node, peer, {method}, {args}, o)\n{answer}"),
         ),
         KIND_NOTIFY => (
             "error".into(),
-            format!(
-                "{}\treturn alligator.Notify(ctx, conn, {method}{spread})\n",
-                connect("")
-            ),
+            format!("\treturn notifyPeer(ctx, node, peer, {method}, {args}, o)\n"),
         ),
         KIND_INPUT => (
             returns,
             format!(
-                "{var}{}\tv, err := alligator.Sink(ctx, conn, {method}, {args}, writeItems(input, {}))\n{answer}",
-                connect(&none),
+                "\tv, err := sinkPeer(ctx, node, peer, {method}, {args}, writeItems(input, {}), o)\n{answer}",
                 writer(m, &f.input),
             ),
         ),
-        KIND_OUTPUT => (format!("(*{stream}, error)"), open("Source")),
-        KIND_DUPLEX => (format!("(*{stream}, error)"), open("Duplex")),
+        KIND_OUTPUT => (format!("(*{stream}, error)"), open("source")),
+        KIND_DUPLEX => (format!("(*{stream}, error)"), open("duplex")),
         _ => return String::new(),
     };
     format!(
-        "{}func {}({}) {returns} {{\n{body}}}\n\n",
+        "{}func {}[P Peer]({}) {returns} {{\n{body}}}\n\n",
         function_doc(f),
         f.name,
         params.join(", ")

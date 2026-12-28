@@ -2,6 +2,18 @@
 // names start with $ because no function made from the name of a method does.
 import * as alligator from "alligator"
 
+//# Peer
+/**
+ * Whom a function calls: a node by its peer ID, or a service by its name under `peers` in node.json, where
+ * `alligator allow` enters it. The calls to a service with several instances are spread over them, as by
+ * `alligator.namedCall`.
+ */
+export type Peer = alligator.PeerId | string
+
+//# Options
+/** `ConnectOptions` count for a peer ID, `BalanceOptions` for the name of a service. */
+export type Options = alligator.ConnectOptions & alligator.BalanceOptions
+
 //# Source Duplex
 /** A running call: its items with `for await`, once, then its `result`. `break` cancels it. */
 export type Source<Item, Result> = AsyncIterable<Item> & {
@@ -18,6 +30,36 @@ export type Duplex<Input, Item, Result> = Source<Item, Result> & {
 	send(value: Input): Promise<void>
 	/** Ends the input. */
 	close(): Promise<void>
+}
+
+//# $call
+function $call(node: alligator.RunningNode, peer: Peer, method: string, args: alligator.Value[], options?: Options): Promise<alligator.Value> {
+	if (typeof peer === "string") return alligator.namedCall(node, peer, method, args, options)
+	return alligator.nodeCall(node, peer, method, args, options)
+}
+
+//# $notify
+async function $notify(node: alligator.RunningNode, peer: Peer, method: string, args: alligator.Value[], options?: Options): Promise<void> {
+	if (typeof peer === "string") return alligator.balancedNotify(alligator.namedBalancer(node, peer), method, args, options)
+	return alligator.notify(await alligator.nodeConnect(node, peer, options), method, args, options)
+}
+
+//# $sink
+async function $sink(node: alligator.RunningNode, peer: Peer, method: string, args: alligator.Value[], input: AsyncIterable<alligator.Value>, options?: Options): Promise<alligator.Value> {
+	if (typeof peer === "string") return alligator.balancedSink(alligator.namedBalancer(node, peer), method, args, input, options)
+	return alligator.sink(await alligator.nodeConnect(node, peer, options), method, args, input, options)
+}
+
+//# $openSource
+async function $openSource(node: alligator.RunningNode, peer: Peer, method: string, args: alligator.Value[], options?: Options): Promise<alligator.SourceCall> {
+	if (typeof peer === "string") return alligator.balancedSource(alligator.namedBalancer(node, peer), method, args, options)
+	return alligator.source(await alligator.nodeConnect(node, peer, options), method, args, options)
+}
+
+//# $openDuplex
+async function $openDuplex(node: alligator.RunningNode, peer: Peer, method: string, args: alligator.Value[], options?: Options): Promise<alligator.DuplexCall> {
+	if (typeof peer === "string") return alligator.balancedDuplex(alligator.namedBalancer(node, peer), method, args, options)
+	return alligator.duplex(await alligator.nodeConnect(node, peer, options), method, args, options)
 }
 
 //# $source

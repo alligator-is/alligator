@@ -240,7 +240,7 @@ export const it: Dict = {
 				intro: "Il comando chiede a un nodo in esecuzione i suoi metodi e scrive un file sorgente con funzioni tipizzate per chiamarli.",
 				steps: [
 					"Avvia il servizio, qui con `alligator dev` nel progetto.",
-					"Scrivi i tipi per TypeScript. `--prefix` prende solo questi metodi, e le funzioni si chiamano senza il prefisso.",
+					"Scrivi i tipi per TypeScript. `--prefix` prende solo questi metodi, e le funzioni si chiamano senza il prefisso. Chi chiamare lo dici con il nome del servizio, come l’ha inserito `alligator allow`, oppure con un Peer ID.",
 					"Controlla se il file è ancora aggiornato, per esempio nella CI: il codice di uscita è 1 se è superato.",
 				],
 				tip: "`--lang go` o `--lang rust` per gli altri linguaggi; `--all` prende anche i metodi integrati `admin.*` e `node.*`. La destinazione può essere una cartella, un `node.json` o un ticket. Se il file si trova nel progetto del servizio, `alligator dev` lo riscrive da solo appena cambiano i suoi metodi.",

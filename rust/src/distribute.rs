@@ -835,12 +835,11 @@ pub async fn balanced_sink(
     b: &Balancer,
     name: &str,
     args: Vec<Value>,
-    input: impl IntoIterator<Item = Value, IntoIter: Send + 'static>,
+    input: impl IntoIterator<Item = Value>,
     o: &BalanceOptions,
 ) -> Result<Value, CallError> {
     // the next item, held until it is sent, and the rest
-    type Input = (Option<Value>, Box<dyn Iterator<Item = Value> + Send>);
-    let it: Arc<Mutex<Input>> = Arc::new(Mutex::new((None, Box::new(input.into_iter()))));
+    let it = Arc::new(Mutex::new((None::<Value>, input.into_iter())));
     with_retries(b, name, KIND_INPUT, o, |p| {
         let (args, it) = (args.clone(), it.clone());
         async move {

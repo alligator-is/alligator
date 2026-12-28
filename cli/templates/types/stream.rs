@@ -21,6 +21,41 @@ impl From<u64> for MapKey {
     }
 }
 
+//# Peer
+/// Whom a function calls: a node by its peer ID, or a service by its name under `peers` in
+/// `node.json`, where `alligator allow` enters it. The calls to a service with several
+/// instances are spread over them, as by `alligator::named_call`; `("images", &options)` says
+/// how. [`ConnectOptions`] only count for a peer ID.
+#[derive(Clone, Copy)]
+pub enum Peer<'a> {
+    Id(&'a PeerId),
+    Service(&'a str, Option<&'a BalanceOptions>),
+}
+
+impl<'a> From<&'a PeerId> for Peer<'a> {
+    fn from(id: &'a PeerId) -> Self {
+        Peer::Id(id)
+    }
+}
+
+impl<'a> From<&'a str> for Peer<'a> {
+    fn from(name: &'a str) -> Self {
+        Peer::Service(name, None)
+    }
+}
+
+impl<'a> From<&'a String> for Peer<'a> {
+    fn from(name: &'a String) -> Self {
+        Peer::Service(name, None)
+    }
+}
+
+impl<'a> From<(&'a str, &'a BalanceOptions)> for Peer<'a> {
+    fn from((name, options): (&'a str, &'a BalanceOptions)) -> Self {
+        Peer::Service(name, Some(options))
+    }
+}
+
 //# Stream
 /// A running call with typed items, for the functions `stream_…` of this file. Dropping it
 /// cancels the call.
