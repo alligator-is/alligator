@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.197)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.198)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -419,6 +419,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     eigenen Schlüsseln vergleichen (`accept`, 2.6; Ausnahme dort unter „Ist der Einladende weg“), A wählen, `$invite`, dann prüft B das Token selbst:
     Vorprüfung (8.2), Ed25519-Signatur mit dem Schlüssel aus der Root-ID, im Profil `pq`
     `root-pq-key` gegen den Hash in der Root-ID und das Siegel, `holder` = eigene Peer-ID.
+    Ein laufender Knoten wählt A wie jeden Peer, mit den Adressen der Einladung als Hinweisen (12.1). Ein Werkzeug, das für einen Knoten annimmt, der nicht läuft,
+    wählt zuerst die Adressen der Einladung. Führt keine zu A oder steht keine darin, SOLL es per mDNS nach A suchen, aber nur mit `mdns.ask` (11.4), unter dem aktiven
+    Schlüssel und höchstens 3 s (seit 0.198). Wer antwortet, muss im Handshake A sein; sonst bleibt es beim ersten Fehler.
     B legt es in `held/` mit der Begleitdatei `held/<token-ref>.root` (11.4). Der
     Authorizer von B lernt den Einladungs-Root nicht: Das Token erlaubt bei B nichts.
     Das Ergebnis nennt, ob A ein Gegen-Token bekam (seit 0.85).

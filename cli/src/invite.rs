@@ -10,37 +10,35 @@ use std::io::BufRead;
 use std::path::Path;
 use std::sync::Arc;
 
-use alligator::access::token_refs_of;
 use alligator::admin_client::map_get;
 use alligator::api::source;
 use alligator::authorizer::{TokenBundle, token_ref};
 use alligator::biscuit::token_groups;
 use alligator::cbor::Value;
 use alligator::config::{LoadedNode, load_node_config};
-use alligator::hello::Hello;
 use alligator::identity::{
     PeerId, Profile, parse_peer_id, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
 use alligator::invite::{
     INVITE_CONFIRM, INVITE_DEVICE, INVITE_LINK_PREFIX, INVITE_MUTUAL, Invite, parse_invite,
 };
-use alligator::invites::{InviteDial, accept_invite_with};
+use alligator::invites::accept_invite_with;
 use alligator::issue::{inspect_token, token_expiry};
 use alligator::lookup::{SCOPE_PUBLIC, addr_scope};
-use alligator::multiaddr::{DialOptions, connect_addrs_with, multiaddr_text, parse_multiaddr};
-use alligator::node::{NodeSetup, held_dir, load_held, node_from_config, node_rpc_config};
-use alligator::quic_node::{config_dials_quic, own_quic_dialing};
+use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
+use alligator::node::{held_dir, load_held, node_from_config};
+use alligator::quic_node::config_dials_quic;
 use alligator::renewals::ring_at;
 use alligator::roots::root_id_text;
 use alligator::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_INTERNAL, CODE_NOT_FOUND, CODE_TOO_MANY,
-    CODE_UNREACHABLE, CallError, RpcConn, close_rpc_gracefully, invoke_name, serve_rpc,
-    stream_recv,
+    CODE_UNREACHABLE, CallError, RpcConn, close_rpc_gracefully, invoke_name, stream_recv,
 };
 
 use crate::args::{Args, duration_ms, flag, many, one};
 use crate::i18n::{Fail, R, fail, msg, text};
 use crate::invite_device::{knows_no_device, own_device};
+use crate::invite_dial::{LanSearch, dialer};
 use crate::node::{
     CLOSE_WAIT, Target, block_on, call_failed, local_target, open, read_arg, target, texts,
     with_target,
@@ -855,37 +853,6 @@ fn text_err(e: impl std::fmt::Display) -> Fail {
     text(e)
 }
 
-/// The node's own dialing for a stopped node: its identity, its tokens from `held/`, the
-/// `proxy` from node.json and `quic`, whether it dials over QUIC (like a running node, PLANUNG
-/// D4), serving nothing.
-fn dialer(s: Arc<NodeSetup>, quic: bool) -> InviteDial {
-    Arc::new(move |peer: PeerId, addrs: Vec<Vec<u8>>| {
-        let s = s.clone();
-        Box::pin(async move {
-            let held = s.admin.lock().unwrap().held.clone();
-            let hello = Hello {
-                token_refs: token_refs_of(&held),
-                ..Hello::default()
-            };
-            let cfg = alligator::HandshakeConfig {
-                remote: Some(&peer),
-                ..s.handshake
-            };
-            let opts = DialOptions {
-                tokens: held,
-                proxy: s.proxy.clone(),
-                quic: quic.then(|| own_quic_dialing(s.handshake.seed)),
-                ..DialOptions::default()
-            };
-            // the text and not `{:?}`: the library tells by it why a relay did not connect (12.3)
-            let sc = connect_addrs_with(&addrs, &cfg, &hello, &opts)
-                .await
-                .map_err(|e| e.to_string())?;
-            Ok(serve_rpc(sc, None, node_rpc_config(&s)))
-        })
-    })
-}
-
 /// Accepting with a stopped node (PLANUNG 68.6): identity from node.json, `held/` written by
 /// the library; the connection to the inviting node is closed afterwards (PLANUNG IC8).
 async fn accept_offline(
@@ -908,6 +875,10 @@ async fn accept_offline(
     let profile = profile_of(&loaded.config.profile);
     precheck(inv, profile, &keys, io.now_ms())?;
     let quic = config_dials_quic(&loaded.config);
+    let lan = loaded.config.mdns.ask.then(|| LanSearch {
+        app_key: ring_at(&loaded.ring, io.now_ms().max(0) as u64).active,
+        to: None,
+    });
     let setup = Arc::new(node_from_config(&loaded, io.now_ms()).map_err(text_err)?);
     io.err(&msg(
         io.lang,
@@ -915,7 +886,7 @@ async fn accept_offline(
         &p!("path" => node_json.display()),
     ));
     announce(io, inv, &setup.identity.peer_id);
-    let dial = dialer(setup.clone(), quic);
+    let dial = dialer(setup.clone(), quic, lan);
     let acc = accept_invite_with(&setup, &dial, text, back, device, follow)
         .await
         .map_err(|e| invite_error("$invite", e))?;

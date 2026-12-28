@@ -1871,8 +1871,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "inviteUnreachable",
-        "Einladender nicht erreichbar: Er läuft nicht, die Adressen der Einladung stimmen nicht mehr, oder er gehört zu einem anderen Netz (anderer appKey); eine neue Einladung holen",
-        "inviting node unreachable: it is not running, the addresses in the invitation are outdated, or it belongs to another network (other appKey); get a new invitation",
+        "Einladender nicht erreichbar: Er läuft nicht, die Adressen der Einladung stimmen nicht mehr, oder er gehört zu einem anderen Netz (anderer appKey); eine neue Einladung holen. Im selben lokalen Netz findet ihn auch die Suche, wenn beide Knoten \"mdns\": true in node.json haben",
+        "inviting node unreachable: it is not running, the addresses in the invitation are outdated, or it belongs to another network (other appKey); get a new invitation. In the same local network the search finds it, too, if both nodes have \"mdns\": true in node.json",
     ),
     (
         "inviteRelayGuests",

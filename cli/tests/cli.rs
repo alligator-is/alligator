@@ -2887,7 +2887,7 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
     let r = cmd(dir, "en", &["invite", "accept", &later, "g/node.json"]);
     assert_eq!(
         r.last_err(),
-        "error: inviting node unreachable: it is not running, the addresses in the invitation are outdated, or it belongs to another network (other appKey); get a new invitation"
+        "error: inviting node unreachable: it is not running, the addresses in the invitation are outdated, or it belongs to another network (other appKey); get a new invitation. In the same local network the search finds it, too, if both nodes have \"mdns\": true in node.json"
     );
     drop(b);
 }

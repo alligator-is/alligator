@@ -13,6 +13,7 @@ mod dev_app;
 mod i18n;
 mod invite;
 mod invite_device;
+mod invite_dial;
 mod json_edit;
 mod known_keys;
 mod messages;
