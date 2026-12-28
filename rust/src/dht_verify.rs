@@ -169,6 +169,11 @@ pub fn dht_grant(s: &Arc<DhtService>, peer: &PeerId, grant: DhtGrant) {
         let Some(v) = st.verify.as_mut().filter(|_| !st.closed) else {
             return;
         };
+        // a revocation since the check of the right may have been looked at already, without this
+        // peer
+        if !(grant.holds)() {
+            return;
+        }
         v.grants += 1;
         let verified = Verified {
             grant,
@@ -448,6 +453,29 @@ mod tests {
         ms.fetch_add(1, Ordering::SeqCst);
         dht_renew(&a);
         assert_eq!(kept(), (0, 1), "the next pause of the contact doubles");
+        close_dht(&a);
+    }
+
+    /// The right of a peer ends after it was checked and before the peer is taken in (PLANUNG CI31).
+    #[tokio::test]
+    async fn a_grant_that_ended() {
+        let a = start_dht(DhtServiceOptions {
+            verify: Some(DhtVerifyOptions {
+                join: Arc::new(|_| Box::pin(async { Ok(false) })),
+                version: Arc::new(|| 0),
+            }),
+            ..options(1)
+        })
+        .unwrap();
+        let peer = create_identity(&[2; 32], Profile::Classic).unwrap().peer_id;
+        let grant = |holds: bool| DhtGrant {
+            until: u64::MAX,
+            holds: Arc::new(move || holds),
+        };
+        dht_grant(&a, &peer, grant(false));
+        assert!(!dht_verified_now(&a, &peer), "not taken in");
+        dht_grant(&a, &peer, grant(true));
+        assert!(dht_verified_now(&a, &peer), "taken in");
         close_dht(&a);
     }
 

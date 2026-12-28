@@ -166,7 +166,8 @@ func dhtGrant(s *DHTService, peer PeerID, grant DHTGrant) {
 		return
 	}
 	s.mu.Lock()
-	if s.closed {
+	// a revocation since the check of the right may have been looked at already, without this peer
+	if s.closed || !grant.Holds() {
 		s.mu.Unlock()
 		return
 	}

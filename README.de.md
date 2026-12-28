@@ -1034,3 +1034,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Dritte Alpha veröffentlicht (2026-12-28): `2.0.0-alpha.3` auf crates.io und npm, `v0.1.0-alpha.3` für Go, die App `0.3.0` und der Befehl als fertiges Programm.
   Neu sind vor allem schnelle Daten über QUIC, Services, die neue Tokens im Betrieb einlesen, und Zonen in der App. Wer Go-Knoten mit QUIC betreibt, sollte
   aktualisieren: In `v0.1.0-alpha.2` konnte die Gegenseite einen solchen Knoten beenden. SPEC 0.190.
+- Widerruf in der DHT (CI31, 2026-12-28): Kam ein Widerruf genau in dem Augenblick, in dem ein Knoten einen anderen in die eigene DHT aufnahm, blieb dieser bis zu
+  einem Tag darin. Go und Rust prüfen das jetzt beim Aufnehmen noch einmal. Am Protokoll ändert sich nichts.

@@ -40,9 +40,9 @@ test("a check that never ends is ended, and a peer gets only so many of them (HL
 	const one = performance.now() - from;
 	assert.ok(one < 1000, `${one} ms`);
 	for (let i = 0; i < 500; i++) assert.equal(ask(az, client, "echo").busy, true);
-	const all = performance.now() - from;
-	assert.ok(all < 3000, `501 checks: ${all} ms, the first ${one} ms`);
-	assert.equal(az.busy.size, 1);
+	// counted, not timed: how long they take depends on the computer (PLANUNG CI30)
+	const counters = [...az.busy.values()];
+	assert.ok(counters.length === 1 && counters[0]!.n <= BUSY_CHECKS, JSON.stringify(counters));
 	// on a slow computer the window is longer
 	sweepBusyChecks(az, performance.timeOrigin + performance.now() + 60 * BUSY_WINDOW_MS);
 	assert.equal(az.busy.size, 0);

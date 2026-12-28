@@ -43,17 +43,14 @@ func TestBusyChecksAreLimited(t *testing.T) {
 	ask := func() Decision {
 		return Authorize(az, CallFacts{Peer: clientID(t), Method: "echo", Now: time.Now()})
 	}
-	from := time.Now()
 	for i := range 501 {
 		if d := ask(); d != (Decision{Busy: true}) {
 			t.Fatal(i, d)
 		}
 	}
-	if d := time.Since(from); d > 3*time.Second {
-		t.Error("501 checks:", d)
-	}
-	if len(az.busy) != 1 {
-		t.Error(len(az.busy))
+	// counted, not timed: how long they take depends on the computer (PLANUNG CI30)
+	if w := az.busy[hex.EncodeToString(clientID(t))]; len(az.busy) != 1 || w.n < 1 || w.n > BusyChecks {
+		t.Error(len(az.busy), w)
 	}
 	SweepBusyChecks(az, time.Now().Add(60*BusyWindow)) // on a slow computer the window is longer
 	if len(az.busy) != 0 {
@@ -81,14 +78,14 @@ func TestHoldsValidTokenIsLimited(t *testing.T) {
 	}
 	// a good one behind it is found all the same, also one that is only for one of the last methods
 	later, id := newAccess(t, false, "", time.Second).Authorizer, clientID(t)
-	later.limits.TimeMs = 50
-	good := accessCode(t, fmt.Sprintf(`holder(hex:%x); right("m30"); check if method("m30");`, id))
+	later.limits.TimeMs = 200 // from a fifth of it on a check counts, which a good one must stay below
+	good := accessCode(t, fmt.Sprintf(`holder(hex:%x); right("m9"); check if method("m9");`, id))
 	for _, b := range []TokenBundle{slowToken(t), good} {
 		if r := AddToken(later, id, b); r != "ok" {
 			t.Fatal(r)
 		}
 	}
-	wantEqual(t, "behind a slow one", []bool{holdsValidToken(later, id, time.Now(), calls[:40]), holdsValidToken(later, id, time.Now(), calls[:30])}, []bool{true, false})
+	wantEqual(t, "behind a slow one", []bool{holdsValidToken(later, id, time.Now(), calls[:12]), holdsValidToken(later, id, time.Now(), calls[:9])}, []bool{true, false})
 }
 
 // A slow token does not hide a good one of the same call, only the next call is limited (HL20).

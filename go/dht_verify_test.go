@@ -27,6 +27,7 @@ type dhtTestRules struct {
 	version atomic.Uint64
 	calls   [][2]byte
 	until   time.Time
+	gate    sync.RWMutex // held for reading by each join
 }
 
 func dhtNewRules(allowed ...byte) *dhtTestRules {
@@ -61,8 +62,27 @@ func (r *dhtTestRules) end(until time.Time) {
 	r.until = until
 }
 
+// still runs f while s checks nobody; a check that begins meanwhile waits for its end.
+func (r *dhtTestRules) still(s *DHTService, f func()) {
+	for {
+		r.gate.Lock()
+		s.mu.Lock()
+		open := len(s.verify.open)
+		s.mu.Unlock()
+		if open == 0 {
+			break
+		}
+		r.gate.Unlock()
+		time.Sleep(time.Millisecond)
+	}
+	defer r.gate.Unlock()
+	f()
+}
+
 // join: node n calls at the node with this peer ID; both hear of it like over a connection.
 func (r *dhtTestRules) join(t *testing.T, n byte, peer PeerID) error {
+	r.gate.RLock()
+	defer r.gate.RUnlock()
 	r.mu.Lock()
 	var m byte
 	for x, s := range r.all {
@@ -248,25 +268,29 @@ func TestDHTVerifiedEnds(t *testing.T) {
 	DHTHint(a, dhtContactOf(b))
 	DHTHint(a, dhtContactOf(d))
 	dhtUntil(t, "contacts", func() bool { return dhtKnown(a) == "[2 3]" })
-	r.mu.Lock()
-	delete(r.allowed, 2)
-	r.mu.Unlock()
-	wantEqual(t, "nobody has said so yet", DHTStatusOf(a).Contacts, 2)
-	r.version.Add(1)
-	wantEqual(t, "revoked", fmt.Sprintln(DHTStatusOf(a).Contacts, dhtKnown(a), dhtEnded(a)), "1 [3] [2]\n")
 	kept := func(peer PeerID) string { // for the access (13.4)
 		until, failed, ok := dhtVerifyKnown(a, peer)
 		return fmt.Sprintln(until, failed, ok)
 	}
+	r.still(a, func() {
+		r.mu.Lock()
+		delete(r.allowed, 2)
+		r.mu.Unlock()
+		wantEqual(t, "nobody has said so yet", DHTStatusOf(a).Contacts, 2)
+		r.version.Add(1)
+		wantEqual(t, "revoked", fmt.Sprintln(DHTStatusOf(a).Contacts, dhtKnown(a), dhtEnded(a)), "1 [3] [2]\n")
+		wantEqual(t, "nothing kept", kept(b.Options.Identity.PeerID), fmt.Sprintln(nil, []DHTNode(nil), false))
+	})
 	inADay := fmt.Sprintln(c.now().Add(DHTVerified).UnixMilli(), []DHTNode(nil), true)
-	wantEqual(t, "nothing kept", kept(b.Options.Identity.PeerID), fmt.Sprintln(nil, []DHTNode(nil), false))
 	wantEqual(t, "for a day", kept(d.Options.Identity.PeerID), inADay)
 	c.pass(DHTVerified.Milliseconds() - 1)
 	wantEqual(t, "a day, almost", DHTStatusOf(a).Verified, 1)
 	wantEqual(t, "still the same end", kept(d.Options.Identity.PeerID), inADay)
-	c.pass(1)
-	wantEqual(t, "after a day it is only to be asked again", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2]\n")
-	r.end(c.now().Add(time.Minute))
+	r.still(a, func() {
+		c.pass(1)
+		wantEqual(t, "after a day it is only to be asked again", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2]\n")
+		r.end(c.now().Add(time.Minute))
+	})
 	// a ping under way when the clock jumps is out of date, so it asks until one arrives
 	back := func() bool {
 		DHTHint(a, dhtContactOf(d))
@@ -275,16 +299,32 @@ func TestDHTVerifiedEnds(t *testing.T) {
 	dhtUntil(t, "again", back)
 	c.pass(59_999)
 	wantEqual(t, "the last ms", DHTStatusOf(a).Verified, 1)
-	c.pass(1)
-	wantEqual(t, "its token has ended", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2 3]\n")
+	end := c.now().Add(time.Millisecond + time.Minute)
+	r.still(a, func() {
+		c.pass(1)
+		wantEqual(t, "its token has ended", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2 3]\n")
+		r.end(end)
+	})
 	// a deletion (13.4) forgets that it was verified too
-	end := c.now().Add(time.Minute)
-	r.end(end)
 	dhtUntil(t, "once more", back)
 	wantEqual(t, "its token ends first", kept(d.Options.Identity.PeerID), fmt.Sprintln(end.UnixMilli(), []DHTNode(nil), true))
-	wantEqual(t, "forgotten", DHTForget(a, d.Options.Identity.PeerID), true)
-	wantEqual(t, "nothing left", DHTForget(a, d.Options.Identity.PeerID), false)
-	wantEqual(t, "not in the table, not verified", fmt.Sprint(dhtKnown(a), dhtVerifiedNow(a, d.Options.Identity.PeerID)), "[]false")
+	r.still(a, func() {
+		wantEqual(t, "forgotten", DHTForget(a, d.Options.Identity.PeerID), true)
+		wantEqual(t, "nothing left", DHTForget(a, d.Options.Identity.PeerID), false)
+		wantEqual(t, "not in the table, not verified", fmt.Sprint(dhtKnown(a), dhtVerifiedNow(a, d.Options.Identity.PeerID)), "[]false")
+	})
+}
+
+// The right of a peer ends after it was checked and before the peer is taken in (PLANUNG CI31).
+func TestDHTGrantThatEnded(t *testing.T) {
+	a, peer := dhtVerifying(t, dhtNewRules(), 1, nil), dhtTestID(t, 2).PeerID
+	holds := false
+	grant := DHTGrant{Until: time.Now().Add(time.Hour), Holds: func() bool { return holds }}
+	dhtGrant(a, peer, grant)
+	wantEqual(t, "not taken in", dhtVerifiedNow(a, peer), false)
+	holds = true
+	dhtGrant(a, peer, grant)
+	wantEqual(t, "taken in", dhtVerifiedNow(a, peer), true)
 }
 
 func TestDHTVerifyRenew(t *testing.T) {

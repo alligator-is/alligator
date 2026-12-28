@@ -1325,7 +1325,7 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
 
 - **Veröffentlicht 2026-12-28**, alles aus Commit 7a4f0cd3. Aus leeren Ordnern nachgeprüft: npm mit Signatur, Go über den Proxy, `cargo install`, die fertigen
   Programme mit Prüfsummen (Linux x86_64 unter Alpine und altem Debian, Windows). Nicht ausprobiert: das Programm für ARM64 außerhalb des Laufs, `cargo binstall`.
-- **Dabei gefunden:** Die Linux-Programme ließen sich zuerst nicht bauen (FP7), und in vier Läufen war je ein Test zu knapp bemessen (CI29, CI30).
+- **Dabei gefunden:** Die Linux-Programme ließen sich zuerst nicht bauen (FP7), und mehrere Tests waren für langsame Rechner zu knapp bemessen (CI29, CI30).
 - **Warum bald:** In `v0.1.0-alpha.2` kann die Gegenseite einen Go-Knoten mit QUIC beenden (CI25).
 - **Rust-Image (AV2):** Rust 1.101.0, Go 1.27.5 und Node.js 26 sind aktuell (2026-12-28), `rust:1-alpine` hat noch 1.100.1. Das Dockerfile eines neuen
   Rust-Services baut trotzdem: Es übergeht die Angabe `rust-version`. Geprüft mit dem gepackten Paket: Image 50 MB, der Knoten lauscht über TCP und QUIC.
@@ -1527,6 +1527,12 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   antwortet darauf jetzt auch mit `421`. Der Nachbartest für `502` hatte unter Last denselben Fehler, zweimal. Danach 120 von 120 unter Last grün. An der Bibliothek ändert sich nur die Reihenfolge von Eintrag und Schließen.
 - **CI30 Nach dem Push von `a74b4e0d` ein Test rot, `slow_servers`, Rust unter Windows (2026-12-28):** Die Suche in der DHT braucht darin auch ohne Last 3,0 s, erlaubt waren 3,5 s. Der Fehler, den der Test
   finden soll, kostet 6 s. Die Grenze liegt jetzt in allen drei Sprachen bei 5,5 s; mit dem alten Fehler schlägt der Test weiter an (6,0 s).
+  Danach alle Go-Tests mit `-race` unter weit mehr Last als in der CI: drei weitere zu knapp. `TestBusyChecksAreLimited` zählt jetzt die geprüften Aufrufe (höchstens 8, mit dem
+  alten Fehler 501), statt die Zeit zu messen, in TypeScript ebenso. `TestHoldsValidTokenIsLimited` fragt nach 12 statt 40 Methoden und gibt jeder Prüfung 200 statt 50 ms: Ab einem Fünftel davon zählt sie als teuer, und so lange brauchte unter Last schon eine normale. In `TestDHTVerifiedEnds` lief
+  manchmal noch eine Prüfung, während die Uhr sprang; jetzt wartet der Test auf sie. Rust unter derselben Last: alle 811 grün.
+- **CI31 Widerruf genau während der Prüfung in der DHT (2026-12-28, bei CI30 gefunden, behoben):** Mit `"verify"` nimmt ein Knoten nur auf, wer `node.dht.join` aufrufen darf. Kam der Widerruf zwischen der
+  Prüfung dieses Rechts und der Aufnahme, blieb der andere trotzdem aufgenommen, bis sein Token endete, höchstens einen Tag. Go und Rust fragen beim Aufnehmen jetzt noch einmal; in TypeScript liegt nichts
+  dazwischen. Methoden aufrufen konnte der andere damit nicht: Jeder Aufruf wird für sich geprüft. Am Protokoll ändert sich nichts.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 
