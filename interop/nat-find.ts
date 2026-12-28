@@ -255,8 +255,8 @@ function lan(p: Init, a: Engine, b: Engine, mdns: boolean): Scenario {
  * would refuse a new one next to a younger one until that time is over (5.2, NW5; the tests of the
  * languages have that). B comes back over the relay and ends direct. When A and B both punch from
  * their listening port (Go and Rust on both sides), the router may still hold that port for the old
- * address of A, about 2 minutes, and give the new one another; then the first hole punching fails and
- * the next one 3 min later works (NW3).
+ * address of A and give the new one another: about 1 minute if the end of the old connection gets out of B,
+ * otherwise 5 (Linux). Then hole punching fails, and the next one 3 or 6 min later works (NW3, CI32).
  */
 function netChange(p: Init, a: Engine, b: Engine): Scenario {
 	const { a: A, b: B, h1: H1, r: R } = p.peers as Record<"a" | "b" | "h1" | "r", string>;
@@ -288,7 +288,7 @@ function netChange(p: Init, a: Engine, b: Engine): Scenario {
 			const [echoB, echoH1, echoBack] = await Promise.all([works(d.a, B), works(d.a, H1), works(d.b, A)]);
 			const res = await reserved(d.b, A, 60_000);
 			const settled = await poll("end of hole punching", 30_000, 100, async () => (["direct", "relayed"].includes(now(d.a, B)) && of(d.a, B, t0).some((s) => s.state === "punching") ? now(d.a, B) : undefined));
-			if (settled !== "direct" && samePorts) await state(d.a, B, "direct", 240_000, t0);
+			if (settled !== "direct" && samePorts) await state(d.a, B, "direct", 440_000, t0);
 			const directMs = Date.now() - t0;
 			const still = (await echo(d.a, B)) && (await echo(d.b, A));
 			const acted = d.a.states.find((s) => s.peer === "net" && s.at >= t0);

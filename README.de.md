@@ -1041,3 +1041,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   SPEC 0.191.
 - Typ-Dateien mit dem Namen eines Service (SA10, 2026-12-28): Die Funktionen aus `alligator types` nehmen statt der Peer-ID auch den Namen, den `alligator allow`
   eingetragen hat, und verteilen die Aufrufe auf seine Instanzen, in Rust, Go und TypeScript und auch bei Streams. Am Protokoll ändert sich nichts. SPEC 0.192.
+- Direkte Verbindung nach einem Netzwechsel (CI32, 2026-12-28): Wechselt ein Rechner das Netz und merkt sich der Router die alte Verbindung noch, klappt der direkte Weg erst später.
+  Der Knoten versucht es jetzt 6 min lang alle 3 min statt nur einmal. Alte und neue Knoten verstehen sich. SPEC 0.193.

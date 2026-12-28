@@ -78,7 +78,7 @@ func autoPunch(m *manager, peer PeerID) {
 		}
 		delay := PunchFailed(m.punchWaits, peer, m.now(), m.netChanged)
 		// a kept peer that stays relayed tries again by itself once the waiting time is over, any
-		// peer after the short one that follows a network change (NW3)
+		// peer after a short one that follows a network change (NW3)
 		if kept || delay == PunchWaitChanged {
 			punchLaterLocked(m, peer, delay)
 		}

@@ -146,7 +146,7 @@ pub fn auto_punch(m: &Arc<Manager>, peer: &PeerId) {
                 punch_failed(&mut g.waits, &peer2, (m2.now)(), changed)
             };
             // a kept peer that stays relayed tries again by itself once the waiting time is over,
-            // any peer after the short one that follows a network change (NW3)
+            // any peer after a short one that follows a network change (NW3)
             if delay == PUNCH_WAIT_CHANGED || manager_kept(&m2, &peer2) {
                 punch_later(&m2, &peer2, delay);
             }

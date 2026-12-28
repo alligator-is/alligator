@@ -216,14 +216,16 @@ fn punch_waiting_times_and_net_change() {
     punch_net_changed(&mut waits);
     assert!(punch_allowed(&waits, &b, now));
     assert_eq!(punch_failed(&mut waits, &b, now, None), 30 * MIN);
-    // right after a network change the first failure waits 3 min and does not count (NW3), then 30 min
+    // in the first 6 min after a network change a failure waits 3 min and does not count (NW3), then 30 min
     punch_net_changed(&mut waits);
     let changed = now;
     now += 10_000;
-    assert_eq!(punch_failed(&mut waits, &b, now, Some(changed)), 3 * MIN);
-    assert_eq!(waits[&b].failures, 0);
-    now += (3 * MIN).as_millis() as u64;
-    assert!(punch_allowed(&waits, &b, now));
+    for _ in 0..2 {
+        assert_eq!(punch_failed(&mut waits, &b, now, Some(changed)), 3 * MIN);
+        assert_eq!(waits[&b].failures, 0);
+        now += (3 * MIN).as_millis() as u64;
+        assert!(punch_allowed(&waits, &b, now));
+    }
     assert_eq!(punch_failed(&mut waits, &b, now, Some(changed)), 30 * MIN);
     now += (30 * MIN).as_millis() as u64;
     // a failure that counts already stays

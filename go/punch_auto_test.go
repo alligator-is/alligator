@@ -97,16 +97,18 @@ func TestPunchWaitTimes(t *testing.T) {
 	if !PunchAllowed(waits, b, now) || PunchFailed(waits, b, now, time.Time{}) != 30*time.Minute {
 		t.Fatal("not reset by the network change")
 	}
-	// right after a network change the first failure waits 3 min and does not count (NW3), then 30 min
+	// in the first 6 min after a network change a failure waits 3 min and does not count (NW3), then 30 min
 	PunchNetChanged(waits)
 	changed := now
 	now = now.Add(10 * time.Second)
-	if d := PunchFailed(waits, b, now, changed); d != 3*time.Minute || waits[b].Failures != 0 {
-		t.Fatal("right after a network change:", d, waits[b])
-	}
-	now = now.Add(3 * time.Minute)
-	if !PunchAllowed(waits, b, now) {
-		t.Fatal("not allowed 3 min after the failure")
+	for range 2 {
+		if d := PunchFailed(waits, b, now, changed); d != 3*time.Minute || waits[b].Failures != 0 {
+			t.Fatal("right after a network change:", d, waits[b])
+		}
+		now = now.Add(3 * time.Minute)
+		if !PunchAllowed(waits, b, now) {
+			t.Fatal("not allowed 3 min after the failure")
+		}
 	}
 	if d := PunchFailed(waits, b, now, changed); d != 30*time.Minute {
 		t.Fatal("the next failure after a network change:", d)

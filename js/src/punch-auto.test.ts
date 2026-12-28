@@ -81,14 +81,16 @@ test("the waiting times of hole punching: 30 min, 1 h, 2 h … 24 h; a network c
 	punchNetChanged(waits);
 	assert.ok(punchAllowed(waits, "b", now));
 	assert.equal(punchFailed(waits, "b", now), 30 * MIN);
-	// right after a network change the first failure waits 3 min and does not count (NW3), then 30 min
+	// in the first 6 min after a network change a failure waits 3 min and does not count (NW3), then 30 min
 	punchNetChanged(waits);
 	const changed = now;
 	now += 10_000;
-	assert.equal(punchFailed(waits, "b", now, changed), 3 * MIN);
-	assert.equal(waits.get("b")!.failures, 0);
-	now += 3 * MIN;
-	assert.ok(punchAllowed(waits, "b", now));
+	for (let i = 0; i < 2; i++) {
+		assert.equal(punchFailed(waits, "b", now, changed), 3 * MIN);
+		assert.equal(waits.get("b")!.failures, 0);
+		now += 3 * MIN;
+		assert.ok(punchAllowed(waits, "b", now));
+	}
 	assert.equal(punchFailed(waits, "b", now, changed), 30 * MIN);
 	now += 30 * MIN;
 	assert.equal(punchFailed(waits, "b", now, now), H, "a failure that counts already stays");

@@ -291,7 +291,7 @@ export function autoPunch(m: Manager, peer: PeerId): void {
 			if (ac.signal.aborted || m.pool.closed || best.closed || goingAway(best)) return;
 			const delay = punchFailed(m.punchWaits, key, m.now(), m.netChanged);
 			// a kept peer that stays relayed tries again by itself once the waiting time is over, any
-			// peer after the short one that follows a network change (NW3)
+			// peer after a short one that follows a network change (NW3)
 			if (m.keep.has(key) || delay === PUNCH_WAIT_CHANGED_MS) punchLater(m, peer, delay);
 		} finally {
 			m.punching.delete(key);

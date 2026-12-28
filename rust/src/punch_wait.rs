@@ -1,9 +1,10 @@
 //! Waiting time of the automatic hole punching per peer (PLANUNG VM7, VM-F6, step 4f.6): after
 //! a failed hole punching (3 attempts) 30 min, doubled after each further failure up to 24 h.
 //! Back to 30 min after a network change (then a new attempt at once) and once it has worked
-//! with this peer. Right after a network change the first failure waits only 3 min (NW3): the router
-//! may still hold the own port for the old address. No detection of the NAT type: behind a
-//! symmetric NAT a node tries it about once a day per peer after the first day.
+//! with this peer. In the first 6 min after a network change a failure waits only 3 min (NW3): the
+//! router may still hold the own port for the old address, up to 5 min after its last packet
+//! (CI32). No detection of the NAT type: behind a symmetric NAT a node tries it about once a day
+//! per peer after the first day.
 //!
 //! Same in TS (`punch-wait.ts`) and Go (`punch_wait.go`).
 
@@ -16,8 +17,9 @@ use crate::identity::PeerId;
 pub const PUNCH_WAIT_MIN: Duration = Duration::from_secs(30 * 60);
 /// The longest waiting time.
 pub const PUNCH_WAIT_MAX: Duration = Duration::from_secs(24 * 3600);
-/// Waiting time after a failure within this time after a network change (NW3).
+/// Waiting time after a failure within `PUNCH_CHANGED_FOR` after a network change (NW3).
 pub const PUNCH_WAIT_CHANGED: Duration = Duration::from_secs(3 * 60);
+pub const PUNCH_CHANGED_FOR: Duration = Duration::from_secs(6 * 60);
 
 /// Failed hole punchings in a row and until when (ms of the clock) the next one waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,8 +51,8 @@ pub fn punch_retry_in(waits: &PunchWaits, peer: &PeerId, now: u64) -> Duration {
 }
 
 /// After a failed hole punching: the next waiting time, which it returns. `changed` is when the
-/// network changed last (`None`: never): a failure right after it waits 3 min and does not count, the
-/// one after that waits 30 min.
+/// network changed last (`None`: never): a failure within 6 min after it waits 3 min and does not
+/// count, a later one waits 30 min.
 pub fn punch_failed(
     waits: &mut PunchWaits,
     peer: &PeerId,
@@ -59,7 +61,7 @@ pub fn punch_failed(
 ) -> Duration {
     let before = waits.get(peer).map_or(0, |w| w.failures);
     let soon =
-        changed.is_some_and(|c| now.saturating_sub(c) < PUNCH_WAIT_CHANGED.as_millis() as u64);
+        changed.is_some_and(|c| now.saturating_sub(c) < PUNCH_CHANGED_FOR.as_millis() as u64);
     let (failures, delay) = match before == 0 && soon {
         true => (0, PUNCH_WAIT_CHANGED),
         false => (before + 1, punch_wait_delay(before + 1)),

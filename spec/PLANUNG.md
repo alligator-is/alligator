@@ -1531,6 +1531,10 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **CI31 Widerruf genau während der Prüfung in der DHT (2026-12-28, bei CI30 gefunden, behoben):** Mit `"verify"` nimmt ein Knoten nur auf, wer `node.dht.join` aufrufen darf. Kam der Widerruf zwischen der
   Prüfung dieses Rechts und der Aufnahme, blieb der andere trotzdem aufgenommen, bis sein Token endete, höchstens einen Tag. Go und Rust fragen beim Aufnehmen jetzt noch einmal; in TypeScript liegt nichts
   dazwischen. Methoden aufrufen konnte der andere damit nicht: Jeder Aufruf wird für sich geprüft. Am Protokoll ändert sich nichts.
+- **CI32 Der Lauf in der Nacht rot, „Netzwechsel: A go“ (2026-12-28, behoben):** Nach einem Wechsel des Netzes gelang Hole Punching in den 240 s des Tests nicht, die Verbindung blieb beim
+  Relay. Der Router von A kannte noch die alte Verbindung vom selben Port und schickte die neue deshalb falsch weiter. Wie lange er sie behält, hängt davon ab, ob das Ende der alten bei ihm ankommt:
+  sonst bis zu 5 min nach dem letzten Paket, hier gemessen 132 s. Der zweite Versuch nach 3 min kam dann noch zu früh, und weil nur die ersten 3 min als „nach dem Wechsel“ galten, folgte der dritte
+  erst nach 30 min. Jetzt sind es 6 min, der dritte Versuch kommt also nach etwa 6 min (NW3). Der Test wartet so lange. SPEC 12.1, 0.193.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

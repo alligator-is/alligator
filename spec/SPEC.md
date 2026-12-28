@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.192)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.193)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -4724,9 +4724,9 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   Versuche), wartet der Knoten bei diesem Peer 30 min, nach jedem weiteren Fehlschlag doppelt
   so lang bis höchstens 24 h, ohne Zufall. Ein dauerhafter Peer, der über das Relay verbunden
   bleibt, versucht es nach Ablauf von selbst, andere bei ihrer nächsten Verbindung über ein
-  Relay. Ein Netzwechsel und ein Erfolg mit dem Peer setzen die Wartezeit zurück. Scheitert der erste Versuch
-  binnen 3 min nach einem Netzwechsel, zählt er nicht, und der nächste folgt schon nach 3 min, bei jedem Peer, der dann
-  noch über ein Relay verbunden ist (seit 0.176, PLANUNG NW3): Manche Router halten den Port noch für die alte Adresse. Hinter
+  Relay. Ein Netzwechsel und ein Erfolg mit dem Peer setzen die Wartezeit zurück. Scheitert ein Versuch
+  binnen 6 min nach einem Netzwechsel (bis 0.192: 3 min), zählt er nicht, und der nächste folgt schon nach 3 min, bei jedem Peer, der dann
+  noch über ein Relay verbunden ist (seit 0.176, PLANUNG NW3): Manche Router halten den Port noch bis zu 5 min für die alte Adresse. Hinter
   symmetrischem NAT versucht ein Knoten es so nach dem ersten Tag etwa einmal täglich je Peer.
 - **Ausschalten** (seit 0.102): Mit `"connect": false` sucht der Manager keine Adressen, auch nicht in
   der DHT (die der Knoten sonst weiter betreibt, 2.4):
