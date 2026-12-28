@@ -1,0 +1,134 @@
+# The command `alligator` as a ready-made program for Windows and every Linux, as a draft of a release on GitHub
+# (PLANUNG FP). Part of release.yml, after its checks. By hand it builds the programs for a tag that is already
+# out, from the code of that tag, e.g. when only this part has failed (PLANUNG FP7):
+#
+#   gh workflow run command.yml -f tag=v2.0.0-alpha.3
+#
+# Actions are pinned to a commit (PLANUNG S9); the comment names the version.
+name: Command
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the version, e.g. v2.0.0-alpha.3
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - name: Version matches the tag
+        run: grep -qx "version = \"${TAG#v}\"" cli/Cargo.toml
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      # before the build: a license that is not on the list stops here
+      - name: Licenses of the software in it
+        run: |
+          mkdir out
+          node ui/scripts/licenses.ts alligator --target "$TARGET" --out licenses
+          cp licenses/alligator.txt "out/alligator-$TARGET.licenses.txt"
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --release --locked -p alligator-is-cli --target "$TARGET"
+          cp "target/$TARGET/release/alligator.exe" "out/alligator-$TARGET.exe"
+      # Static, so it runs on every Linux, whatever C library it has. In Alpine, because its C compiler
+      # builds for musl without further setup (aws-lc in the library is C and assembler). `docker run`
+      # and not `container:`, so that the actions and Node.js stay outside of it. The image is a few days
+      # behind a new Rust, so rustup fetches the current one (PLANUNG AV2). mimalloc of Alpine takes the place of
+      # musl's allocator, which is slow with several threads (PLANUNG FP4).
+      - name: Build, static (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e TARGET rust:1-alpine sh -ec '
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+            apk add mimalloc2-dev
+            chmod +x .github/mimalloc-cc.sh  # in 2.0.0-alpha.3 it has no execute right yet (PLANUNG FP7)
+            cargo rustc --release --locked -p alligator-is-cli --bin alligator --target "$TARGET" -- \
+              -C linker=/src/.github/mimalloc-cc.sh'
+          cp "target/$TARGET/release/alligator" "out/alligator-$TARGET"
+      - name: It starts on Alpine and on an old Debian, without anything installed
+        if: runner.os == 'Linux'
+        run: |
+          for image in alpine:3 debian:11-slim; do
+            test "$(docker run --rm --network none -v "$PWD/out:/out:ro" "$image" "/out/alligator-$TARGET" --version)" = "alligator ${TAG#v}"
+            docker run --rm --network none -e MIMALLOC_VERBOSE=1 -v "$PWD/out:/out:ro" "$image" "/out/alligator-$TARGET" --version 2>&1 | grep -c mimalloc
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: command-${{ matrix.target }}
+          path: out
+          if-no-files-found: error
+
+  # Visible only to the owner until they publish it; until then `cargo binstall` compiles.
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: command-*
+          merge-multiple: true
+          path: out
+      - name: Licenses and checksums
+        run: |
+          cp LICENSE-MIT LICENSE-APACHE out/
+          sed "s/{version}/${TAG#v}/g" .github/command-release.md > notes.md
+          (cd out && sha256sum * > SHA256SUMS)
+          cat out/SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$TAG" in *-*) pre=--prerelease ;; esac
+          gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --draft $pre \
+            --title "Command alligator ${TAG#v}" --notes-file notes.md

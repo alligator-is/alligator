@@ -23,6 +23,10 @@ const (
 	slowItems = 800
 )
 
+// mostAnswers can still come once the node reads no more: 64 calls are open, and on a slow computer as many
+// answers again are finished but not in the queue yet (PLANUNG CI29).
+const mostAnswers = 2*64 + 1
+
 // slowService: big answers with 60 KB, echo, note counts, flood sends slowItems of 60 KB.
 func slowService(t *testing.T, notes, sent *atomic.Int64) *Service {
 	t.Helper()
@@ -79,7 +83,7 @@ func TestSlowPeerAnswers(t *testing.T) { // IN2, IN3
 	c := <-n.conns
 	most := 0
 	untilOK(t, "closed", func() bool { most = max(most, WaitingBytes(c)); return Closed(c) })
-	if most <= MaxWaiting || most > MaxWaiting+65*61_000 {
+	if most <= MaxWaiting || most > MaxWaiting+mostAnswers*61_000 {
 		t.Error("waiting at most:", most)
 	}
 	untilOK(t, "nothing is kept", func() bool { return WaitingBytes(c) == 0 })

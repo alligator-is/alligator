@@ -518,10 +518,11 @@ func (s *tcpServer) serveAdmitted(remote net.Addr, hello helloFunc, a *Admission
 		return
 	}
 	if !AdmitPeer(g, a, sc.RemotePeerID) {
-		sc.Conn.Close()
+		// first into the log, as in the other places: whoever sees the end finds the entry (PLANUNG CI29)
 		if PeerFull(g, sc.RemotePeerID) {
 			tooMany(sc.RemotePeerID)
 		}
+		sc.Conn.Close()
 		return
 	}
 	HandshakeDone(g, a)

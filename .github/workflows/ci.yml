@@ -129,6 +129,17 @@ jobs:
             ~/.cargo/git/db
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
+      # The ready-made programs are built only for a release (command.yml). With a tiny program: does their
+      # linker start in the image, and is mimalloc in it (PLANUNG FP7)?
+      - name: Linker of the static program
+        if: runner.os == 'Linux'
+        run: |
+          mkdir "$RUNNER_TEMP/tiny"
+          echo 'fn main() { println!("{:?}", vec![1u8; 100]) }' > "$RUNNER_TEMP/tiny/main.rs"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/tiny:/tiny:ro" rust:1-alpine sh -ec '
+            apk add mimalloc2-dev
+            rustc -C linker=/src/.github/mimalloc-cc.sh -o /ok /tiny/main.rs
+            MIMALLOC_VERBOSE=1 /ok 2>&1 | grep -c mimalloc'
       - name: cargo fmt
         if: runner.os == 'Linux'
         run: cargo fmt --check && rustfmt --check --edition 2024 cli/templates/rust/src/main.rs

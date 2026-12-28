@@ -181,7 +181,7 @@ func TestQUICUnreadAnswers(t *testing.T) {
 	}()
 	c, most := <-n.conns, 0
 	untilOK(t, "closed", func() bool { most = max(most, WaitingBytes(c)); return Closed(c) })
-	if most <= SendHigh || most > MaxWaiting+65*61_000 {
+	if most <= SendHigh || most > MaxWaiting+mostAnswers*61_000 {
 		t.Error("waiting at most:", most)
 	}
 }
