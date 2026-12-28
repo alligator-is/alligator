@@ -434,7 +434,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Noise bleibt auch darin, der WebSocket-Ping hält Proxys offen. `node interop/websocket.ts`
   prüft alle 9 Sprachpaare und das Relay über WebSocket.
 - Einladungen (Phase 4c, Format): `ali1…` ist ein Ticket mit Einmal-Code, Frist und
-  Flags, höchstens 300 Zeichen (passt in einen QR-Code der Version 10), auch als Link
+  Flags, höchstens 300 Zeichen (seit 0.197: 400, wenn eine Adresse es braucht), auch als Link
   `alligator://invite/ali1…`. Lesen und Schreiben in TS, Go und Rust mit gemeinsamen
   Testvektoren. SPEC 0.81.
 - Roots mit Bereich (Phase 4c): Ein Eintrag in `roots` darf `{"id": …, "groups": […]}`
@@ -1050,3 +1050,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   App beim ersten Start braucht, holt er selbst. Ohne App ändert sich nichts, am Protokoll auch nicht. SPEC 0.195.
 - Peers sofort finden (CI33, 2026-12-28): Wer gleich nach dem Start eines Knotens beim Relay nach ihm fragte, bekam bis zu eine Stunde lang veraltete Adressen und fand ihn oft
   nicht. Das Relay fragt den verbundenen Knoten jetzt jedes Mal neu. Es genügt, das Relay zu aktualisieren; alte und neue Knoten verstehen sich. SPEC 0.196.
+- Eigene Geräte über ein Relay einladen (RF19, 2026-12-28): Eine Einladung mit App-Key (`--device`, `--net`) hat jetzt Platz für die Adresse des Relays. Dafür darf sie
+  bis 400 statt 300 Zeichen lang sein, der QR-Code wird etwas feiner; gewöhnliche Einladungen bleiben kurz. Ältere Knoten lesen auch die längeren. SPEC 0.197.

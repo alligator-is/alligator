@@ -50,7 +50,7 @@ export type InviteCreate = {
 
 /**
  * Checks the inputs, draws the code, writes the record and returns it with the invite text
- * (at most 300 characters from the candidates, EL7). The code exists only in the text.
+ * (at most 400 characters, addresses from the candidates, EL7). The code exists only in the text.
  */
 export function createInvite(
 	dir: string,

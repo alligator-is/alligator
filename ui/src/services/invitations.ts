@@ -225,7 +225,7 @@ export function omittedWarning(omitted: string[] | undefined, inv: Pick<InviteIn
 	return [
 		relay ? "inv.omitted.relay" : "inv.omitted.direct",
 		none ? "inv.omitted.none" : "inv.omitted.router",
-		inv.device ? (relay ? "inv.omitted.device" : "inv.omitted.shorter") : inv.net ? "inv.omitted.net" : "inv.omitted.shorter",
+		inv.net && !inv.device ? "inv.omitted.net" : "inv.omitted.shorter",
 	]
 }
 /** What the token from an invitation allows the node (Rust part, `held_info`). */

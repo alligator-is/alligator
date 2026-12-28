@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.196)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.197)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -324,14 +324,16 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - `flags`: Bit 0 `confirm`, Bit 1 `mutual`, Bit 2 `device`, Bit 3 `guest` (seit 0.156, nur mit `device`: Der
     einladende Knoten ist im Netz selbst Gast, 2.6); unbekannte Bits werden
     ignoriert und bleiben beim Neu-Codieren erhalten.
-  - **Größe**: Werkzeuge und Bibliotheken MÜSSEN Einladungen mit höchstens 300 Zeichen
-    erzeugen (QR Version 10, Fehlerkorrektur M, Alphanumerik-Modus). Adressen kommen in
-    der Reihenfolge der Kandidaten hinein, solange es passt; eine zu lange wird
-    übersprungen. Passt die Einladung schon ohne Adressen nicht (z. B. wegen `net`), ist
-    das ein Fehler, keine Kürzung. Seed 1: `classic` nur Peer-ID 104 Zeichen, mit Relay
-    182; `pq` nur Peer-ID 158, mit IPv4 172, mit Relay (Relay im Profil `pq`) 291. Mit
-    `net` oder `device` ist in `pq` darum meist kein Platz für ein Relay (mit
-    IPv4 ab einem `appKey` von 6 Zeichen).
+  - **Größe**: Werkzeuge und Bibliotheken MÜSSEN Einladungen mit höchstens 400 Zeichen
+    erzeugen (seit 0.197, PLANUNG RF19; QR Version 12, Fehlerkorrektur M, Alphanumerik-Modus).
+    Adressen kommen in der Reihenfolge der Kandidaten hinein, solange es passt; eine zu lange
+    wird übersprungen. Ohne `net` DARF nur die erste Adresse über 300 Zeichen hinausgehen (QR
+    Version 10), damit gewöhnliche Einladungen kurz bleiben. Passt die Einladung schon ohne
+    Adressen nicht (z. B. wegen `net`), ist das ein Fehler, keine Kürzung. Seed 1: `classic`
+    nur Peer-ID 104 Zeichen, mit Relay 182; `pq` nur Peer-ID 158, mit IPv4 172, mit Relay
+    (Relay im Profil `pq`) 291. Mit `net` oder `device` und einem `appKey` von 26 Zeichen hat
+    `pq` mit Relay 337 Zeichen, mit Relay und IPv4 350; ein Name darf damit bis zu 40 Zeichen
+    haben. Beim Lesen gilt nur die Grenze von 1024 Byte: Auch Knoten vor 0.197 lesen die längeren.
   - **Link**: Eine Anwendung setzt ein eigenes Präfix davor (`meinchat://invite/ali1…`);
     Befehl und App nutzen `alligator://invite/ali1…`. In einer `http(s)`-URL steht die
     Einladung nur im Fragment nach `#`, nie im Pfad oder in der Abfrage (die gingen an
@@ -367,8 +369,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     mehr abrufbar. Adressen: bei Erreichbarkeit `private` oder `unknown` (12.2) zuerst die
     Relays mit gehaltener Reservierung (12.3), dann die Adressen des eigenen Records, dann
     die gebundenen Listen-Adressen außer `0.0.0.0` und `::` (seit 0.107; ein Knoten im LAN
-    oder auf 127.0.0.1 ohne `announce` hat sonst keine), ohne doppelte, so viele wie in
-    300 Zeichen passen. Die übrigen nennt der Knoten in der Antwort (`omitted`, seit 0.127).
+    oder auf 127.0.0.1 ohne `announce` hat sonst keine), ohne doppelte, so viele wie
+    hineinpassen (siehe „Größe“). Die übrigen nennt der Knoten in der Antwort (`omitted`, seit 0.127).
     Werkzeuge SOLLEN warnen, wenn dadurch kein Relay oder gar keine Adresse darin steht:
     Hinter einem Router ist die Einladung dann von außen nicht einzulösen. Ebenso, wenn eine
     Adresse aus dem Bereich `public` fehlt und nur solche aus `lan` und `loopback` darin stehen.
@@ -6515,16 +6517,16 @@ dieselben Vektoren:
   im Test des Befehls.
 
 Im Code geprüft (Phase 4c, Schritt 4c.1, 0.81, 2026-12-22), in TS, Go und Rust gegen
-`vectors/invite.json` (aus Go): 8 gültige Einladungen (beide Profile, nur Peer-ID, IPv4,
-Relay, eigenes Gerät mit `net`, unbekannte Flag-Bits) werden byte-gleich erzeugt und
+`vectors/invite.json` (aus Go): 9 gültige Einladungen (beide Profile, nur Peer-ID, IPv4,
+Relay, eigenes Gerät mit `net`, auch mit Relay über IPv6, unbekannte Flag-Bits) werden byte-gleich erzeugt und
 gelesen, mit `code-hash` und `id`; 2 lesbare, aber zu lange (16 Adressen, `net` mit 200
-Byte) lehnt das Erzeugen ab; 3 Fälle zur Auswahl der Adressen; 7 Aliase (Groß- und
+Byte) lehnt das Erzeugen ab; 6 Fälle zur Auswahl der Adressen; 7 Aliase (Groß- und
 Kleinschreibung, Leerraum außen, Links mit `alligator://`, eigenem Schema und
 `https://…#`); 34 ungültige (u. a. Leerraum innen, `static-ek`, Code mit 15 und 17 Byte,
 nicht deterministisch, Ticket `alg1`, größer als 1 KB, `net` leer und 257 Byte, Frist und
 Flags 2^53, `https`-Link mit der Einladung im Pfad oder in der Abfrage).
-In Rust passt jede erzeugte Einladung groß geschrieben in einen QR-Code der Version 10
-(Fehlerkorrektur M); die längste (`pq` mit Relay) hat 291 Zeichen.
+In Rust passt jede erzeugte Einladung groß geschrieben in einen QR-Code der Version 12
+(Fehlerkorrektur M), bis 300 Zeichen in einen der Version 10.
 
 Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
 in TS eine Prüfung:
@@ -7580,7 +7582,7 @@ admin-key-renew = {? "fast": bool, ? "later": bool, ? "out": [*1000 peer-id], ? 
 
 ticket-payload = [peer-id, [0*16 multiaddr], ? static-ek: kem-ek]   ; Text: "alg1" ‖ base32(cbor), deterministisch, ohne static-ek ≤ 1 KB (2)
 invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uint, flags: uint, ? net: tstr .size (1..256)]
-                 ; Text: "ali1" ‖ base32(cbor), deterministisch, ≤ 1 KB, erzeugt ≤ 300 Zeichen; expires, flags ≤ 2^53−1 (2)
+                 ; Text: "ali1" ‖ base32(cbor), deterministisch, ≤ 1 KB, erzeugt ≤ 400 Zeichen; expires, flags ≤ 2^53−1 (2)
 
 token-result = [token: bstr, ? seal: bstr .size 3309, ? root-pq-key: bstr .size 1952]   ; $token
 invite-args   = [code: bstr .size 16, ? back: [root-id, token-result]]   ; $invite (7.1), seit 0.84; back seit 0.85

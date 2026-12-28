@@ -50,7 +50,7 @@ pub struct InviteHost<'a> {
 }
 
 /// Checks the inputs, draws the code (or takes `code`), writes the record and returns it with
-/// the invite text (at most 300 characters from the candidates, EL7). The code exists only in
+/// the invite text (at most 400 characters, addresses from the candidates, EL7). The code exists only in
 /// the text.
 pub fn create_invite(
     h: &InviteHost,

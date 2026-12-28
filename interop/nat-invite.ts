@@ -22,6 +22,8 @@
  *   sym      symmetric NATs: stays at the relay
  *   guest    per language of the relay: strangers redeem over a relay with guests; who punches
  *            needs it no longer
+ *   device   per language of the relay: an own device redeems over a relay with guests, the app
+ *            key is in the invitation as well; then both nodes call each other
  *   limits   per language of the relay: what a stranger may do there at most; a peer with the
  *            right is never held up
  *   time     per language of the relay: the connection of a stranger ends after 3 minutes
@@ -69,7 +71,8 @@ import {
 } from "../js/src/main.ts";
 import { acctSetup, acctTake, command, config, first, kill, NODES, nsh, prepare, RELAY_IP, runScenarios, sleep, start, type Bytes, type Driver, type Engine, type Json, type Row, type Scenario, type World } from "./nat-world.ts";
 
-const APP_KEY = "invitetest";
+/** As long as the ones `alligator` makes: an own device gets it with the invitation, beside the relay (PLANUNG RF19). */
+const APP_KEY = "invitetestinvitetestinvite";
 const PROFILES: Profile[] = ["classic", "pq"];
 const LANGS: Engine[] = ["go", "rust", "ts"];
 /** Every language once as host and once as guest. */
@@ -107,6 +110,9 @@ async function init(profile: Profile): Promise<Net> {
 	await node("guest", guest, { listen: ["/ip4/0.0.0.0/tcp/4101"], connect: { punch: false } });
 	await node("other", guest, { listen: ["/ip4/0.0.0.0/tcp/4102"], connect: { punch: false } });
 	await node("puncher", guest, { listen: ["/ip4/0.0.0.0/tcp/4103"] });
+	// an own device of the host, without any right at the relay
+	await node("phone", {}, { listen: ["/ip4/0.0.0.0/tcp/4101"], connect: { punch: false }, access: "access.datalog", invite: { groups: ["chat"] } });
+	writeFileSync(join(NODES, `${profile}-phone`, "access.datalog"), 'group_right("chat", "chat.send");\n');
 	// without any right; only the newcomer punches
 	await node("newcomer", {}, { listen: ["/ip4/0.0.0.0/tcp/4104"] });
 	for (let i = 1; i <= GUEST_LIMITS.perSource + 1; i++) await node(`stranger${i}`, {}, { listen: [`/ip4/0.0.0.0/tcp/${4104 + i}`], connect: { punch: false } });
@@ -401,6 +407,36 @@ function guest(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine
 	};
 }
 
+/** An own device over a relay: the address of the relay and the app key are in one invitation (RF19). */
+function device(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
+	return {
+		name: `device ${profile}: relay ${r}, host ${a}, phone ${b}`,
+		world: { kind: "eim" },
+		run: async (w) => {
+			const net = nets[profile]!;
+			const c: Checks = { failed: [], count: 0 };
+			await startRelay(w, profile, r, true);
+			const h = await startHost(w, net, profile, a);
+			try {
+				const t = await invite(h, { device: true });
+				checkText(c, t, [net.relay]);
+				check(c, "the app key is in it", parseInvite(t).net === APP_KEY);
+				await acctSetup(w);
+				const g = await startGuest(w, profile, b, "phone");
+				await acctTake(w);
+				const x = await accept(g, t);
+				const bytes = await acctTake(w);
+				check(c, "accept over the relay", x.ok === true && x.via === "relay" && x.peer === h.peer, x);
+				await checkRights(c, g, h.peer);
+				await checkRights(c, h.conn, net.peers.phone!);
+				return result(c, { chars: t.length, ms: x.ms, acceptMs: x.acceptMs, bytes });
+			} finally {
+				closeRpc(h.admin);
+			}
+		},
+	};
+}
+
 /**
  * Between the attempts of the guests in `limits`: they share an address, and with 10 handshakes per
  * second (9.2; in `pq` two per connection) the relay would refuse fast ones before it knows who they are.
@@ -555,7 +591,7 @@ const relayOf = (a: Engine, b: Engine) => LANGS[(6 - LANGS.indexOf(a) - LANGS.in
 const each = (f: typeof redeem, pairs: Array<[Engine, Engine]>, profiles = PROFILES) => profiles.flatMap((p) => pairs.map(([a, b]) => f(nets, p, a, b, relayOf(a, b))));
 const grid = LANGS.flatMap((a) => LANGS.map((b) => [a, b] as [Engine, Engine]));
 // the long ones first: time waits 3 minutes, refuse for an invitation to expire
-const all = [...each(time, RING, ["classic"]), ...each(refuse, RING), ...each(limits, RING), ...each(sym, RING), ...each(guest, RING), ...each(withoutToken, RING), ...each(redeem, grid), ...each(direct, grid)];
+const all = [...each(time, RING, ["classic"]), ...each(refuse, RING), ...each(limits, RING), ...each(sym, RING), ...each(guest, RING), ...each(device, RING), ...each(withoutToken, RING), ...each(redeem, grid), ...each(direct, grid)];
 const only = option("only");
 const chosen = all.filter((s) => only === undefined || only.split("|").some((t) => s.name.includes(t)));
 const list = Array.from({ length: Number(option("runs") ?? 1) }, () => chosen).flat();

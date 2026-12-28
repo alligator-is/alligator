@@ -21,11 +21,11 @@
 import { createInterface } from "node:readline";
 import { toHex } from "../bytes.ts";
 import { parsePeerIdText, peerIdText, type PeerId } from "../identity.ts";
-import { parseInvite } from "../invite.ts";
+import { INVITE_DEVICE, parseInvite } from "../invite.ts";
 import { mainlineTestOnly } from "../mainline-node.ts";
 import { relayedConn } from "../pool.ts";
 import { isCallError } from "../rpc.ts";
-import { acceptInvite, nodeCall, nodeConns, runNode, type RunningNode } from "../run.ts";
+import { acceptDevice, acceptInvite, nodeCall, nodeConns, runNode, type RunningNode } from "../run.ts";
 
 const emit = (v: unknown) => process.stdout.write(`${JSON.stringify(v)}\n`);
 const via = (n: RunningNode, peer: PeerId) => (nodeConns(n, peer).some((c) => !relayedConn(c)) ? "direct" : "relay");
@@ -44,8 +44,9 @@ async function command(n: RunningNode, line: string): Promise<Record<string, unk
 	try {
 		if (cmd === "accept") {
 			accepted = t0;
-			addrs = parseInvite(arg).addrs;
-			const a = await acceptInvite(n, arg);
+			const inv = parseInvite(arg);
+			addrs = inv.addrs;
+			const a = await (inv.flags & INVITE_DEVICE ? acceptDevice : acceptInvite)(n, arg);
 			const acceptMs = since(t0);
 			await send(n, a.peer);
 			return { ok: true, acceptMs, ms: since(t0), via: via(n, a.peer), peer: peerIdText(a.peer), ref: toHex(a.ref) };

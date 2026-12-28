@@ -2399,13 +2399,13 @@ fn invite_accept_names_the_reason_of_the_relay() {
     }
 }
 
-/// With the app key in it an invitation of the profile pq has no room for the address of the relay:
-/// the command says so, without the key or the invitation (PLANUNG RF19).
+/// The address of the relay is in every invitation of the profile pq, also beside an app key as long
+/// as `alligator` makes them, for an own device too, and nothing warns (PLANUNG RF19).
 #[test]
-fn invite_create_warns_when_the_relay_does_not_fit() {
-    let d = temp_dir("alligator-invite-omitted");
+fn invite_create_has_the_relay_beside_the_app_key() {
+    let d = temp_dir("alligator-invite-relay");
     let dir = d.0.as_path();
-    const KEY: &str = "alligator-test";
+    const KEY: &str = "abcdefghijklmabcdefghijklm";
     invite_node(dir, "a", "pq", KEY, Some(false));
     invite_node(dir, "r", "pq", KEY, None);
     let root = ok(dir, "en", &["root", "init", "--pq", "--file", "net.root"]);
@@ -2464,26 +2464,14 @@ fn invite_create_warns_when_the_relay_does_not_fit() {
     assert!(r.err.contains("Pass it on as a QR code"), "{}", r.err);
     assert!(!r.err.contains("a device of your own"), "{}", r.err);
     let r = create("en", &["--net"]);
-    assert_eq!(relays_in(&r.out), 0);
-    assert!(
-        r.last_err()
-            .starts_with("warning: The address of the relay does not fit into the invitation")
-            && r.last_err().contains("behind a router")
-            && r.last_err().contains("without --net"),
-        "{}",
-        r.err
-    );
-    let r = create("de", &["--net"]);
-    assert!(r.last_err().starts_with("Warnung: Die Adresse des Relays"));
-    let r = create("en", &["--device"]);
-    assert_eq!(relays_in(&r.out), 0);
+    assert_eq!(relays_in(&r.out), 1);
+    assert!(!r.err.contains("warning"), "{}", r.err);
+    // the QR code of the longer invitation can be drawn as well
+    let r = create("en", &["--device", "--qr"]);
+    assert_eq!(relays_in(&r.out), 1);
+    assert!(r.out.lines().next().unwrap().len() > 300, "{}", r.err);
     assert!(r.err.contains("a device of your own"), "{}", r.err);
-    assert!(
-        r.last_err()
-            .contains("cannot be added over a relay yet, because the app key"),
-        "{}",
-        r.err
-    );
+    assert!(!r.err.contains("warning"), "{}", r.err);
 }
 
 /// A public address with a long DNS name does not fit, the short one from `listen` does: the command
@@ -2495,7 +2483,7 @@ fn invite_create_warns_when_only_local_addresses_fit() {
     const KEY: &str = "alligator-test";
     invite_node(dir, "a", "pq", KEY, Some(false));
     let path = dir.join("a").join("node.json");
-    let long = format!("{}.{}", "a".repeat(60), "b".repeat(60));
+    let long = ["a", "b", "c"].map(|x| x.repeat(60)).join(".");
     let create = |lang: &str, host: &str| {
         let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         j["announce"] = serde_json::json!([format!("/dns/{host}/tcp/4001")]);

@@ -16,7 +16,7 @@ use std::time::Duration;
 pub const SCHEME: &str = "alligator";
 /// File with port and secret of the running app.
 pub const INSTANCE_FILE: &str = "instance";
-/// Longest link taken (an invitation has at most 300 characters).
+/// Longest link taken (an invitation has at most 400 characters).
 pub const MAX_LINK: usize = 2048;
 
 /// Whether `s` is a link of the scheme (case ignored, also as a QR code gives it). None has a space or

@@ -384,10 +384,16 @@ func TestInviteOmitted(t *testing.T) {
 			}
 		}
 		if profile == ProfilePQ {
-			// with the app key there is no room for the relay, without it only for the relay
+			// without the app key only the relay, with it both (up to 400 characters)
 			check("", []any{relay}, []any{direct})
-			check("net", []any{direct}, []any{relay})
-			check("device", []any{direct}, []any{relay})
+			check("net", []any{relay, direct}, nil)
+			check("device", []any{relay, direct}, nil)
+			// a relay with a very long name does not fit
+			far := "/dns/" + strings.Repeat("a", 60) + ".example/tcp/4100/alg-relay/" + PeerIDText(id.PeerID)
+			s.SetRelays([]string{far})
+			s.SetReserved(0, true)
+			s.SetReach(ReachPrivate, [][]byte{mustMa(t, direct)})
+			check("device", []any{direct}, []any{far})
 		} else {
 			for _, option := range []string{"", "net", "device"} {
 				check(option, []any{relay, direct}, nil)

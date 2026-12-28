@@ -427,11 +427,16 @@ test("an invitation names the addresses that do not fit (RF19)", async (t) => {
 			return { in: parseInvite(r.text).addrs.map(multiaddrText), omitted: r.omitted };
 		};
 		const all = { in: [relay, direct], omitted: undefined };
-		// profile pq: with the app key there is no room for the relay, without it only for the relay
-		const noRelay = profile === "pq" ? { in: [direct], omitted: [relay] } : all;
+		// profile pq: without the app key only the relay, with it both (up to 400 characters)
 		assert.deepEqual(await made({}), profile === "pq" ? { in: [relay], omitted: [direct] } : all, profile);
-		assert.deepEqual(await made({ net: true }), noRelay, `${profile} net`);
-		assert.deepEqual(await made({ device: true }), noRelay, `${profile} device`);
+		for (const o of ["net", "device"]) assert.deepEqual(await made({ [o]: true }), all, `${profile} ${o}`);
+		if (profile === "pq") {
+			// a relay with a very long name does not fit
+			const far = `/dns/${"a".repeat(60)}.example/tcp/4100/alg-relay/${peerIdText(createIdentity(seed(8), profile).peerId)}`;
+			admin.relays = [{ address: far, reserved: true }];
+			admin.reach = { state: "private", addrs: [parseMultiaddr(direct)] };
+			assert.deepEqual(await made({ device: true }), { in: [direct], omitted: [far] });
+		}
 		admin.relays = [];
 		admin.reach = { state: "public", addrs: [parseMultiaddr(direct)] };
 		assert.deepEqual(await made({ net: true }), { in: [direct], omitted: undefined }, `${profile} without a relay`);

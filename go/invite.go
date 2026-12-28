@@ -23,8 +23,10 @@ const InvitePrefix = "ali1"
 const InviteLinkPrefix = "alligator://invite/"
 
 const (
-	// MaxInviteChars is the longest invite tools and libraries may create (EL7).
-	MaxInviteChars = 300
+	// MaxInviteChars is the longest invite tools and libraries may create: a QR code of version 12 (EL7, PLANUNG RF19).
+	MaxInviteChars = 400
+	// InviteChars: without the appKey (net) only the first address may make an invite longer than this: a QR code of version 10 (EL7).
+	InviteChars = 300
 	// InviteCodeLen is the length of the one-time code in bytes (EL5).
 	InviteCodeLen = 16
 	// maxInviteInt bounds expires and flags (exact as a number in JS).
@@ -48,7 +50,7 @@ const (
 var ErrInvite = errors.New("alligator: invalid invite")
 
 // ErrInviteTooLong reports an invite above MaxInviteChars.
-var ErrInviteTooLong = errors.New("alligator: invite longer than 300 characters")
+var ErrInviteTooLong = errors.New("alligator: invite longer than 400 characters")
 
 // Invite is the content of an invite.
 type Invite struct {
@@ -90,8 +92,8 @@ func InviteText(inv Invite) (string, error) {
 }
 
 // FitInvite takes the candidate addresses in their order as long as the invite stays within
-// MaxInviteChars and returns the text and the addresses taken (EL7). An invite that is too
-// long even without addresses (for example because of net) is an error, never cut silently.
+// MaxInviteChars, without net from the second address on within InviteChars. It returns the text and the addresses taken (EL7). An invite that is too long even without
+// addresses (for example because of net) is an error, never cut silently.
 func FitInvite(inv Invite, candidates [][]byte) (string, [][]byte, error) {
 	inv.Addrs = nil
 	s, err := InviteText(inv)
@@ -105,7 +107,7 @@ func FitInvite(inv Invite, candidates [][]byte) (string, [][]byte, error) {
 		next := inv
 		next.Addrs = append(append([][]byte{}, inv.Addrs...), a)
 		t, err := InviteText(next)
-		if errors.Is(err, ErrInviteTooLong) {
+		if errors.Is(err, ErrInviteTooLong) || len(inv.Addrs) > 0 && inv.Net == "" && len(t) > InviteChars {
 			continue
 		}
 		if err != nil {

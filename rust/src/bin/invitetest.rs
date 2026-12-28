@@ -22,7 +22,8 @@
 
 use alligator::connmgr::ConnectOptions;
 use alligator::run::{
-    RunOptions, RunningNode, accept_invite, node_call, node_conns, run_node, stop_node,
+    RunOptions, RunningNode, accept_device, accept_invite, node_call, node_conns, run_node,
+    stop_node,
 };
 use alligator::*;
 use serde_json::json;
@@ -78,10 +79,17 @@ async fn command(
     let t0 = Instant::now();
     if f[0] == "accept" {
         last.0 = t0;
+        let mut device = false;
         if let Ok(inv) = parse_invite(arg) {
             last.1.addrs = inv.addrs;
+            device = inv.flags & INVITE_DEVICE != 0;
         }
-        let a = match accept_invite(n, arg, None).await {
+        let res = if device {
+            accept_device(n, arg).await
+        } else {
+            accept_invite(n, arg, None).await
+        };
+        let a = match res {
             Ok(a) => a,
             Err(e) => return failed(&e, t0),
         };

@@ -565,8 +565,8 @@ export const EXAMPLES: Example[] = [
 			},
 			{
 				code: [
-					{ terminal: 2, text: "alligator invite create --group users --label tablet" },
-					{ terminal: 3, text: lines("alligator node init --app-key-file my-stack/networks/dev/app.key --dir tablet", "alligator invite accept ali1… tablet/node.json") },
+					{ terminal: 2, text: "alligator invite create --group users --net --label tablet" },
+					{ terminal: 3, text: "alligator node init --invite ali1… --dir tablet" },
 				],
 				output: lines("…", "invitation accepted; the token is in held/"),
 			},

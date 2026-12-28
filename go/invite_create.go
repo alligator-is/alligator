@@ -28,7 +28,7 @@ type InviteCreate struct {
 }
 
 // CreateInvite checks the inputs, draws the code, writes the record and returns it with
-// the invite text (at most 300 characters from candidates, EL7). The code exists only in
+// the invite text (at most 400 characters, addresses from candidates, EL7). The code exists only in
 // the text. rnd nil = crypto/rand.
 func CreateInvite(dir string, cfg *InviteConfig, peerID PeerID, appKey string, candidates [][]byte, c InviteCreate, now time.Time, rnd io.Reader) (InviteRecord, string, error) {
 	if cfg == nil {

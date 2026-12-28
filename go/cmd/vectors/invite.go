@@ -97,8 +97,8 @@ func inviteVectors() inviteFile {
 	f := inviteFile{Comment: []string{
 		"Alligator v2, invite (PLANUNG 68, EL5-EL8). Generated with go/cmd/vectors.",
 		"valid: peer_id (from seed and profile), addrs (multiaddr text), code (hex), expires, flags and net yield exactly text; reading text returns the same fields; code_hash = BLAKE2s-256(key = code, \"alligator/2 invite\"), id = its first 8 bytes in hex.",
-		"too_long: reading text returns the fields, but creating it MUST fail: more than 300 characters.",
-		"fit: of the candidates in their order, the invite takes those that keep it within 300 characters (addrs) and yields text.",
+		"too_long: reading text returns the fields, but creating it MUST fail: more than 400 characters.",
+		"fit: of the candidates in their order, the invite takes those that keep it within 400 characters, without net from the second address on within 300 (addrs), and yields text.",
 		"aliases: text (also a link) MUST be accepted and yield the same invite as is.",
 		"invalid MUST be rejected; name is only a hint.",
 		"records: record of an invitation in invites/<id> (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading. The third field of a redemption is no longer used and always written as 0.",
@@ -135,6 +135,8 @@ func inviteVectors() inviteFile {
 	const expires = 1_798_761_600 // 2027-01-01
 	relayC := "/ip4/192.0.2.1/tcp/4100/alg-relay/" + alligator.PeerIDText(c9.PeerID)
 	relayQ := "/ip4/192.0.2.1/tcp/4100/alg-relay/" + alligator.PeerIDText(q9.PeerID)
+	relayQ6 := "/ip6/2001:db8::1/udp/4100/quic-v1/alg-relay/" + alligator.PeerIDText(q9.PeerID)
+	relayFar := "/dns/" + strings.Repeat("a", 60) + ".example/tcp/4100/alg-relay/" + alligator.PeerIDText(q9.PeerID)
 	ip4 := "/ip4/203.0.113.7/tcp/4100"
 	ip6 := "/ip6/2001:db8::7/tcp/4100"
 	ids := map[string]alligator.Identity{"classic": c1, "pq": q1}
@@ -154,6 +156,8 @@ func inviteVectors() inviteFile {
 	add("pq, peer ID only", "pq", []string{}, 0, "")
 	add("pq, IPv4 address", "pq", []string{ip4}, 0, "")
 	add("pq, relay address", "pq", []string{relayQ}, alligator.InviteConfirm, "")
+	key := strings.Repeat("abcdefghijklm", 2) // as long as the appKey of a new network
+	add("pq, own device with net and a relay over IPv6", "pq", []string{relayQ6}, alligator.InviteDevice|alligator.InviteMutual, key)
 
 	sixteen := []string{}
 	for i := range 16 {
@@ -206,7 +210,10 @@ func inviteVectors() inviteFile {
 	}
 	fit("pq: relay, then direct ones while they fit", "pq", []string{relayQ, ip4, ip6}, 0, "")
 	fit("classic: all fit", "classic", []string{relayC, ip4, ip6}, 0, "")
-	fit("pq with net: a long address is skipped, a later short one fits", "pq", []string{relayQ, ip4}, alligator.InviteDevice|alligator.InviteMutual, "chat-app")
+	fit("pq: only the first address may go beyond 300", "pq", []string{relayQ6, ip4}, 0, "")
+	fit("pq: beyond 300 from the second address on is skipped", "pq", []string{ip4, relayQ, ip6}, 0, "")
+	fit("pq with net: relay and a direct one beyond 300", "pq", []string{relayQ, ip4}, alligator.InviteDevice|alligator.InviteMutual, key)
+	fit("pq with net: beyond 400 is skipped, later ones fit", "pq", []string{relayFar, relayQ6, ip4}, alligator.InviteDevice|alligator.InviteMutual, key)
 
 	f.Aliases = []tkAlias{
 		{"upper case (for QR in alphanumeric mode)", strings.ToUpper(a), a},

@@ -2,8 +2,8 @@
   "comment": [
     "Alligator v2, invite (PLANUNG 68, EL5-EL8). Generated with go/cmd/vectors.",
     "valid: peer_id (from seed and profile), addrs (multiaddr text), code (hex), expires, flags and net yield exactly text; reading text returns the same fields; code_hash = BLAKE2s-256(key = code, \"alligator/2 invite\"), id = its first 8 bytes in hex.",
-    "too_long: reading text returns the fields, but creating it MUST fail: more than 300 characters.",
-    "fit: of the candidates in their order, the invite takes those that keep it within 300 characters (addrs) and yields text.",
+    "too_long: reading text returns the fields, but creating it MUST fail: more than 400 characters.",
+    "fit: of the candidates in their order, the invite takes those that keep it within 400 characters, without net from the second address on within 300 (addrs), and yields text.",
     "aliases: text (also a link) MUST be accepted and yield the same invite as is.",
     "invalid MUST be rejected; name is only a hint.",
     "records: record of an invitation in invites/\u003cid\u003e (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading. The third field of a redemption is no longer used and always written as 0.",
@@ -129,6 +129,22 @@
       "text": "ali1qsbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icwcrataaaaqbayiaja4ayaaujamayaa72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mgbopicbged5afqqx2ltbit5il5glo3f65dgxos5svlzqdduz7uh2riaaaicamcakbqhbaequcymbuha6gtlg3wiaai",
       "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
       "id": "18f9dc5688748178"
+    },
+    {
+      "name": "pq, own device with net and a relay over IPv6",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "addrs": [
+        "/ip6/2001:db8::1/udp/4100/quic-v1/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i"
+      ],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 6,
+      "net": "abcdefghijklmabcdefghijklm",
+      "peer_id": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c79b7b08544e04635abbe9b4e6d84b6e88c446107d7347e9da4433c0576c250b4",
+      "text": "ali1qwbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icwdafeqacdnyaaaaaaaaaaaaaaaaaaazcaqqatgqha4ayaaujamayaa72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mgbopicbged5afqqx2ltbit5il5glo3f65dgxos5svlzqdduz7uh2riaaaicamcakbqhbaequcymbuha6gtlg3wiabtydjqwey3emvtgo2djnjvwy3lbmjrwizlgm5ugs2tlnrwq",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
     }
   ],
   "too_long": [
@@ -211,21 +227,75 @@
       "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvza2yf4cmaaacaedbabedqdaacixnah6rojbylkqmow3e7n4m2ybpuhmzd7pl65vrhrmo24bovsbv5h3bqsaezmahcbygcacfikjaaeg3qaaaaaaaaaaaaaaaaaahayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
     },
     {
-      "name": "pq with net: a long address is skipped, a later short one fits",
+      "name": "pq: only the first address may go beyond 300",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "candidates": [
+        "/ip6/2001:db8::1/udp/4100/quic-v1/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
+        "/ip4/203.0.113.7/tcp/4100"
+      ],
+      "addrs": [
+        "/ip6/2001:db8::1/udp/4100/quic-v1/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i"
+      ],
+      "text": "ali1qsbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icwdafeqacdnyaaaaaaaaaaaaaaaaaaazcaqqatgqha4ayaaujamayaa72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mgbopicbged5afqqx2ltbit5il5glo3f65dgxos5svlzqdduz7uh2riaaaicamcakbqhbaequcymbuha6gtlg3wiaaa"
+    },
+    {
+      "name": "pq: beyond 300 from the second address on is skipped",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "candidates": [
+        "/ip4/203.0.113.7/tcp/4100",
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
+        "/ip6/2001:db8::7/tcp/4100"
+      ],
+      "addrs": [
+        "/ip4/203.0.113.7/tcp/4100",
+        "/ip6/2001:db8::7/tcp/4100"
+      ],
+      "text": "ali1qsbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2iesaezmahcbygcacfikjaaeg3qaaaaaaaaaaaaaaaaaahayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "pq with net: relay and a direct one beyond 300",
       "seed": "0101010101010101010101010101010101010101010101010101010101010101",
       "profile": "pq",
       "code": "000102030405060708090a0b0c0d0e0f",
       "expires": 1798761600,
       "flags": 6,
-      "net": "chat-app",
+      "net": "abcdefghijklmabcdefghijklm",
       "candidates": [
         "/ip4/192.0.2.1/tcp/4100/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
         "/ip4/203.0.113.7/tcp/4100"
       ],
       "addrs": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
         "/ip4/203.0.113.7/tcp/4100"
       ],
-      "text": "ali1qwbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icsaezmahcbygcacfaaabaibqibiga4eascqlbqgq4dy2nm3ozaagnbrwqylufvqxa4a"
+      "text": "ali1qwbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2iewcrataaaaqbayiaja4ayaaujamayaa72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mgbopicbged5afqqx2ltbit5il5glo3f65dgxos5svlzqdduz7uh2reajsyaoedqmeaekaaacaqdaqcqmbyibefawdanbyhru2zw5saam6a2mfrggzdfmztwq2lknnwg2ylcmnsgkzthnbuwu23mnu"
+    },
+    {
+      "name": "pq with net: beyond 400 is skipped, later ones fit",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 6,
+      "net": "abcdefghijklmabcdefghijklm",
+      "candidates": [
+        "/dns/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example/tcp/4100/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
+        "/ip6/2001:db8::1/udp/4100/quic-v1/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
+        "/ip4/203.0.113.7/tcp/4100"
+      ],
+      "addrs": [
+        "/ip6/2001:db8::1/udp/4100/quic-v1/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
+        "/ip4/203.0.113.7/tcp/4100"
+      ],
+      "text": "ali1qwbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2iewdafeqacdnyaaaaaaaaaaaaaaaaaaazcaqqatgqha4ayaaujamayaa72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mgbopicbged5afqqx2ltbit5il5glo3f65dgxos5svlzqdduz7uh2reajsyaoedqmeaekaaacaqdaqcqmbyibefawdanbyhru2zw5saam6a2mfrggzdfmztwq2lknnwg2ylcmnsgkzthnbuwu23mnu"
     }
   ],
   "aliases": [

@@ -233,10 +233,11 @@ fn omitted_parts(inv: &Invite, omitted: &[String]) -> Option<[&'static str; 3]> 
         } else {
             "inviteOmittedRouter"
         },
-        match (device, relay, inv.net.is_some()) {
-            (true, true, _) => "inviteOmittedDevice",
-            (false, _, true) => "inviteOmittedNet",
-            _ => "inviteOmittedShorter",
+        // the app key is always in the invitation for an own device
+        if inv.net.is_some() && !device {
+            "inviteOmittedNet"
+        } else {
+            "inviteOmittedShorter"
         },
     ])
 }
@@ -1120,7 +1121,7 @@ mod tests {
         );
         assert_eq!(
             parts(&[DIRECT], device, true, &[RELAY]),
-            Some(["Relay", "Router", "Device"])
+            Some(["Relay", "Router", "Shorter"])
         );
         assert_eq!(
             parts(&[DIRECT], 0, false, &[RELAY]),

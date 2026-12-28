@@ -16,8 +16,10 @@ import { checkPeerAddr } from "./multiaddr.ts";
 export const INVITE_PREFIX = "ali1";
 /** Link form of the command and the app (EL8). */
 export const INVITE_LINK_PREFIX = "alligator://invite/";
-/** Longest invite tools and libraries may create (EL7). */
-export const MAX_INVITE_CHARS = 300;
+/** Longest invite tools and libraries may create: a QR code of version 12 (EL7, PLANUNG RF19). */
+export const MAX_INVITE_CHARS = 400;
+/** Without the appKey (`net`) only the first address may make an invite longer than this: a QR code of version 10 (EL7). */
+export const INVITE_CHARS = 300;
 /** Length of the one-time code in bytes (EL5). */
 export const INVITE_CODE_LEN = 16;
 /** Flag bits (EL6); unknown bits are kept but ignored. */
@@ -78,8 +80,9 @@ export function inviteText(inv: Invite): string {
 
 /**
  * Takes the candidate addresses in their order as long as the invite stays within
- * MAX_INVITE_CHARS; returns the text and the addresses taken (EL7). An invite that is too
- * long even without addresses (for example because of net) is an error, never cut silently.
+ * MAX_INVITE_CHARS, without net from the second address on within INVITE_CHARS; returns the
+ * text and the addresses taken (EL7). An invite that is too long even without
+ * addresses (for example because of net) is an error, never cut silently.
  */
 export function fitInvite(inv: Invite, candidates: Uint8Array[]): { text: string; addrs: Uint8Array[] } {
 	let cur: Invite = { ...inv, addrs: [] };
@@ -88,7 +91,9 @@ export function fitInvite(inv: Invite, candidates: Uint8Array[]): { text: string
 		if (cur.addrs.length === MAX_RECORD_ADDRS) break;
 		const next = { ...cur, addrs: [...cur.addrs, a] };
 		try {
-			text = inviteText(next);
+			const longer = inviteText(next);
+			if (cur.addrs.length > 0 && inv.net === undefined && longer.length > INVITE_CHARS) continue;
+			text = longer;
 			cur = next;
 		} catch (e) {
 			if (!isAlligatorError(e, "inviteTooLong")) throw e;

@@ -235,19 +235,18 @@ alligator node tokens put relay.token
 
 ### 8. Invite over the relay
 
-New invitations now contain the address of the relay. Leave out `--net` and `--device` here: an invitation has at most 300 characters, and with the app key there is no room left for this address in the profile `pq`. That is why the other device gets the app key with `node init` and accepts afterwards. It needs the file `app.key` for this; send it only in a safe way.
+New invitations now contain the address of the relay. Everything else stays as above: `--net` puts the app key into the invitation, and `node init --invite` redeems it, now over the relay. With `--device` it works the same way for a device of your own.
 
 Terminal 2:
 
 ```sh
-alligator invite create --group users --label tablet
+alligator invite create --group users --net --label tablet
 ```
 
 Terminal 3:
 
 ```sh
-alligator node init --app-key-file my-stack/networks/dev/app.key --dir tablet
-alligator invite accept ali1… tablet/node.json
+alligator node init --invite ali1… --dir tablet
 ```
 
 Output:

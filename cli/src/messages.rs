@@ -1616,13 +1616,13 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "inviteOmittedRelay",
-        "Die Adresse des Relays passt nicht in die Einladung (höchstens 300 Zeichen).",
-        "The address of the relay does not fit into the invitation (at most 300 characters).",
+        "Die Adresse des Relays passt nicht in die Einladung, sie ist zu lang.",
+        "The address of the relay does not fit into the invitation, it is too long.",
     ),
     (
         "inviteOmittedDirect",
-        "Die Adresse dieses Knotens passt nicht in die Einladung (höchstens 300 Zeichen).",
-        "The address of this node does not fit into the invitation (at most 300 characters).",
+        "Die Adresse dieses Knotens passt nicht in die Einladung, sie ist zu lang.",
+        "The address of this node does not fit into the invitation, it is too long.",
     ),
     (
         "inviteOmittedRouter",
@@ -1636,8 +1636,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "inviteOmittedPublic",
-        "Die öffentliche Adresse dieses Knotens passt nicht in die Einladung (höchstens 300 Zeichen).",
-        "The public address of this node does not fit into the invitation (at most 300 characters).",
+        "Die öffentliche Adresse dieses Knotens passt nicht in die Einladung, sie ist zu lang.",
+        "The public address of this node does not fit into the invitation, it is too long.",
     ),
     (
         "inviteOmittedLocal",
@@ -1653,11 +1653,6 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "inviteOmittedNet",
         "Abhilfe: ohne --net neu einladen; das andere Gerät bekommt den App-Key dann beim Anlegen (alligator node init --app-key …) und nimmt danach an (alligator invite accept …).",
         "Remedy: invite again without --net; the other device then gets the app key when it is set up (alligator node init --app-key …) and accepts afterwards (alligator invite accept …).",
-    ),
-    (
-        "inviteOmittedDevice",
-        "Eigene Geräte (--device) lassen sich über ein Relay noch nicht hinzufügen, weil der App-Key immer in der Einladung steht. Es geht nur, wenn das Gerät diesen Knoten direkt erreicht, zum Beispiel im selben LAN mit einer festen Adresse unter \"announce\" in node.json.",
-        "Own devices (--device) cannot be added over a relay yet, because the app key is always in the invitation. It works only if the device reaches this node directly, for example in the same LAN with a fixed address under \"announce\" in node.json.",
     ),
     (
         "inviteOmittedShorter",

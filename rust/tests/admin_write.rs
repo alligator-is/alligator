@@ -1228,12 +1228,19 @@ async fn invite_names_omitted_addresses() {
         };
         let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         if profile == Profile::Pq {
-            // with the app key there is no room for the relay, without it only for the relay
+            // without the app key only the relay, with it both (up to 400 characters)
             assert_eq!(made(None).await, (v(&[&relay]), Some(v(&[direct]))));
             for option in ["net", "device"] {
-                let want = (v(&[direct]), Some(v(&[&relay])));
+                let want = (v(&[&relay, direct]), None);
                 assert_eq!(made(Some(option)).await, want, "{option}");
             }
+            // a relay with a very long name does not fit
+            let (name, id) = ("a".repeat(60), relay.rsplit('/').next().unwrap());
+            let far = format!("/dns/{name}.example/tcp/4100/alg-relay/{id}");
+            *admin.relays.lock().unwrap() = vec![(far.clone(), true)];
+            *admin.reach.lock().unwrap() = ("private", vec![ma(direct)]);
+            let want = (v(&[direct]), Some(v(&[&far])));
+            assert_eq!(made(Some("device")).await, want);
         } else {
             for option in [None, Some("net"), Some("device")] {
                 assert_eq!(made(option).await, (v(&[&relay, direct]), None));

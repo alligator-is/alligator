@@ -91,7 +91,7 @@ try {
 	let ben = await chat(tmp, "ben", pb);
 	type(anna, "/invite");
 	const [text] = await line(anna, /^ali1[a-z2-7]+$/);
-	assert.ok(text.length <= 300, `invitation of ${text.length} characters`);
+	assert.ok(text.length <= 400, `invitation of ${text.length} characters`);
 	type(ben, `/accept ${text}`);
 	await line(ben, new RegExp(`^${anna.me} is a contact now$`));
 	await line(anna, new RegExp(`^${ben.me}: accepted your invitation$`));

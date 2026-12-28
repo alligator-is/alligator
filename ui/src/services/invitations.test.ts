@@ -57,7 +57,7 @@ test("invitations: a warning only if an address is missing that counts (RF19, RF
 	assert.deepEqual(warn([direct], [direct]), [])
 	assert.deepEqual(warn([direct], [relay], { net: true }), ["relay", "router", "net"])
 	assert.deepEqual(warn([], [relay, direct], { net: true }), ["relay", "none", "net"])
-	assert.deepEqual(warn([direct], [relay], { net: true, device: true }), ["relay", "router", "device"])
+	assert.deepEqual(warn([direct], [relay], { net: true, device: true }), ["relay", "router", "shorter"])
 	assert.deepEqual(warn([direct], [relay]), ["relay", "router", "shorter"])
 	assert.deepEqual(warn([], [direct], { net: true, device: true }), ["direct", "none", "shorter"])
 	// only addresses of the own network or computer are in it, a public one is missing (RF20)
@@ -74,7 +74,7 @@ test("invitations: a warning only if an address is missing that counts (RF19, RF
 	// the relay counts more: it helps the other device behind any router
 	assert.deepEqual(warn([loopback], [relay, host]), ["relay", "router", "shorter"])
 	// every part has a text that names neither the key nor the invitation as a placeholder
-	for (const k of ["relay", "direct", "public", "router", "none", "local", "net", "device", "shorter", "announce"])
+	for (const k of ["relay", "direct", "public", "router", "none", "local", "net", "shorter", "announce"])
 		for (const texts of [DE, EN, FR, IT, ES]) {
 			const text = texts[`inv.omitted.${k}`]
 			assert.ok(text && !/[{}]/.test(text), k)

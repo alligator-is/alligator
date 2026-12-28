@@ -85,10 +85,17 @@ func command(ctx context.Context, n *alligator.RunningNode, line string) map[str
 	t0 := time.Now()
 	if f[0] == "accept" {
 		accepted = t0
-		if inv, err := alligator.ParseInvite(f[1]); err == nil {
-			addrs = inv.Addrs
+		inv, err := alligator.ParseInvite(f[1])
+		if err != nil {
+			return failed(err, since(t0))
 		}
-		a, err := alligator.AcceptInvite(ctx, n, f[1], nil)
+		addrs = inv.Addrs
+		var a alligator.InviteAccepted
+		if inv.Flags&alligator.InviteDevice != 0 {
+			a, err = alligator.AcceptDevice(ctx, n, f[1])
+		} else {
+			a, err = alligator.AcceptInvite(ctx, n, f[1], nil)
+		}
 		if err != nil {
 			return failed(err, since(t0))
 		}

@@ -86,15 +86,17 @@ fn invite_vectors() {
     }
 }
 
-/// Every created invite fits a QR code of version 10 with error correction M in
-/// alphanumeric mode (EL7), the link of the app too if the prefix goes as a byte segment.
+/// Every created invite fits a QR code of version 12 with error correction M in
+/// alphanumeric mode, up to `INVITE_CHARS` one of version 10 (EL7); the link of the app too if
+/// the prefix goes as a byte segment.
 #[test]
 fn invite_qr_version() {
     let v = vectors();
     for x in v["valid"].as_array().unwrap() {
         let up = s(x, "text").to_ascii_uppercase();
         let ver = qr_data(&up, Ecc::M).unwrap().version;
-        assert!(ver <= 10, "{}: version {ver}", s(x, "name"));
+        let most = if up.len() <= INVITE_CHARS { 10 } else { 12 };
+        assert!(ver <= most, "{}: version {ver}", s(x, "name"));
     }
     let pq_relay = v["valid"]
         .as_array()
@@ -103,7 +105,10 @@ fn invite_qr_version() {
         .find(|x| s(x, "name") == "pq, relay address")
         .unwrap();
     assert_eq!(s(pq_relay, "profile"), "pq");
-    assert!(s(pq_relay, "text").len() <= MAX_INVITE_CHARS);
+    assert!(s(pq_relay, "text").len() <= INVITE_CHARS);
+    for (n, version) in [(INVITE_CHARS, 10), (MAX_INVITE_CHARS, 12)] {
+        assert_eq!(qr_data(&"A".repeat(n), Ecc::M).unwrap().version, version);
+    }
 }
 
 // ---------------------------------------------------------------------------

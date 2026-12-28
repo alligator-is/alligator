@@ -3735,7 +3735,7 @@ Befunde:
 | RF16 | **B vergisst die Adresse des Einladenden**: Endet die Verbindung, scheitert der nächste Aufruf mit „keine Adresse“, wenn die Anwendung die Adressen aus der Einladung nicht selbst mitgibt (wie `examples/invite-chat`). Bei Gästen fällt das auf, weil ihre Verbindung nach 3 min endet. Auch das Erneuern (EL17) wartet nur auf eine offene Verbindung. Vorschlag: Beim Annehmen die Adressen in `held/<ref>.from` merken und als Hinweise für diesen Peer benutzen, wie die unter `peers`. | Vorschlag |
 | RF17 | **Der Grund nur beim ersten Versuch**: Wer es gleich nach einem Fehlschlag noch einmal versucht, bekommt während der Wartezeit des Verbindungsmanagers (VM8, ab 1 s, nach vielen Fehlschlägen bis 5 min) den allgemeinen Text statt des Grundes. Daran scheiterte manchmal auch der Rust-Test `redeem_over_a_relay`: Er versuchte es nach 1,1 s wieder, die Wartezeit dauert aber bis 1,2 s (±20 %). Mit ausgegebenem Fehler waren 11 von 32 Läufen rot, alle mit `backoff`. Die Tests in TS und Go warteten gleich lang. | Erledigt 2026-12-24 in SPEC 0.133 (12.1, 12.3), in TS, Go und Rust: Der Verbindungsmanager merkt sich den Grund des letzten Versuchs, `backoff` nennt ihn, und das Annehmen einer Einladung gibt ihn weiter. Die Tests lösen jetzt zweimal gleich nacheinander ein und verlangen beide Male den Grund |
 | RF18 | **Der Befehl verlor den Grund**: `invite accept` und `node init --invite` bei angehaltenem Knoten meldeten immer „nicht erreichbar“, weil der Befehl selbst wählt und den Fehler falsch in Text umwandelte. Aufgefallen beim Durchspielen der Anleitung. | behoben, Test in `cli/tests/cli.rs` |
-| RF19 | **Mit App-Key passt keine Relay-Adresse in eine `pq`-Einladung**: Peer-ID, Code und Relay-Adresse brauchen schon 291 der 300 Zeichen. Mit `--net` oder `--device` wird die Adresse übersprungen (Abschnitt 2), und niemand erfährt es; hinter einem Router ist die Einladung dann nutzlos. Die Anleitung lässt `--net` darum weg und gibt den App-Key bei `node init` an. Für `--device` gibt es über ein Relay noch keinen Weg. | Warnung erledigt 2026-12-23, SPEC 0.127 (vom Nutzer entschieden); die Grenze von 300 Zeichen bleibt. Offen: ein Weg für `--device` über ein Relay, z. B. eine höhere Grenze für solche Einladungen (QR Version 11) |
+| RF19 | **Mit App-Key passt keine Relay-Adresse in eine `pq`-Einladung**: Peer-ID, Code und Relay-Adresse brauchen schon 291 der 300 Zeichen. Mit `--net` oder `--device` wird die Adresse übersprungen (Abschnitt 2), und niemand erfährt es; hinter einem Router ist die Einladung dann nutzlos. Die Anleitung lässt `--net` darum weg und gibt den App-Key bei `node init` an. Für `--device` gibt es über ein Relay noch keinen Weg. | Warnung erledigt 2026-12-23, SPEC 0.127 (vom Nutzer entschieden); die Grenze von 300 Zeichen blieb. Höhere Grenze erledigt 2026-12-28, SPEC 0.197 |
 | RF20 | **Langer DNS-Name fehlt ohne Warnung**: Passt eine angekündigte Adresse mit langem DNS-Namen (`announce`) nicht in die Einladung, die kurze Adresse aus `listen` (LAN oder `127.0.0.1`) aber schon, warnen Befehl und App nicht: Eine direkte Adresse steht ja darin. Von außen kommt das andere Gerät damit nicht durch. Aufgefallen beim Ansehen der Warnung zu RF19 in der App; selten, denn in `pq` mit App-Key ist Platz für rund 60 Bytes Adresse. | Erledigt 2026-12-27 (Entwurf bleibt 0.175): Befehl und App warnen auch, wenn eine öffentliche Adresse fehlt und nur private oder Loopback-Adressen in der Einladung stehen |
 | RF21 | **App hängt nach einem Link** (gefunden am 2026-12-23 bei der Prüfung von 4d.4): Startet Windows die App ein zweites Mal mit `alligator://invite/…`, blieb die laufende App in 6 von 9 Läufen zwischen 6 und 75 s stehen und machte dann richtig weiter; `invite-check.ts` scheiterte dreimal an der Frist von 20 s. Ab 22:00 Uhr trat es in keinem Lauf mehr auf, weder mit noch ohne 4d.4. Gemessen: In einem Lauf mit 52 s war der Hauptfaden der App frei; die WebView antwortet beim zweiten Start immer etwa 2 s lang nicht. Am 2026-12-24 wieder da, in 8 von 14 Läufen. | Erledigt 2026-12-24: Das Fenster entsteht erst, wenn klar ist, dass die App weiterläuft (`"create": false` in `tauri.conf.json`, angelegt in `setup` nach `deeplink::forward`). Der zweite Start gibt nur noch den Link weiter und legt keine zweite WebView an. Gemessen direkt nacheinander: vorher 4 von 8 Läufen mit Hänger (10 bis über 60 s, zwei davon rot), nachher 0 von 26, auch neben einem Rust-Bau; Schritt 6 dauert 1 bis 4 s. Warum eine zweite WebView die erste anhält, ist nicht geklärt; es ist Verhalten von WebView2. Dabei gesehen, nicht wiederholbar (1 von 40 Läufen): Der Dialog einer neuen Einladung schloss sich von selbst |
 | RF22 | **Mitte und Liste zeigten verschiedene Knoten** (App, beim Ansehen der Demo 2026-12-23): Startete ein Knoten neu, etwa durch den Schalter für das lokale Netz, blieb er links markiert, die Mitte sprang aber auf den ersten anderen Knoten. Ebenso beim Klick auf einen gestoppten Knoten. Links zählte der gestartete Knoten, in der Mitte nur die Verbindung. | Erledigt 2026-12-23: Die Auswahl merkt sich einen hier gestarteten Knoten auch ohne Verbindung (`waiting` in `selection-service.ts`). Die Mitte zeigt dann seinen Namen und Zustand und danach wieder ihn. Ein gerade gestarteter Knoten wird ausgewählt. Links ist immer der Knoten markiert, den die Mitte zeigt. |
@@ -3754,6 +3754,29 @@ und was hilft. Ohne den Schlüssel, also bei älteren Knoten, bleibt alles wie b
 Wann gewarnt wird: wenn ein Relay weggelassen wurde und keines in der Einladung steht, oder wenn gar keine
 Adresse hineinpasste. Steht ein Relay darin und fehlen nur direkte Adressen oder ein zweites Relay, bleibt
 es still: In `pq` ist das der Normalfall, und das andere Gerät kommt trotzdem durch.
+
+Höhere Grenze (2026-12-28, SPEC 0.197, vom Nutzer entschieden): 400 statt 300 Zeichen, also QR Version 12
+(65 × 65 statt 57 × 57 Felder). Gerechnet für `pq`, `appKey` mit 26 Zeichen, Port 4100:
+
+| Adresse des Relays | ohne `net` | mit `net` |
+|---|---|---|
+| IPv4, TCP | 291 | 337 |
+| IPv4, QUIC | 296 | 342 |
+| IPv6, TCP / QUIC | 310 / 315 | 356 / 361 |
+| Name mit 17 Zeichen, TCP | 313 | 360 |
+| Name mit 40 Zeichen, TCP | 350 | 396 |
+
+Version 11 (366 Zeichen) hätte für IP-Adressen gereicht, für Namen ab etwa 22 Zeichen nicht. Auch ohne `net`
+fehlte bisher ein Relay mit Namen oder IPv6; darum gilt die neue Grenze für jede Einladung, ohne `net` aber nur
+für die erste Adresse. Mit `net` gilt sie für alle: Sonst fiele neben dem Relay die direkte Adresse weg, die bisher
+darin stand und im selben LAN ohne Internet hilft. Beim Lesen gab es nie eine Grenze in Zeichen, nur 1024 Byte CBOR:
+Alle veröffentlichten Versionen lesen die längeren Einladungen. Ein Knoten vor 0.197 erzeugt weiter kurze. Der
+eigene Text für `--device` (geht über ein Relay noch nicht) ist in Befehl und App weg, die Anleitung lädt jetzt
+auch über ein Relay mit `--net` und `node init --invite` ein.
+
+Geprüft: Vektoren und Tests in allen drei Sprachen, und hinter echten Routern (`docker-nat.ts invite only device`,
+neu): Ein eigenes Gerät ohne Recht am Relay nimmt über ein Relay mit `guests` an, danach rufen sich beide Knoten auf.
+Je Sprache des Relays und je Profil, 6 von 6; die Einladung hat 227 (`classic`) und 336 Zeichen (`pq`).
 
 Erledigt RF20 (2026-12-27, der Entwurf bleibt 0.175): Befehl (de, en) und App (fünf Sprachen) warnen auch,
 wenn eine öffentliche Adresse weggelassen wurde und nur Adressen aus dem lokalen Netz oder von diesem Computer
@@ -7267,8 +7290,8 @@ Abschnitt 69). Methoden aufrufen kann er nicht.
 
 **Einladungen (gemessen, höchstens 300 Zeichen):** `pq` mit einer IPv4-Adresse hat ohne `appKey` 172
 Zeichen, mit AK2 217 (mit hex 227), mit IPv4 und IPv6 zusammen 251. Direkte Adressen passen also
-weiterhin. Ein Relay passt in `pq` neben einem zufälligen `appKey` nie (heute schon ab 6 Zeichen nicht);
-damit wird die offene höhere Grenze aus RF19 wichtiger.
+weiterhin. Ein Relay passte in `pq` neben einem zufälligen `appKey` nie (schon ab 6 Zeichen nicht);
+seit 0.197 passt es (höhere Grenze, RF19).
 
 **Schritte** (nach Phase 4d, weil beide `config` und den Start ändern; vor der ersten Veröffentlichung,
 weil danach Projekte mit erratbaren Schlüsseln entstünden):

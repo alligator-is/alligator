@@ -660,7 +660,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Invitare tramite il relay",
-						text: "I nuovi inviti contengono ora l’indirizzo del relay. Qui ometti `--net` e `--device`: un invito ha al massimo 300 caratteri, e con l’app key nel profilo `pq` non resta spazio per questo indirizzo. Per questo l’altro dispositivo riceve l’app key con `node init` e accetta dopo. Gli serve il file `app.key`; invialo solo per una via sicura.",
+						text: "I nuovi inviti contengono ora l’indirizzo del relay. Il resto rimane come sopra: `--net` mette l’app key nell’invito e `node init --invite` lo riscatta, ora attraverso il relay. Con `--device` funziona allo stesso modo per un tuo dispositivo.",
 					},
 				],
 				test: [

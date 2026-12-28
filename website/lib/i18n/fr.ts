@@ -660,7 +660,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Inviter par le relais",
-						text: "Les nouvelles invitations contiennent maintenant l’adresse du relais. N’utilisez pas `--net` ni `--device` ici : une invitation a au plus 300 caractères, et avec la clé d’application il ne reste plus de place pour cette adresse dans le profil `pq`. L’autre appareil reçoit donc la clé d’application avec `node init` et accepte ensuite. Il lui faut pour cela le fichier `app.key` ; ne l’envoyez que par une voie sûre.",
+						text: "Les nouvelles invitations contiennent maintenant l’adresse du relais. Le reste ne change pas : `--net` met la clé d’application dans l’invitation, et `node init --invite` l’utilise, maintenant par le relais. Avec `--device`, cela marche de la même façon pour un appareil à vous.",
 					},
 				],
 				test: [

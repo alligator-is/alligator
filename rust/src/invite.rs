@@ -17,8 +17,11 @@ use blake2::digest::{KeyInit, Mac};
 pub const INVITE_PREFIX: &str = "ali1";
 /// Link form of the command and the app (EL8).
 pub const INVITE_LINK_PREFIX: &str = "alligator://invite/";
-/// Longest invite tools and libraries may create (EL7).
-pub const MAX_INVITE_CHARS: usize = 300;
+/// Longest invite tools and libraries may create: a QR code of version 12 (EL7, PLANUNG RF19).
+pub const MAX_INVITE_CHARS: usize = 400;
+/// Without the appKey (`net`) only the first address may make an invite longer than this: a QR
+/// code of version 10 (EL7).
+pub const INVITE_CHARS: usize = 300;
 /// Length of the one-time code in bytes (EL5).
 pub const INVITE_CODE_LEN: usize = 16;
 /// Flag bits (EL6); unknown bits are kept but ignored.
@@ -109,9 +112,9 @@ pub fn invite_text(inv: &Invite) -> Result<String, InviteError> {
 }
 
 /// Takes the candidate addresses in their order as long as the invite stays within
-/// `MAX_INVITE_CHARS`; returns the text and the addresses taken (EL7). An invite that is
-/// too long even without addresses (for example because of net) is an error, never cut
-/// silently.
+/// `MAX_INVITE_CHARS`, without `net` from the second address on within `INVITE_CHARS`; returns
+/// the text and the addresses taken (EL7). An invite that is too long
+/// even without addresses (for example because of net) is an error, never cut silently.
 pub fn fit_invite(
     inv: &Invite,
     candidates: &[Vec<u8>],
@@ -128,6 +131,7 @@ pub fn fit_invite(
         let mut next = cur.clone();
         next.addrs.push(a.clone());
         match invite_text(&next) {
+            Ok(t) if !cur.addrs.is_empty() && inv.net.is_none() && t.len() > INVITE_CHARS => {}
             Ok(t) => (cur, s) = (next, t),
             Err(InviteError::TooLong) => {}
             Err(e) => return Err(e),
