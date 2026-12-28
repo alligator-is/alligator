@@ -1508,6 +1508,10 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **CI26 Nach dem Push von `15d26cb` eine Prüfung rot, Rust unter Linux (2026-12-28):** `two_busy_nodes_do_not_stop_each_other` endete mit `502`. Der Test gab dem Schreiben nur 1 s;
   auf dem beschäftigten Rechner von GitHub nahm die Verbindung einmal länger nichts an. Nachgestellt unter Linux mit 0,4 Prozessoren: mit 1 s scheiterten 2 von 3 Läufen, mit 10 s und 20 s
   keiner von 10, es hängt also nichts. Der Test gibt jetzt in allen drei Sprachen 10 s; die Bibliotheken bleiben gleich.
+- **CI27 Nach dem Push von `769694cb` eine Prüfung rot, `interop/run.ts`, Go mit Go in `pq` (2026-12-28):** Auf vier falsche Verbindungen folgt eine richtige, und die wurde abgewiesen. Seit
+  „Fast data“ (0.187) sind es am selben Knoten elf Verbindungen hintereinander, erlaubt sind zehn in der Sekunde (9.2). Nach drei der falschen wartet der Knoten zufällig 0 bis 1 s (4);
+  nur wenn alle drei Zeiten kurz sind, passen die elf in eine Sekunde. Nachgestellt mit elf schnellen: jedes Mal dieselbe Meldung, mit einer Pause davor nie. Die Prüfung wartet jetzt vor der
+  richtigen Verbindung 1,1 s. Der Knoten verhält sich wie vorgesehen, an den Bibliotheken ändert sich nichts.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

@@ -242,6 +242,9 @@ async function checkNegative(client: Lang, s: Server): Promise<Cell> {
 	const level2 = await runClient(client, s.port, ["--remote", s.peerId, ...p, "--level", "2", "--measure"], 15_000);
 	const other: Profile = s.profile === "pq" ? "classic" : "pq";
 	const wrongProfile = await runClient(client, s.port, ["--remote", otherPeer(other), "--profile", other, "--measure"], 15_000);
+	// a new window for the handshake rate (9.2: 10 per second and IP): in profile pq this is the ninth to
+	// eleventh connection since "Fast data" of the client before
+	await new Promise((r) => setTimeout(r, 1100));
 	const after = await runClient(client, s.port, ["--remote", s.peerId, ...p, "--measure"]);
 	const failed = (r: Run) => r.code !== 0 && !r.out.includes("(timeout in run.ts)");
 	const ok = failed(wrongKey) && failed(wrongPeer) && failed(level2) && failed(wrongProfile) && after.code === 0;
