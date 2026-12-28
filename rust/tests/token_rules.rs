@@ -491,6 +491,8 @@ fn library_errors_deny() {
             args,
             now: now(),
         };
+        // the decision alone, however slow the computer is (CI34)
+        sweep_busy_checks(az, Instant::now() + Duration::from_secs(3600));
         let d = authorize(az, &call);
         (d.allow, d.busy)
     };

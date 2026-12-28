@@ -1538,6 +1538,10 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   auf jede weitere Frage damit, bis er nach einer Stunde ablief. Dasselbe galt für jeden verbundenen Peer, dessen Adressen sich ändern. Jetzt fragt der Knoten einen verbundenen Peer
   neu, höchstens einmal in der Sekunde, und nimmt den gespeicherten Record nur, wenn keine Antwort kommt. Auf einem schnellen Rechner war die Reservierung immer vor der Frage
   da; die Tests stellen die Reihenfolge deshalb selbst her, in allen drei Sprachen. SPEC 7.1, 0.196.
+- **CI34 Nach dem Push von `60999983` ein Test rot, `issued_token_is_accepted_and_attenuation_applies`, Rust unter Linux (2026-12-28):** Kein Fehler im Protokoll. Dauert eine Prüfung der Rechte 250 ms oder
+  länger, prüft der Knoten für diesen Peer eine Sekunde lang nichts mehr und antwortet `429` (9.2, HL20). Der Rechner von GitHub stand bei der ersten Prüfung so lange still, die zweite galt damit als
+  abgelehnt. Unter Last nachgestellt: 4 von 240 Läufen. Der Test setzt die Bremse jetzt vor jeder Frage zurück, wie `authorizer.rs` schon immer; ebenso die Tests mit mehreren Fragen in `token_rules`
+  (Rust und Go). In TypeScript stellt keiner dieser Tests mehrere Fragen.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

@@ -291,6 +291,7 @@ func TestArgFactsReachTheLibrary(t *testing.T) {
 		t.Fatal(r)
 	}
 	for arg, allow := range map[int64]bool{-7: true, -8: false, -1<<63 + 1: false} {
+		SweepBusyChecks(az, time.Now().Add(time.Hour)) // the decision alone, however slow the computer is (CI34)
 		wantEqual(t, fmt.Sprint(arg), Authorize(az, CallFacts{Peer: peer, Method: "echo", Args: []any{arg}, Now: time.Now()}), Decision{Allow: allow})
 	}
 	if _, err := az.callBlock(CallFacts{Peer: peer, Method: `a"b`, Now: time.Now()}); err == nil {
@@ -367,6 +368,7 @@ func TestScopedGroupsFollowAccess(t *testing.T) {
 	allowed := func() string {
 		out := ""
 		for _, m := range []string{"a.x", "b.x", "b.y", "own.x", "admin.x"} {
+			SweepBusyChecks(az, time.Now().Add(time.Hour)) // the decision alone, however slow the computer is (CI34)
 			if Authorize(az, CallFacts{Peer: peer, Method: m, Now: time.Now()}).Allow {
 				out += m + " "
 			}

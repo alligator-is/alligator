@@ -58,6 +58,9 @@ fn authorizer(p: Profile, root: &Root) -> Authorizer {
 }
 
 fn allowed(az: &mut Authorizer, peer: &[u8], method: &str, now: i64) -> bool {
+    // the decision alone, however slow the computer is (CI34)
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+    sweep_busy_checks(az, later);
     authorize(
         az,
         &CallFacts {
