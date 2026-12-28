@@ -340,7 +340,8 @@ test("servers that do not exist do not use up the time of a search", async (t) =
 	const t0 = Date.now();
 	const found = await dhtFind(s, target);
 	assert.equal(found.length, 6, "all that exist");
-	assert.ok(Date.now() - t0 < 3500, `${Date.now() - t0} ms: before, each three of the eight took 2 s`);
+	// 3 s without load; before, each three of the eight took 2 s, so 6 s (PLANUNG CI30)
+	assert.ok(Date.now() - t0 < 5500, `${Date.now() - t0} ms`);
 });
 
 test("at most 8 searches at once, the others wait; the signal ends both", async (t) => {

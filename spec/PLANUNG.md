@@ -1323,8 +1323,9 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
 | Go | `v0.1.0-alpha.2` | `v0.1.0-alpha.3` | `go/v0.1.0-alpha.3` |
 | App | `0.2.0` | `0.3.0` | `app/v0.3.0` |
 
-- **Vorbereitet 2026-12-28**, nur lokal, als letzter Commit: alle Nummern und der Text zum Release (`.github/app-release.md`). `APP_NUMBER` in
-  `website/lib/install.ts` ändert sich erst, wenn die App veröffentlicht ist.
+- **Veröffentlicht 2026-12-28**, alles aus Commit 7a4f0cd3. Aus leeren Ordnern nachgeprüft: npm mit Signatur, Go über den Proxy, `cargo install`, die fertigen
+  Programme mit Prüfsummen (Linux x86_64 unter Alpine und altem Debian, Windows). Nicht ausprobiert: das Programm für ARM64 außerhalb des Laufs, `cargo binstall`.
+- **Dabei gefunden:** Die Linux-Programme ließen sich zuerst nicht bauen (FP7), und in vier Läufen war je ein Test zu knapp bemessen (CI29, CI30).
 - **Warum bald:** In `v0.1.0-alpha.2` kann die Gegenseite einen Go-Knoten mit QUIC beenden (CI25).
 - **Rust-Image (AV2):** Rust 1.101.0, Go 1.27.5 und Node.js 26 sind aktuell (2026-12-28), `rust:1-alpine` hat noch 1.100.1. Das Dockerfile eines neuen
   Rust-Services baut trotzdem: Es übergeht die Angabe `rust-version`. Geprüft mit dem gepackten Paket: Image 50 MB, der Knoten lauscht über TCP und QUIC.
@@ -1524,6 +1525,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   dazu Antworten schon fertig, aber noch nicht eingereiht; gemessen bis zu 31 zugleich. Er lässt jetzt doppelt so viele zu. Beide je 60-mal mit wenig Rechenzeit gelaufen, ohne Fehler.
   Beim Neustart war dann `TestNodeCallEndsWith421AfterTheDeadline` (Windows) rot: Der Testknoten sagt `$goaway`, sobald er von einer Verbindung hört, und auf einem langsamen Rechner war der Aufruf schneller. Er
   antwortet darauf jetzt auch mit `421`. Der Nachbartest für `502` hatte unter Last denselben Fehler, zweimal. Danach 120 von 120 unter Last grün. An der Bibliothek ändert sich nur die Reihenfolge von Eintrag und Schließen.
+- **CI30 Nach dem Push von `a74b4e0d` ein Test rot, `slow_servers`, Rust unter Windows (2026-12-28):** Die Suche in der DHT braucht darin auch ohne Last 3,0 s, erlaubt waren 3,5 s. Der Fehler, den der Test
+  finden soll, kostet 6 s. Die Grenze liegt jetzt in allen drei Sprachen bei 5,5 s; mit dem alten Fehler schlägt der Test weiter an (6,0 s).
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

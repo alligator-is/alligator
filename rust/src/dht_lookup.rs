@@ -237,8 +237,8 @@ mod tests {
         let began = Instant::now();
         let found = dht_find(&s, &target, None).await;
         assert_eq!(found.len(), 6, "all servers that exist");
-        // before, each three of the eight took 2 s
-        assert!(began.elapsed() < Duration::from_millis(3500));
+        // 3 s without load; before, each three of the eight took 2 s, so 6 s (PLANUNG CI30)
+        assert!(began.elapsed() < Duration::from_millis(5500));
         others.iter().chain([&s]).for_each(|s| close_dht(s));
     }
 

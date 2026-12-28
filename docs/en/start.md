@@ -28,7 +28,7 @@ Shell:
 cargo binstall alligator-is-cli@2.0.0-alpha.3
 ```
 
-For Windows and Linux there is also a ready-made command, without Rust: [release on GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.2.0).
+For Windows and Linux there is also a ready-made command, without Rust: [release on GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.3.0).
 
 Alligator is still in development, so there may be bugs. This is an alpha: format and API may still change. So use the same version for all nodes.
 
@@ -412,7 +412,7 @@ error: greeter.count: 400 args[0]: type
 
 ### Or with the desktop app
 
-The app is there for Windows and Linux: [release on GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.2.0). This is how it works there:
+The app is there for Windows and Linux: [release on GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.3.0). This is how it works there:
 
 1. In the workspace “Nodes”, click “Connect device”.
 2. Under “Or a node on this computer (node.json)”, choose the file `networks/dev/greeter/node.json` and click “Connect”.

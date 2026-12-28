@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.190 · Stand 27. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.190 · Stand 28. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein verschlüsseltes Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -670,6 +670,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Erste Alpha</b> <span class="tag">veröffentlicht 2026-12-25</span>: <code>2.0.0-alpha.1</code> auf crates.io und npm (unter <code>next</code>), <code>v0.1.0-alpha.1</code> für Go</li>
 <li><b>App als Alpha</b> <span class="tag">veröffentlicht 2026-12-25</span>: <code>app/v0.1.0</code> mit Installern für Windows und Linux (deb, rpm) auf GitHub; macOS später</li>
 <li><b>Zweite Alpha</b> <span class="tag">veröffentlicht 2026-12-27</span>: <code>2.0.0-alpha.2</code> auf crates.io und npm, <code>v0.1.0-alpha.2</code> für Go, App <code>0.2.0</code>; der Befehl auch als fertiges Programm für jedes Linux</li>
+<li><b>Dritte Alpha</b> <span class="tag">veröffentlicht 2026-12-28</span>: <code>2.0.0-alpha.3</code> auf crates.io und npm, <code>v0.1.0-alpha.3</code> für Go, App <code>0.3.0</code> und die fertigen Programme</li>
 <li><b>Danach</b>: Gruppenschlüssel, der sich selbst erneuert, für Netze mit vielen Benutzern</li>
 </ol>
 </div>
@@ -680,7 +681,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 </ul>
 </div></section>
 
-<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.175. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.190. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
 
 </body>
 </html>

@@ -1029,3 +1029,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Noise verglichen (ZN, 2026-12-27): `node interop/noise.ts` lässt den eigenen Noise-Code in TypeScript mit zufälligen Eingaben gegen `flynn/noise` und `snow`
   laufen. 4 500 Handshakes, kein Unterschied. Läuft jetzt bei jedem Prüflauf mit.
 - Zone in der App (ZBB3, 2026-12-27): Bei den Berechtigungen eines Knotens gibt „Zone geben …“ ihm eine Zone wie `ch`. Bisher ging das nur mit dem Befehl.
+- `node call` nennt über QUIC den richtigen Grund (CI28, 2026-12-28): Lässt ein Knoten den Aufrufer nicht zu, steht das jetzt da, nach 10 s. In den Versionen davor hieß
+  es nach 20 s, der Knoten schließe gerade. Am Protokoll ändert sich nichts.
+- Dritte Alpha veröffentlicht (2026-12-28): `2.0.0-alpha.3` auf crates.io und npm, `v0.1.0-alpha.3` für Go, die App `0.3.0` und der Befehl als fertiges Programm.
+  Neu sind vor allem schnelle Daten über QUIC, Services, die neue Tokens im Betrieb einlesen, und Zonen in der App. Wer Go-Knoten mit QUIC betreibt, sollte
+  aktualisieren: In `v0.1.0-alpha.2` konnte die Gegenseite einen solchen Knoten beenden. SPEC 0.190.

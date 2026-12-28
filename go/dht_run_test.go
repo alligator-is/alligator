@@ -426,8 +426,9 @@ func TestDHTSlowServers(t *testing.T) {
 	if found := DHTFind(context.Background(), s, target, nil); len(found) != 6 {
 		t.Errorf("%d servers, want all 6 that exist", len(found))
 	}
-	if d := time.Since(began); d > 3500*time.Millisecond {
-		t.Errorf("%v: before, each three of the eight took 2 s", d)
+	// 3 s without load; before, each three of the eight took 2 s, so 6 s (PLANUNG CI30)
+	if d := time.Since(began); d > 5500*time.Millisecond {
+		t.Error("took", d)
 	}
 }
 
