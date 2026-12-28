@@ -90,6 +90,32 @@ prüft die Kette bis zum eigenen Schlüssel bzw. einem eigenen Root.
 stärkerer Sicherheit. Erst nach 4f und EL26 genauer planen; vorher prüfen, ob die
 Biscuit-Bibliotheken (A.3) Third-Party-Blöcke in allen drei Sprachen gleich können.
 
+**Geprüft (2026-12-28):** Sie können es nicht. `biscuit-go` v2.2.3, die neueste Fassung, liest nur Datalog v3.0 und kennt keine Blöcke, die ein anderer signiert.
+
+**Vorschlag (2026-12-28, wartet auf die Entscheidung des Nutzers): eine Vollmacht statt einer Kette im Token.** Der eigene Root unterschreibt einen Zettel: „Tokens
+von Root P gelten bei uns, in diesem Bereich, bis zu diesem Tag.“ Der Partner stellt damit gewöhnliche Tokens mit seinem eigenen Root aus. Kein Knoten braucht einen neuen
+Eintrag in `node.json`; es genügt, dass er dem eigenen Root vertraut.
+
+| Nr. | Frage | Vorschlag |
+|---|---|---|
+| DK2 | Form | `[1, root-id des Ausstellers, root-id des Partners, scope, from, until]`, signiert wie ein Widerruf (8.8), im Profil `pq` also mit beiden Signaturen, mit eigener `external_aad`. `scope` wie in 8.12: `prefixes`, `groups` und hier als Pflicht `maxDays`. |
+| DK3 | Weg | Der Partner gibt sie jedem Token mit. Der Inhaber legt beides vor, `$token` liefert sie als weiteres Feld. Der Knoten prüft sie einmal und merkt sie sich. |
+| DK4 | Prüfung | Steht der Root des Tokens nicht in `roots`, zählt eine Vollmacht von einem Root, der dort **ohne** Bereich steht, oder vom eigenen Schlüssel. Das Token gilt dann genau wie das eines Roots mit diesem Bereich: dieselben Regeln im Code (8.12), kein Fact im Token kann sie ändern. Steht der Partner selbst in `roots`, gilt nur dieser Eintrag. |
+| DK5 | Was der Partner darf | Tokens für seine Leute ausstellen, nur für die genannten Methoden und Gruppen. Nie `admin.*`, nie alle Methoden (`""`). Was eine Gruppe darf, bestimmt weiter jeder Knoten in `access.datalog`. Eine Vollmacht weitergeben kann er nicht: Es gibt nur diese eine Stufe. |
+| DK6 | Wie lange | Vollmacht: Standard 90 Tage, höchstens 365. Tokens des Partners: Standard höchstens 30 Tage (`maxDays`), nie länger als die Vollmacht. |
+| DK7 | Widerruf | (1) Die ganze Vollmacht: Ihre ID ist ihre Ed25519-Signatur, 64 Byte wie jede Revocation-ID. Der eigene Root widerruft sie in seiner gewöhnlichen Liste, und alle Tokens des Partners enden. (2) Der Partner widerruft eines seiner Tokens in seiner Liste; die Knoten fragen danach wie bei jedem Root, solange sie seine Vollmacht kennen. (3) Der eigene Root widerruft ein einzelnes Token des Partners, wenn er dessen ID kennt; das geht schon heute. |
+| DK8 | Grenzen | Eine Liste des Partners erreicht einen Knoten nur über jemanden, der sie hat, meist über einen Knoten des Partners. Darum `maxDays` als Pflicht. Der Knoten kennt höchstens 64 Vollmachten zugleich. Wer die Vollmacht sieht, sieht auch den Bereich; Namen von Personen gehören nicht hinein. |
+| DK9 | Ältere Knoten | Sie kennen den Root des Partners nicht und lehnen seine Tokens ab wie bisher. Es wird also nie mehr erlaubt als gedacht. |
+| DK10 | Was bleibt | `roots` mit Bereich: für wenige Knoten der einfachere Weg. Einladungs-Roots und eigene Geräte ändern sich nicht. |
+
+Ablauf: Der Partner schickt seine Root-ID. `alligator partner allow <root-id> --group org:partner --prefix shop. --days 90` schreibt die Vollmacht in eine Datei, die er bekommt. Er stellt
+Tokens aus wie immer und nennt dabei die Datei. `alligator partner revoke <datei>` beendet alles.
+
+**Warum keine Kette im Token:** Go kann sie nicht lesen, `holder` bräuchte neue Regeln, das Siegel (8.11) müsste jedes Glied decken, und Rechte aus fremden Blöcken sind die Art von Fehler, die ZB1
+war. Die Vollmacht nutzt den Bereich, den Widerruf und das Siegel, die es schon gibt.
+
+**Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript; (b) Vorlegen, Speichern und Widerruf im Knoten, dazu ein Lauf über alle drei Sprachen; (c) Befehl und Anleitung; (d) Anzeige in der App.
+
 ### MV1 Methoden umbenennen und weiterentwickeln (offen, 2026-12-22)
 
 **Befund:** Die SPEC sagt, wie IDs stabil bleiben (7), aber nicht, wie eine Anwendung
