@@ -16,7 +16,7 @@ Das Netz `dev` läuft nur auf diesem Rechner und ist nicht in Git: Nach `git clo
 ```
 alligator new service images --lang rust     # oder ts, go
 alligator new app shop --lang ts             # Programm für die Rechner der Benutzer
-alligator dev                                # alle Services starten, nach jeder Änderung neu
+alligator dev                                # alle Services und Apps starten, nach jeder Änderung neu
 alligator node call images.hello Anna --node networks/dev/images
 ```
 

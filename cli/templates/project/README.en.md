@@ -15,7 +15,7 @@ notes it there. Create a network for real use with `alligator new network prod`.
 ```
 alligator new service images --lang rust     # or ts, go
 alligator new app shop --lang ts             # program for the users' computers
-alligator dev                                # start all services, again after each change
+alligator dev                                # start all services and apps, again after each change
 alligator node call images.hello Anna --node networks/dev/images
 ```
 

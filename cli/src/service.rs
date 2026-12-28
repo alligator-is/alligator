@@ -9,6 +9,7 @@ use alligator::engine::end_with_this_process;
 use serde_json::Value as J;
 
 use crate::Io;
+use crate::dev_app::AppOf;
 use crate::i18n::{Lang, R, fail, msg, text};
 use crate::new::{DEV, folders, project_dir};
 use crate::new_files::Code;
@@ -34,6 +35,8 @@ pub struct Unit {
     pub network: Option<String>,
     /// What the program gets behind the path of `node.json` (given after `--`).
     pub args: Vec<String>,
+    /// An app, which only `dev` starts; `node_json` is then in its data folder.
+    pub app: Option<AppOf>,
 }
 
 /// The language of the code in `dir`, from its package file.
@@ -74,6 +77,7 @@ fn unit_alone(dir: PathBuf, network: Option<&str>) -> R<Unit> {
         code: Code::Ts,
         network: None,
         args: Vec::new(),
+        app: None,
     })
 }
 
@@ -92,6 +96,7 @@ fn unit_of_project(name: &str, project: &Path, network: Option<&str>) -> R<Unit>
         out: project.join("target"),
         network: Some(network.into()),
         args: Vec::new(),
+        app: None,
     })
 }
 
@@ -116,8 +121,8 @@ pub fn service_name(what: &str, project: &Path, io: &Io) -> Option<String> {
         .then(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))?
 }
 
-/// The name of the app of this project that `what` means, like `service_name`. Neither `dev`
-/// nor `run` starts one: it needs an invitation and a data folder of its own.
+/// The name of the app of this project that `what` means, like `service_name`. `run` starts none: it
+/// needs an invitation and a data folder of its own, which only `dev` makes (`dev_app.rs`).
 pub fn app_name(what: &str, project: &Path, io: &Io) -> Option<String> {
     let apps = project.join("apps");
     if is_name(what) && apps.join(what).is_dir() {
@@ -277,13 +282,14 @@ fn cargo_program(out: &str) -> Option<PathBuf> {
         .next_back()
 }
 
-/// Builds the service; the command that starts it. The program goes to `to` in the folder for
-/// built programs, away from where Cargo writes: Windows lets nobody overwrite a running one.
+/// Builds the service; the command that starts it, without the arguments of the program. The program
+/// goes to `to` in the folder for built programs, away from where Cargo writes: Windows lets nobody
+/// overwrite a running one.
 /// `release`: Rust with optimization (the other two languages know no difference).
 pub fn build(u: &Unit, to: &str, release: bool, s: &Show) -> R<Command> {
     let program = (u.out).join(format!("{to}{}", std::env::consts::EXE_SUFFIX));
     let folder = || std::fs::create_dir_all(program.parent().unwrap_or(&u.out)).map_err(text);
-    let mut c = match u.code {
+    Ok(match u.code {
         Code::Ts => {
             let main = ["main.ts", "main.js", "src/main.ts", "index.ts", "index.js"]
                 .into_iter()
@@ -309,9 +315,7 @@ pub fn build(u: &Unit, to: &str, release: bool, s: &Show) -> R<Command> {
                 .map_err(|e| text(format!("{}: {e}", program.display())))?;
             tool(&program.display().to_string(), &[], u)
         }
-    };
-    c.arg(&u.node_json).args(&u.args);
-    Ok(c)
+    })
 }
 
 #[cfg(test)]

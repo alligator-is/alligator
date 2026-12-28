@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use crate::args::{Args, flag, many};
+use crate::dev_app::note_app;
 use crate::i18n::{Lang, R, fail, msg};
 use crate::new::{
     DEV, GROUP, code_arg, folders, lib_arg, must_be_new, name_arg, project_dir, tool_hints,
@@ -186,6 +187,9 @@ pub fn new_app(a: &Args, io: &mut Io) -> R<()> {
         lib: lib.as_deref(),
     };
     write_app(&dir, &app, io.lang)?;
+    if let (Some(p), false) = (&project, services.is_empty()) {
+        note_app(p, &name, service)?;
+    }
     match &project {
         Some(p) if code == Code::Rust => write_cargo_config(p)?,
         Some(_) => {}
@@ -196,6 +200,10 @@ pub fn new_app(a: &Args, io: &mut Io) -> R<()> {
         "" => String::new(),
         x => format!("{x}\n  "),
     };
+    let dev = match &project {
+        Some(_) if !services.is_empty() => msg(io.lang, "newAppDev", &p!()),
+        _ => String::new(),
+    };
     let shown = match &project {
         Some(_) => format!("apps/{name}"),
         None => name.clone(),
@@ -203,7 +211,7 @@ pub fn new_app(a: &Args, io: &mut Io) -> R<()> {
     io.out(&msg(
         io.lang,
         "newApp",
-        &p!("name" => name, "code" => code_name(code), "dir" => shown, "service" => service,
+        &p!("name" => name, "code" => code_name(code), "dir" => shown, "service" => service, "dev" => dev,
             "main" => c.main, "group" => GROUP, "node" => node,
             "start" => format!("{prepare}{}", c.run), "test" => c.test),
     ));

@@ -36,7 +36,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | DQ6 | 69 | Einträge „wer bietet Methode X an“ in der DHT; nur bei Bedarf, sie verraten, welche Methoden es gibt. |
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
 | SP2 | 75 | Die Übersetzungen der App hat niemand mit dieser Muttersprache gelesen; ob der Befehl mehr als Deutsch und Englisch spricht. |
-| Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | ES3 | ES | Go: den Einmal-Schlüssel von ML-KEM mit `runtime/secret` löschen, sobald es ohne Schalter zu Go gehört (Entscheidung des Nutzers, 2026-12-27). Bei jeder neuen Go-Version nachsehen. |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |
 

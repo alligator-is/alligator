@@ -9,6 +9,7 @@ mod args;
 mod cli;
 mod deny;
 mod dev;
+mod dev_app;
 mod i18n;
 mod invite;
 mod invite_device;

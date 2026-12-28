@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use serde_json::json;
+
 /// A temporary folder with `work/` (working directory) and `home/` (roots).
 struct Dir(PathBuf);
 
@@ -125,6 +127,7 @@ fn apps_in_a_project() {
         let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
         assert!(read(main).contains("\"greeter.hello\""), "{lang}");
         assert!(out.contains("--node networks/dev/greeter"), "{out}");
+        assert!(out.contains("\n  alligator dev\n"), "{out}");
         assert!(read("README.md").contains(&format!("`{name}.show`")));
         for f in want {
             let t = read(f);
@@ -134,6 +137,11 @@ fn apps_in_a_project() {
         }
     }
     assert_eq!(files(&p.join("networks")), settings, "no settings");
+    // `alligator dev` starts it with an invitation of this service
+    let noted = std::fs::read_to_string(p.join("project.json")).unwrap();
+    let noted: serde_json::Value = serde_json::from_str(&noted).unwrap();
+    let all = json!({"shop-rust": "greeter", "shop-ts": "greeter", "shop-go": "greeter"});
+    assert_eq!(noted["apps"], all);
     assert!(p.join(".cargo/config.toml").is_file(), "one target folder");
 
     // a name belongs to one service or one app
@@ -144,7 +152,7 @@ fn apps_in_a_project() {
     let e = error(&d, "my-stack", "new service shop-ts --lang go");
     assert!(e.contains("already exists"), "{e}");
     for (cwd, line) in [
-        ("my-stack", "dev shop-ts"),
+        ("my-stack", "dev shop-ts --network prod"),
         ("my-stack", "run shop-ts"),
         ("my-stack", "run apps/shop-ts"),
         ("my-stack/apps/shop-ts", "run"),

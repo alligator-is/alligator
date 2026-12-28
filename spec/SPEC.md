@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.194)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.195)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3864,13 +3864,17 @@ Benutzer an: je Installation ein Knoten mit eigenem Schlüssel. Beim ersten Star
 `node.json`, `access.datalog` und den Seed im Datenordner des Benutzers an und nimmt eine
 Einladung an (2); danach startet es ohne sie. Es lauscht nicht (kein `listen`), hält die
 Verbindung zum einladenden Service (`connect.keep` mit einem Ticket) und erlaubt zuerst
-niemandem, seine Methoden aufzurufen. Im Projekt stehen dafür keine Einstellungen.
+niemandem, seine Methoden aufzurufen. Im Projekt stehen dafür keine Einstellungen, nur in `project.json`,
+welchen Service die App aufruft (`{"apps": {"<app>": "<service>"}}`, seit 0.195).
 `alligator dev [name]… [--network dev]` (seit 0.110) baut und startet die Services eines Projekts
 mit dem Werkzeug ihrer Sprache (erkannt an `Cargo.toml`, `package.json` oder `go.mod`) und den
 Einstellungen aus diesem Netz, zeigt ihre Ausgabe mit dem Namen davor und baut und startet einen
 Service neu, wenn sich sein Code oder seine Einstellungen ändern. Baut er nicht, läuft die vorige
 Fassung weiter. Antwortet ein gestarteter Service, schreibt `dev` die Dateien von `alligator types` neu, die im Projekt
-von ihm stammen und nicht mehr zu ihm passen (seit 0.177, unten).
+von ihm stammen und nicht mehr zu ihm passen (seit 0.177, unten). Im Netz `dev` startet es auch die Apps des Projekts
+(seit 0.195, PLANUNG DA): mit `--data networks/dev/.apps/<app>`, und solange dort keine `node.json` liegt, mit einer Einladung
+als letztem Argument. Die holt es sich, sobald der Service antwortet, für die Gruppe `users`, einmal gültig und 10 min lang.
+Ohne Eintrag in `project.json` nimmt es den einzigen Service des Projekts; gibt es mehrere, sagt es, was fehlt, und startet den Rest.
 `alligator allow <aufrufer> <service> [--network dev]` (seit 0.112) erlaubt einem Service eines
 Projekts, einen anderen aufzurufen: Es stellt mit dem Root des Netzes ein Token für die Peer-ID
 des Aufrufers aus, nur mit dem Präfix `<service>.` und für höchstens 90 Tage, legt es in dessen

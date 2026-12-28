@@ -1046,3 +1046,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Höchstdauer für Tokens je Aussteller (MD1, 2026-12-28): Ein Knoten kann festlegen, dass Tokens eines Roots nur gelten, wenn sie in höchstens so vielen Tagen enden,
   zum Beispiel 7. Das ist freiwillig: `alligator node roots scope … --max-days 7`, in der App oder in `node.json`. Ein Knoten vor 0.194 startet mit dieser Angabe
   nicht, sonst ändert sich nichts. SPEC 0.194.
+- Apps in `alligator dev` (DA, 2026-12-28): Der Befehl startet die Apps eines Projekts zusammen mit den Services und nach jeder Änderung neu. Die Einladung, die eine
+  App beim ersten Start braucht, holt er selbst. Ohne App ändert sich nichts, am Protokoll auch nicht. SPEC 0.195.

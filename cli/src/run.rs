@@ -236,7 +236,7 @@ fn run_service(u: &Unit, io: &mut Io) -> R<i32> {
         None => format!("run/{}", u.name),
     };
     let mut c = build(u, &to, true, &s)?;
-    c.stdin(Stdio::inherit());
+    c.arg(&u.node_json).args(&u.args).stdin(Stdio::inherit());
     io.flush();
     hand_over(c)
 }

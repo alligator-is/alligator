@@ -4,8 +4,10 @@
 //! code or the settings a service is built and started again; if the build fails, the old one
 //! keeps running. With exactly one service, everything after `--` goes to its program. Files of
 //! `alligator types` in the project that no longer fit a started service are written again (PN21).
+//! In the network `dev` the apps of the project run as well, see `dev_app.rs`.
 
 use std::collections::hash_map::DefaultHasher;
+use std::ffi::OsString;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -20,12 +22,13 @@ use crate::Io;
 use crate::allow::tell_missing;
 use crate::app_key::{ready_app_key, warn_weak_with_dht};
 use crate::args::{Args, one};
+use crate::dev_app::{app_args, app_names, app_unit};
 use crate::i18n::{R, error_text, fail, msg, text};
 use crate::new::{DEV, project_dir, settings_in_dev};
 use crate::new_files::code_name;
 use crate::p;
 use crate::service::{
-    SKIP_DIRS, Show, Unit, build, code_of, line, pass_on, prepare, say, service_name,
+    SKIP_DIRS, Show, Unit, app_name, build, code_of, line, pass_on, prepare, say, service_name,
     service_names, unit,
 };
 use crate::types::keep_types;
@@ -72,27 +75,74 @@ fn ready_dev(project: &Path, names: &[String], io: &mut Io) -> R<()> {
     tell_missing(project, &started, io)
 }
 
-/// The services to run: those named, otherwise all of the project; without a project the
-/// one in this folder.
+/// The apps to run: those named, otherwise all of the project. They run only in the network `dev`: in
+/// any other an app is started as its users do it.
+fn apps(a: &Args, project: &Path, in_dev: bool, io: &mut Io) -> R<Vec<Unit>> {
+    if a.positional.is_empty() {
+        let names = if in_dev { app_names(project) } else { vec![] };
+        let mut units = Vec::new();
+        for n in names {
+            match app_unit(&n, project) {
+                Ok(u) => units.push(u),
+                Err(e) => io.err(&error_text(io.lang, &e)), // the services run all the same
+            }
+        }
+        return Ok(units);
+    }
+    (a.positional.iter())
+        .filter_map(|n| named_app(n, project, io))
+        .map(|n| match in_dev {
+            true => app_unit(&n, project),
+            false => Err(fail("devAppNetwork", p!("name" => n))),
+        })
+        .collect()
+}
+
+/// The app that `what` names; a service comes first.
+fn named_app(what: &str, project: &Path, io: &Io) -> Option<String> {
+    match service_name(what, project, io) {
+        Some(_) => None,
+        None => app_name(what, project, io),
+    }
+}
+
+/// What to run: the services and apps named, otherwise all of the project; without a project the
+/// service in this folder.
 fn units(a: &Args, io: &mut Io) -> R<Vec<Unit>> {
     let network = one(a, "network")?;
+    let project = project_dir(io);
+    let in_dev = network.as_deref().unwrap_or(DEV) == DEV;
+    let apps = match &project {
+        Some(p) => apps(a, p, in_dev, io)?,
+        None => vec![],
+    };
     let names = if !a.positional.is_empty() {
-        a.positional.clone()
-    } else if project_dir(io).is_some() {
+        let mut names = a.positional.clone();
+        names.retain(|n| (project.as_ref()).is_none_or(|p| named_app(n, p, io).is_none()));
+        names
+    } else if project.is_some() {
         service_names(io)
     } else if code_of(&io.cwd).is_some() {
         vec![".".into()]
     } else {
         return Err(fail("newNoProject", p!()));
     };
-    if let Some(project) = project_dir(io)
-        && network.as_deref().unwrap_or(DEV) == DEV
+    if let Some(project) = &project
+        && in_dev
     {
-        ready_dev(&project, &names, io)?;
+        // also the service that an app calls, when only the app is named
+        let mut services = names.clone();
+        for s in apps.iter().flat_map(|u| &u.app).map(|of| &of.service) {
+            if !services.contains(s) {
+                services.push(s.clone());
+            }
+        }
+        ready_dev(project, &services, io)?;
     }
     let mut units = (names.iter())
         .map(|n| unit(n, network.as_deref(), io))
         .collect::<R<Vec<_>>>()?;
+    units.extend(apps);
     match units.as_mut_slice() {
         [] => return Err(fail("devNoServices", p!())),
         [u] => u.args = a.after.clone(),
@@ -127,6 +177,9 @@ fn stamp(u: &Unit) -> u64 {
     let mut h = DefaultHasher::new();
     let settings = u.node_json.parent().unwrap_or(Path::new(""));
     walk(&u.dir, settings, &mut h);
+    if u.app.is_some() {
+        return h.finish(); // the app writes its settings itself
+    }
     for f in SETTINGS {
         // the node may write these itself: the content counts, not the time
         std::fs::read(settings.join(f)).ok().hash(&mut h);
@@ -176,6 +229,16 @@ fn stop_child(c: &mut Child) {
     }
 }
 
+/// What the program gets. An app waits here for its service; `None` once `current` says no.
+fn arguments(u: &Unit, s: &Show, current: impl Fn() -> bool) -> R<Option<Vec<OsString>>> {
+    if let Some(of) = &u.app {
+        return app_args(u, of, s, current);
+    }
+    let mut args = vec![u.node_json.clone().into()];
+    args.extend(u.args.iter().map(OsString::from));
+    Ok(Some(args))
+}
+
 /// Builds, starts and watches one service until `stop`; `project`: where files with its types may be.
 fn supervise(u: &Unit, project: Option<&Path>, s: &Show, stop: &AtomicU8) {
     // counts the starts and ends: who still asks an earlier program gives up
@@ -199,14 +262,19 @@ fn supervise(u: &Unit, project: Option<&Path>, s: &Show, stop: &AtomicU8) {
             if stop.load(Ordering::SeqCst) != RUN {
                 break;
             }
-            let started = ready.and_then(|c| {
+            let started = ready.and_then(|mut c| {
+                let Some(args) = arguments(u, s, || stop.load(Ordering::SeqCst) == RUN)? else {
+                    return Ok(None);
+                };
                 if let Some(mut old) = child.take() {
                     stop_child(&mut old);
                 }
-                start(c, s)
+                c.args(args);
+                start(c, s).map(Some)
             });
             match started {
-                Ok(c) => {
+                Ok(None) => break,
+                Ok(Some(c)) => {
                     child = Some(c);
                     slot = 1 - slot;
                     let run = runs.fetch_add(1, Ordering::SeqCst) + 1;
@@ -285,13 +353,20 @@ fn stop_flag() -> R<Arc<AtomicU8>> {
 pub fn dev_cmd(a: &Args, io: &mut Io) -> R<()> {
     let units = units(a, io)?;
     // before the first start, so that a new key is the same for all
-    for u in &units {
+    for u in units.iter().filter(|u| u.app.is_none()) {
         ready_app_key(&u.node_json, io)?;
         warn_weak_with_dht(&u.node_json, io);
     }
     let stop = stop_flag()?;
     let width = units.iter().map(|u| u.name.len()).max().unwrap_or(0);
-    io.err(&msg(io.lang, "devStart", &p!("n" => units.len())));
+    let apps = units.iter().filter(|u| u.app.is_some()).count();
+    let n = units.len() - apps;
+    let start = if apps == 0 {
+        "devStart"
+    } else {
+        "devStartApps"
+    };
+    io.err(&msg(io.lang, start, &p!("n" => n, "apps" => apps)));
     let lang = io.lang;
     let project = project_dir(io);
     std::thread::scope(|scope| {
@@ -300,7 +375,8 @@ pub fn dev_cmd(a: &Args, io: &mut Io) -> R<()> {
                 label: Some(format!("{:<width$}", u.name)),
                 lang,
             };
-            let (stop, project) = (&stop, project.as_deref());
+            // files with types come from a service
+            let (stop, project) = (&stop, project.as_deref().filter(|_| u.app.is_none()));
             scope.spawn(move || supervise(u, project, &s, stop));
         }
     });
@@ -333,6 +409,7 @@ mod tests {
             dir: dir.clone(),
             network: None,
             args: Vec::new(),
+            app: None,
         };
         assert_eq!(u.code, Code::Go);
         let mut last = stamp(&u);

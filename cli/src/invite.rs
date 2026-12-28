@@ -54,11 +54,11 @@ fn t(s: &str) -> Value {
     Value::Text(s.into())
 }
 
-fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
+pub(crate) fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     map_get(v, k)
 }
 
-fn text_of(v: Option<&Value>) -> String {
+pub(crate) fn text_of(v: Option<&Value>) -> String {
     match v {
         Some(Value::Text(s)) => s.clone(),
         _ => String::new(),
@@ -185,7 +185,7 @@ fn invite_error(m: &str, e: CallError) -> Fail {
 }
 
 /// Calls an `admin.invites.*` method with the translated errors.
-async fn call(c: &RpcConn, m: &str, args: Vec<Value>) -> R<Value> {
+pub(crate) async fn call(c: &RpcConn, m: &str, args: Vec<Value>) -> R<Value> {
     invoke_name(c, m, args)
         .await
         .map_err(|e| invite_error(m, e))

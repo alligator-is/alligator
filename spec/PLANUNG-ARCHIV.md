@@ -6683,6 +6683,21 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
+### DA Apps in `alligator dev` (erledigt 2026-12-28, SPEC 0.195)
+
+Offen aus PN1: Eine App aus `alligator new app` startete man von Hand, mit einer Einladung aus einem zweiten Terminal. Entschieden vom Nutzer
+(„machen“): `alligator dev` startet Services und Apps zusammen; ohne App bleibt alles, wie es war.
+
+| ID | Punkt | Umgesetzt |
+|---|---|---|
+| DA1 | Welche | Ohne Namen alle Services und alle Apps des Projekts, sonst die genannten (`alligator dev shop`). Nur im Netz `dev`; in einem anderen startet man eine App wie ihre Benutzer. `alligator run` startet weiter nur Services. |
+| DA2 | Datenordner | `networks/dev/.apps/<app>`, nicht der des Benutzers: nicht in Git, und mit `networks/dev` verschwindet auch er. Ein Name mit Punkt gilt nirgends als Service. |
+| DA3 | Einladung | Beim ersten Start holt `dev` sie über den lokalen Zugang beim Service (Gruppe `users`, einmal, 10 min) und gibt sie der App als letztes Argument, so wie es in ihrer README steht. Angezeigt wird sie nicht. Danach startet die App ohne. |
+| DA4 | Reihenfolge | Eine App startet erst, wenn ihr Service antwortet. Nach 10 s ohne Antwort steht da, worauf sie wartet. |
+| DA5 | Welcher Service | Steht in `project.json` unter `apps`, eingetragen von `new app`. In einem älteren Projekt zählt der einzige Service; bei mehreren sagt `dev`, was einzutragen ist, und startet den Rest. |
+
+Nicht dabei: Eingaben aus dem Terminal (mehrere Programme teilen es sich) und Apps mit Fenster aus Tauri oder Electron, denn deren Start kennt `dev` nicht.
+
 ### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 7 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und

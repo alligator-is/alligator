@@ -6,7 +6,8 @@
  * the invitation, with the same peer ID. Its key is only in the data folder of the user (here in
  * a temporary folder). Then a second installation takes an invitation with `mutual` and `confirm`:
  * the service is asked with the peer ID of the app, and it may call the app only after the line in
- * its access.datalog says so.
+ * its access.datalog says so. At the end `alligator dev` starts the service and all apps together
+ * (PLANUNG DA): each joins with an invitation that `dev` gets, and starts again after a change without one.
  *
  *   node interop/new-app.ts [--only rust,ts,go]
  *
@@ -189,6 +190,33 @@ async function checkCallback(l: Lang, caller: Caller): Promise<void> {
 	await stop(l, second);
 }
 
+/** Service and apps with one command; the line of an app has its name in front. */
+async function checkDev(): Promise<void> {
+	const all = start(alligatorBin, ["dev"], project, env);
+	const of = (l: Lang, text: string) => all.lines.filter((x) => x.startsWith(name(l)) && x.includes(text));
+	/** Waits for the line with `text` that an app shows for the `n`th time. */
+	const nth = async (l: Lang, text: string, n: number) => {
+		for (let i = 0; i < 1200 && of(l, text).length < n && all.child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 50));
+		const line = of(l, text)[n - 1];
+		if (line === undefined) throw new Error(`dev: ${name(l)}: no line ${n} with "${text}" in\n${all.lines.join("\n")}`);
+		return line;
+	};
+	await Promise.all(
+		langs.map(async (l) => {
+			equal(`dev: ${l}: answer`, /Hello, Anna!/.test(await nth(l, "The service answers:", 1)), true);
+			const main = join(folder(l), l === "ts" ? "main.ts" : l === "go" ? "main.go" : "src/main.rs");
+			writeFileSync(main, `${readFileSync(main, "utf8")}// changed\n`);
+			equal(`dev: ${l}: answer after a change`, /Hello, Anna!/.test(await nth(l, "The service answers:", 2)), true);
+			const peers = of(l, "is running").map((x) => /App (\S+) is running/.exec(x)![1]);
+			equal(`dev: ${l}: peer ID after a change`, peers[1], peers[0]);
+			equal(`dev: ${l}: joined once`, of(l, "Joining").length, 1);
+			equal(`dev: ${l}: data`, existsSync(join(project, "networks", "dev", ".apps", name(l), "node.seed")), true);
+		}),
+	);
+	equal("dev: an invitation in its output", all.lines.some((x) => x.includes("ali1")), false);
+	await stop("dev with apps", all);
+}
+
 // all apps come from one address here
 const limits = { keyFetchesPerIp: 1000, handshakeRate: 1000, datalogTimeMs: 1000 };
 
@@ -205,7 +233,7 @@ const nodeJson = join(project, "networks", "dev", "greeter", "node.json");
 const settings = JSON.parse(readFileSync(nodeJson, "utf8"));
 writeFileSync(nodeJson, JSON.stringify({ ...settings, listen: ["/ip4/127.0.0.1/tcp/0"], limits }));
 
-const dev = start(alligatorBin, ["dev"], project, env);
+const dev = start(alligatorBin, ["dev", "greeter"], project, env);
 const caller = await startCaller();
 const results = await Promise.allSettled(
 	langs.map(async (l) => {
@@ -225,6 +253,10 @@ for (const [i, r] of results.entries()) {
 if (failed) console.log(`dev:\n${dev.lines.join("\n")}`);
 await caller.node.close();
 await stop("dev", dev);
+if (!failed) {
+	await checkDev();
+	console.log("dev   ok   the service and all apps with one command");
+}
 // what Git would take: no key, and nothing of an installation in the folder of an app
 await sh(project, "git", "init", "--quiet");
 await sh(project, "git", "add", "--all");

@@ -25,6 +25,13 @@ Die Einladung gilt einmal und 24 Stunden. Wer sie hat, kann sie einlösen: Gib s
 Benutzer, am besten über einen Messenger mit Ende-zu-Ende-Verschlüsselung. Mit `--confirm` wartet der
 Service, bis jemand dort zustimmt (`alligator invite confirm`).
 
+## Beim Entwickeln
+
+In einem Projekt startet `alligator dev` diese App zusammen mit den Services und nach jeder Änderung
+neu. Die Einladung holt es beim ersten Mal selbst. Die Daten dieser Installation liegen dann in
+`networks/dev/.apps/my-app` im Projekt; ohne diesen Ordner fängt die App neu an. Welchen Service sie
+aufruft, steht in `project.json` unter `apps`. Eingaben aus dem Terminal bekommt sie dabei nicht.
+
 ## Der Datenordner
 
 Einstellungen, Schlüssel und Rechte einer Installation liegen im Datenordner des Benutzers, nicht

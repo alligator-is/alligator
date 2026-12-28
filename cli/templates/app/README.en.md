@@ -24,6 +24,13 @@ The invitation counts once and for 24 hours. Whoever has it can redeem it: give 
 best over a messenger with end-to-end encryption. With `--confirm` the service waits until somebody
 there agrees (`alligator invite confirm`).
 
+## While developing
+
+In a project `alligator dev` starts this app together with the services, and again after each change.
+The first time it gets the invitation itself. The data of this installation is then in
+`networks/dev/.apps/my-app` of the project; without that folder the app starts afresh. Which service
+it calls stands in `project.json` under `apps`. It gets no input from the terminal there.
+
 ## The data folder
 
 Settings, key and rights of an installation are in the data folder of the user, not here:
