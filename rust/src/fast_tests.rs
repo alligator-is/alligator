@@ -499,7 +499,7 @@ async fn datagrams_by_hand() {
     expect(&mut r.p.got, &["five", "eight"]).await;
 
     // answers come in datagrams, too, with the number of the stream
-    let mut o = quic_datagram_opener(&r.streams);
+    let mut o = quic_datagram_opener(&r.streams).unwrap();
     for (i, want) in ["stream", "five", "eight"].into_iter().enumerate() {
         let b = timeout(SECOND, recv_datagram(&r.streams.datagrams))
             .await
@@ -654,4 +654,35 @@ fn fast_from_a_stranger() {
     let mut st = FastState::default();
     on_fast(&mut st, &(0..5000).map(int).collect::<Vec<_>>());
     assert_eq!(st.peer.unwrap().len(), MAX_FAST_METHODS);
+}
+
+/// At the end of a connection both sides overwrite its keys, over QUIC also those for its streams and
+/// datagrams (SPEC 5.1).
+#[tokio::test]
+async fn the_keys_go_with_the_connection() {
+    for way in WAYS {
+        let p = probe();
+        let (caller, node, _open) = connected(way, &p).await;
+        let s = source(&caller, "ticks", vec![]).await.unwrap();
+        number(stream_recv(&s).await.unwrap());
+        for c in [&caller, &node] {
+            assert_ne!(*c.transport.lock().unwrap().k1, [0; 32]);
+        }
+        close_rpc(&caller);
+        for c in [&caller, &node] {
+            timeout(SECOND, rpc_done(c)).await.unwrap();
+            until("the keys are overwritten", || {
+                let k = c.transport.lock().unwrap();
+                *k.k1 == [0; 32] && *k.k2 == [0; 32]
+            })
+            .await;
+            let Some(q) = &c.streams else { continue };
+            until("those of the streams are gone", || {
+                quic_datagram_opener(q).is_none()
+            })
+            .await;
+            assert!(q.datagrams.out.lock().unwrap().sealer.is_none());
+            assert!(open_quic_stream(q).await.is_err());
+        }
+    }
 }

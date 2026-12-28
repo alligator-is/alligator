@@ -311,10 +311,10 @@ pub fn pq_hello_r(
 /// `t.k1`/`t.k2` are the new keys afterwards; the nonces are still at 0. The three secrets are
 /// overwritten (SPEC 4).
 pub fn rekey(t: &mut Transport, ss_e: &mut [u8], ss_r: &mut [u8], ss_i: &mut [u8]) {
-    let mut ikm = [PQ_LABEL, &t.k1, &t.k2, ss_e, ss_r, ss_i].concat();
+    let mut ikm = [PQ_LABEL, &t.k1[..], &t.k2[..], ss_e, ss_r, ss_i].concat();
     let mut out = noise_hkdf(&t.handshake_hash, &ikm, 2);
-    t.k1 = out[0];
-    t.k2 = out[1];
+    *t.k1 = out[0];
+    *t.k2 = out[1];
     t.state.rekey_manually(Some(&t.k1), Some(&t.k2));
     for x in [&mut ikm[..], ss_e, ss_r, ss_i] {
         wipe(x);
@@ -355,12 +355,12 @@ mod tests {
         let mut keys = Vec::new();
         for hs in [hi, hr] {
             let mut t = finish_handshake(hs).unwrap();
-            let before = t.k1;
+            let before = t.k1.clone();
             let (mut e, mut r, mut i) = ([3; 32], [4; 32], [5; 32]);
             rekey(&mut t, &mut e, &mut r, &mut i);
             assert_eq!([e, r, i], [[0; 32]; 3]);
             assert_ne!(t.k1, before);
-            keys.push((t.k1, t.k2));
+            keys.push((t.k1.clone(), t.k2.clone()));
         }
         assert_eq!(keys[0], keys[1]);
     }

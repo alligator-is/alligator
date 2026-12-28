@@ -158,6 +158,7 @@ func acceptLanes(c *RPCConn) {
 // readCall reads the stream of one call until both sides have ended it.
 func readCall(c *RPCConn, l *lane) {
 	defer endLane(l)
+	defer endStreamCipher(l.stream.recv)
 	for {
 		msg, err := RecvQUIC(l.stream)
 		if err != nil {

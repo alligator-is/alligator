@@ -6,7 +6,7 @@
 import type { Value } from "./cbor.ts";
 import type { PeerId } from "./identity.ts";
 import { KIND, METHOD, type ManifestCache, type Method } from "./manifest.ts";
-import { mayInitiate, type SecureConn } from "./secure.ts";
+import { destroy, mayInitiate, type SecureConn } from "./secure.ts";
 import { CODE, newCallState } from "./callstate.ts";
 import { tokenRef, type TokenBundle } from "./token.ts";
 import type { Access } from "./access.ts";
@@ -404,7 +404,7 @@ export function closeRpc(c: RpcConn): void {
 	if (c.pingTimer) clearInterval(c.pingTimer);
 	if (c.firstTimer) clearTimeout(c.firstTimer);
 	if (c.drainTimer) clearInterval(c.drainTimer);
-	c.sc.socket.destroy();
+	destroy(c.sc);
 	for (const e of [...c.out.values(), ...c.in.values()]) stepEntry(c, e, { type: "conn_lost" });
 	for (const ac of c.notes) ac.abort();
 	for (const w of c.waiters.splice(0)) w();

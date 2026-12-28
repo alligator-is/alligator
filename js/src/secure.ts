@@ -12,7 +12,7 @@ import { isAlligatorError, alligatorError, RELAY_ERROR } from "./errors.ts";
 import { appliedLevel, decodeHello, encodeHello, metadataLevel, type Hello } from "./hello.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { kemRandom, pqFinishInitiator, pqHelloI, STATIC_KEY_FETCHED, STATIC_KEY_HASH, STATIC_KEY_WANTED, type PqInitiator } from "./pq.ts";
-import { createInitiator, decryptWithAd, encryptWithAd, readHandshake, remoteStatic, writeHandshake, type HandshakeConfig, type Transport } from "./noise.ts";
+import { createInitiator, decryptWithAd, encryptWithAd, endTransport, readHandshake, remoteStatic, writeHandshake, type HandshakeConfig, type Transport } from "./noise.ts";
 
 /** Largest Noise message in bytes, the limit of the 2-byte length prefix (SPEC 3). */
 export const MAX_NOISE_MESSAGE = 65535;
@@ -62,6 +62,8 @@ export type SecureConn = {
 	level: number;
 	/** Of a node: did it come about with an `appKey` that has been replaced by now (2.6)? */
 	oldKey?: boolean;
+	/** Its keys are gone, see {@link destroy}. */
+	over?: boolean;
 };
 
 /**
@@ -226,15 +228,16 @@ export async function recv(conn: SecureConn): Promise<Uint8Array> {
 		return first;
 	}
 	const ct = await readFrame(conn.reader).catch((e: unknown) => {
-		if (isAlligatorError(e, "connection")) conn.socket.destroy();
+		if (isAlligatorError(e, "connection")) destroy(conn);
 		throw e;
 	});
+	if (conn.over) throw alligatorError("closed", "connection closed"); // meanwhile, by this side
 	try {
 		const pt = decryptWithAd(conn.transport.recv, EMPTY, ct);
 		conn.live = true;
 		return pt;
 	} catch {
-		conn.socket.destroy();
+		destroy(conn);
 		throw connectionError();
 	}
 }
@@ -249,9 +252,16 @@ export async function awaitPeer(conn: SecureConn, ms: number): Promise<void> {
 	try {
 		conn.first = await withTimeout(recv(conn), ms);
 	} catch (e) {
-		conn.socket.destroy();
+		destroy(conn);
 		throw e;
 	}
+}
+
+/** Ends the connection at once and overwrites its keys (SPEC 5.1). */
+export function destroy(conn: SecureConn): void {
+	conn.over = true;
+	conn.socket.destroy();
+	endTransport(conn.transport);
 }
 
 /** Ends the connection (closes the sending side of the socket). */
@@ -302,7 +312,7 @@ export async function connectHelloOnceVia(dial: Dial, cfg: HandshakeConfig, loca
 		conn.level = appliedLevel(local.features, remote.features);
 		return conn;
 	} catch (e) {
-		conn.socket.destroy();
+		destroy(conn);
 		if ([STATIC_KEY_FETCHED, STATIC_KEY_WANTED, STATIC_KEY_HASH].some((c) => isAlligatorError(e, c))) throw e;
 		throw connectionError();
 	}

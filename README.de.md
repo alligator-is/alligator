@@ -1036,3 +1036,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   aktualisieren: In `v0.1.0-alpha.2` konnte die Gegenseite einen solchen Knoten beenden. SPEC 0.190.
 - Widerruf in der DHT (CI31, 2026-12-28): Kam ein Widerruf genau in dem Augenblick, in dem ein Knoten einen anderen in die eigene DHT aufnahm, blieb dieser bis zu
   einem Tag darin. Go und Rust prüfen das jetzt beim Aufnehmen noch einmal. Am Protokoll ändert sich nichts.
+- Schlüssel am Ende einer Verbindung (ES6, 2026-12-28): TypeScript, Go und Rust überschreiben die Schlüssel einer Verbindung, sobald sie endet, über QUIC auch die
+  ihrer Streams und Datagramme. Wer Traffic aufgezeichnet hat und später den Speicher liest, findet sie dort nicht mehr. Auf der Leitung ändert sich nichts.
+  SPEC 0.191.

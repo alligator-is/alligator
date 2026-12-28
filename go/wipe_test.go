@@ -2,7 +2,11 @@ package alligator
 
 import (
 	"bytes"
+	"crypto/cipher"
 	"crypto/rand"
+	"math"
+	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/flynn/noise"
@@ -94,4 +98,176 @@ func TestHandshakeWiped(t *testing.T) {
 	if !same(ti.Send, tr.Recv) || !same(ti.Recv, tr.Send) {
 		t.Error("the two sides have different keys")
 	}
+}
+
+// keyIn finds the bytes of a key in a private field, as wipeField does.
+func keyIn(t *testing.T, v reflect.Value, path ...string) []byte {
+	t.Helper()
+	for _, name := range path {
+		for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+			v = v.Elem()
+		}
+		if v = v.FieldByName(name); !v.IsValid() {
+			t.Fatalf("the library has no field %s any more", name)
+		}
+	}
+	return v.Bytes()
+}
+
+// cipherKeys: both copies of the key of one direction of a connection.
+func cipherKeys(t *testing.T, s *noise.CipherState) [][]byte {
+	t.Helper()
+	v := reflect.ValueOf(s)
+	return [][]byte{keyIn(t, v, "k"), keyIn(t, v, "c", "AEAD", "key")}
+}
+
+func aeadKey(t *testing.T, a cipher.AEAD) []byte { return keyIn(t, reflect.ValueOf(a), "key") }
+
+// If this fails after an update of a library, wipe.go no longer finds the keys in it.
+func TestKeysWiped(t *testing.T) {
+	k := [32]byte(seedOf(9))
+	s := noise.UnsafeNewCipherState(noiseSuite, k, 0)
+	ct, err := noise.UnsafeNewCipherState(noiseSuite, k, 0).Encrypt(nil, nil, []byte("hi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := cipherKeys(t, s)
+	c := NewTransportStreamCipher(k, 4)
+	sealed, err := SealStreamMessage(NewTransportStreamCipher(k, 4), []byte("hi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealer, opener := NewDatagramSealer(k), NewDatagramOpener(k)
+	keys = append(keys, aeadKey(t, c.aead), aeadKey(t, sealer.aead), aeadKey(t, opener.aead))
+	datagram, err := SealDatagram(sealer, []byte("hi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range keys {
+		if zeros(x) {
+			t.Fatalf("key %d is not there", i)
+		}
+	}
+	endCipherState(s)
+	endStreamCipher(c)
+	endSealer(sealer)
+	endOpener(opener)
+	for i, x := range keys {
+		if !zeros(x) {
+			t.Errorf("key %d is still there", i)
+		}
+	}
+	if _, err := s.Encrypt(nil, nil, []byte("hi")); err == nil {
+		t.Error("something is encrypted with a key of zeros")
+	}
+	if _, err := s.Decrypt(nil, nil, ct); err == nil {
+		t.Error("something is decrypted after the end")
+	}
+	if _, err := SealStreamMessage(c, []byte("hi")); err == nil {
+		t.Error("something goes out on a stream after the end")
+	}
+	if _, err := ReadStreamMessage(bytes.NewReader(sealed), c); err == nil {
+		t.Error("something is read from a stream after the end")
+	}
+	if _, err := SealDatagram(sealer, []byte("hi")); err == nil {
+		t.Error("a datagram goes out after the end")
+	}
+	if _, _, ok := OpenDatagram(opener, datagram); ok {
+		t.Error("a datagram is read after the end")
+	}
+}
+
+// What the handshake library keeps to itself goes too: its chaining key and its last key.
+func TestHandshakeStateWiped(t *testing.T) {
+	cfg := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(1), Remote: pqID(t, seedOf(2)).PeerID}
+	hs, err := NewInitiator(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := WriteHandshake(hs, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	v := reflect.ValueOf(hs)
+	keys := [][]byte{keyIn(t, v, "ss", "ck"), keyIn(t, v, "ss", "k"), keyIn(t, v, "ss", "c", "AEAD", "key")}
+	for i, x := range keys {
+		if zeros(x) {
+			t.Fatalf("key %d is not there", i)
+		}
+	}
+	wipeSymmetric(hs)
+	for i, x := range keys {
+		if !zeros(x) {
+			t.Errorf("key %d is still there", i)
+		}
+	}
+}
+
+// connOver says whether the reader and the writers of a connection have ended.
+func connOver(c *RPCConn) bool {
+	over := func(mu *sync.Mutex, s *noise.CipherState) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return s.Nonce() == math.MaxUint64
+	}
+	if q := c.SC.Streams; q != nil {
+		if _, _, err := quicKeys(q); err == nil {
+			return false
+		}
+	}
+	return over(&c.SC.writeMu, c.SC.T.Send) && over(&c.SC.readMu, c.SC.T.Recv)
+}
+
+// At the end of a connection both sides overwrite its keys, over QUIC also those of its streams and
+// datagrams (SPEC 5.1).
+func TestConnectionKeysWiped(t *testing.T) {
+	overAllWays(t, func(t *testing.T, _ *fastNode, c, s *RPCConn) {
+		stream, err := Source(quicContext(t), c, "ticks")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := StreamRecv(quicContext(t), stream); err != nil {
+			t.Fatal(err)
+		}
+		var keys [][]byte
+		var lanes []*lane
+		for _, x := range []*RPCConn{c, s} {
+			keys = append(keys, cipherKeys(t, x.SC.T.Send)...)
+			keys = append(keys, cipherKeys(t, x.SC.T.Recv)...)
+			if q := x.SC.Streams; q != nil {
+				keys = append(keys, q.send[:], q.recv[:])
+			}
+			x.mu.Lock()
+			for _, l := range openLanes(x) {
+				if l.stream != nil {
+					lanes = append(lanes, l)
+					keys = append(keys, aeadKey(t, l.stream.send.aead), aeadKey(t, l.stream.recv.aead))
+				}
+			}
+			x.mu.Unlock()
+		}
+		if len(lanes) > 0 && len(lanes) != 2 {
+			t.Fatalf("%d open streams", len(lanes))
+		}
+		if want := map[bool]int{false: 8, true: 16}[testOverQUIC]; len(keys) != want {
+			t.Fatalf("%d keys instead of %d", len(keys), want)
+		}
+		CloseRPC(c)
+		for _, x := range []*RPCConn{c, s} {
+			waitUntil(t, "the connection does not end", func() bool { return connOver(x) })
+		}
+		for i, l := range lanes {
+			<-l.ending // its reader has ended
+			waitUntil(t, "the writer of a stream does not end", func() bool {
+				o := &[]*RPCConn{c, s}[i].outbox
+				o.mu.Lock()
+				defer o.mu.Unlock()
+				return l.over
+			})
+		}
+		for i, x := range keys {
+			if !zeros(x) {
+				t.Errorf("key %d is still there", i)
+			}
+		}
+	})
 }

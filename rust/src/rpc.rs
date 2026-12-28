@@ -14,7 +14,7 @@ use crate::lanes::{LaneRef, Out, accept_lanes, create_lane, end_quic, own_lanes}
 use crate::limits::{invite_key, invite_key_relayed};
 use crate::manifest::METHOD_PING;
 use crate::manifest::{KIND_CALL, ManifestCache, Method};
-use crate::noise::Transport;
+use crate::noise::{Transport, end_transport};
 use crate::outbox::{
     DEFAULT_WRITE_TIMEOUT, Outbox, drop_outbox, new_outbox, queue_encoded, queue_failed,
     send_frame, write_loop,
@@ -533,8 +533,9 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if let Some(s) = &c.streams {
         tokio::spawn(end_quic(c.clone(), s.clone(), writer));
         tokio::spawn(accept_lanes(c.clone(), s.clone()));
-        let opener = quic_datagram_opener(s);
-        tokio::spawn(read_datagrams(c.clone(), s.datagrams.clone(), opener));
+        if let Some(opener) = quic_datagram_opener(s) {
+            tokio::spawn(read_datagrams(c.clone(), s.datagrams.clone(), opener));
+        }
     }
     c.state.lock().unwrap().reader = Some(reader.abort_handle());
     if let Some(t) = cfg.idle_timeout {
@@ -632,6 +633,7 @@ pub fn close_rpc(c: &RpcConn) {
         step_entry(c, &e, CallEvent::ConnLost, None);
     }
     c.done.send_replace(true); // also ends the write tasks
+    end_transport(&mut c.transport.lock().unwrap());
     drop_outbox(c);
     c.buf_free.notify_waiters();
 }

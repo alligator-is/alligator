@@ -9,6 +9,7 @@ import { OBSERVED_ID } from "./guests.ts";
 import { dialTarget, multiaddrComponents, parseMultiaddr } from "./multiaddr.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { callError, type Call, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { destroy } from "./secure.ts";
 import { connectHello } from "./transport.ts";
 
 /** Default IDs (SPEC 7.1: the caller takes them from the manifest). */
@@ -121,7 +122,7 @@ export function natMethods(hs: HandshakeConfig, d: Dialbacks = createDialbacks()
 					if (!call.peer) return false;
 					// the probe calls nothing; it is closed at once
 					const sc = await connectHello(target, { ...hs, remote: call.peer }, { features: 0n, tokenRefs: [] }, DIALBACK_TIMEOUT_MS, signal);
-					sc.socket.destroy();
+					destroy(sc);
 					return true;
 				} catch {
 					return false;

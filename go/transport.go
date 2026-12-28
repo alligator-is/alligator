@@ -313,7 +313,7 @@ func awaitPeer(c *SecureConn, deadline time.Time) error {
 	c.Conn.SetDeadline(deadline)
 	first, err := Recv(c)
 	if err != nil {
-		c.Conn.Close()
+		closeConn(c)
 		return err
 	}
 	c.Conn.SetDeadline(time.Time{})
@@ -539,7 +539,7 @@ func AcceptHelloFor(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hel
 			if rc, ok := sc.Conn.(*relayConn); ok {
 				rc.closeAfterSending(HandshakeTimeout / 2)
 			}
-			sc.Conn.Close()
+			closeConn(sc)
 			return nil, ErrHandshake
 		}
 		rekey(sc.T, false, pq.ssE, pq.ssR, pq.ssI)

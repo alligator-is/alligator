@@ -60,10 +60,17 @@ func SealDatagram(s *DatagramSealer, plaintext []byte) ([]byte, error) {
 	return out, nil
 }
 
+// endSealer overwrites the key once the connection is over (SPEC 5.1).
+func endSealer(s *DatagramSealer) {
+	s.n = math.MaxUint64
+	wipeAEAD(s.aead)
+}
+
 // DatagramOpener decrypts the datagrams of the other direction. Not for use by several goroutines at once.
 type DatagramOpener struct {
 	aead   cipher.AEAD
 	window datagramWindow
+	over   bool
 }
 
 // NewDatagramOpener begins without any datagram.
@@ -72,7 +79,7 @@ func NewDatagramOpener(k [32]byte) *DatagramOpener { return &DatagramOpener{aead
 // OpenDatagram gives the plaintext and the counter; false for one that is to be ignored: forged, had
 // already or too old.
 func OpenDatagram(o *DatagramOpener, msg []byte) (plaintext []byte, n uint64, ok bool) {
-	if len(msg) < datagramCost {
+	if o.over || len(msg) < datagramCost {
 		return nil, 0, false
 	}
 	n = binary.BigEndian.Uint64(msg)
@@ -85,6 +92,12 @@ func OpenDatagram(o *DatagramOpener, msg []byte) (plaintext []byte, n uint64, ok
 	}
 	remember(&o.window, n) // only now: a forged one must not take the place of a real one
 	return pt, n, true
+}
+
+// endOpener overwrites the key once the connection is over (SPEC 5.1).
+func endOpener(o *DatagramOpener) {
+	o.over = true
+	wipeAEAD(o.aead)
 }
 
 // datagramWindow remembers the counters that came, up to DatagramWindow behind the newest.

@@ -42,7 +42,14 @@ func NewTransportStreamCipher(k [32]byte, stream uint64) *TransportStreamCipher 
 	if err != nil {
 		panic(err) // the key is 32 bytes long
 	}
+	clear(key[:])
 	return &TransportStreamCipher{aead: aead}
+}
+
+// endStreamCipher overwrites the key of a direction that is over (SPEC 5.1); c gives nothing any more.
+func endStreamCipher(c *TransportStreamCipher) {
+	c.failed = true
+	wipeAEAD(c.aead)
 }
 
 // streamNonce is the nonce of the next message, as in Noise: 4 zero bytes ‖ uint64le(n). The last

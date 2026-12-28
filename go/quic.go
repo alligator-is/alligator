@@ -236,7 +236,9 @@ type QUICConn struct {
 	Control *SecureConn
 	conn    *quic.Conn
 	// keys of the two directions after the handshake; they themselves encrypt nothing (5.5)
+	mu         sync.Mutex
 	send, recv [32]byte
+	over       bool // the connection has ended, and with it the keys
 }
 
 // quicFirstStream is the number of the first stream: the first one the dialing side opens (RFC 9000
@@ -250,7 +252,24 @@ func newQUICConn(control *SecureConn, conn *quic.Conn) *QUICConn {
 	t.Send = noise.UnsafeNewCipherState(noiseSuite, TransportStreamKey(c.send, quicFirstStream), 0)
 	t.Recv = noise.UnsafeNewCipherState(noiseSuite, TransportStreamKey(c.recv, quicFirstStream), 0)
 	control.Streams = c
+	context.AfterFunc(conn.Context(), func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.over = true
+		clear(c.send[:])
+		clear(c.recv[:])
+	})
 	return c
+}
+
+// quicKeys gives the keys of the two directions; net.ErrClosed once the connection has ended.
+func quicKeys(c *QUICConn) (send, recv [32]byte, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.over {
+		return send, recv, net.ErrClosed
+	}
+	return c.send, c.recv, nil
 }
 
 // DialQUIC dials and exchanges HELLOs, as DialHello does over TCP: with the same attempts for a static
@@ -358,12 +377,16 @@ type QUICStream struct {
 	send, recv *TransportStreamCipher
 }
 
-func newQUICStream(c *QUICConn, s *quic.Stream) *QUICStream {
+func newQUICStream(c *QUICConn, s *quic.Stream) (*QUICStream, error) {
+	send, recv, err := quicKeys(c)
+	if err != nil {
+		return nil, err
+	}
 	id := uint64(s.StreamID())
 	return &QUICStream{
 		ID: id, stream: s, reader: bufio.NewReaderSize(s, 32<<10), conn: c.conn,
-		send: NewTransportStreamCipher(c.send, id), recv: NewTransportStreamCipher(c.recv, id),
-	}
+		send: NewTransportStreamCipher(send, id), recv: NewTransportStreamCipher(recv, id),
+	}, nil
 }
 
 // OpenQUICStream opens a stream; it waits while the other side allows no further one. The other side
@@ -373,7 +396,7 @@ func OpenQUICStream(ctx context.Context, c *QUICConn) (*QUICStream, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newQUICStream(c, s), nil
+	return newQUICStream(c, s)
 }
 
 // AcceptQUICStream waits for the next stream of the other side.
@@ -382,7 +405,7 @@ func AcceptQUICStream(ctx context.Context, c *QUICConn) (*QUICStream, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newQUICStream(c, s), nil
+	return newQUICStream(c, s)
 }
 
 // SendQUIC sends a message of at most MaxPlaintext bytes.

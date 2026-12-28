@@ -227,7 +227,7 @@ func raceAttempts(ctx context.Context, ts []attempt, delay time.Duration) (*Secu
 				go func(n int) {
 					for range n {
 						if x := <-results; x.err == nil {
-							x.sc.Conn.Close()
+							closeConn(x.sc)
 						}
 					}
 				}(running)

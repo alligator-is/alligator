@@ -514,7 +514,7 @@ func (s *tcpServer) serveAdmitted(remote net.Addr, hello helloFunc, a *Admission
 	// in the meantime the peer may have been excluded (2.6), others of it may have come, or this one has had
 	// to make room
 	if refuseExcluded(accept.Handshake.Net, sc.RemotePeerID) != nil {
-		sc.Conn.Close()
+		closeConn(sc)
 		return
 	}
 	if !AdmitPeer(g, a, sc.RemotePeerID) {
@@ -522,7 +522,7 @@ func (s *tcpServer) serveAdmitted(remote net.Addr, hello helloFunc, a *Admission
 		if PeerFull(g, sc.RemotePeerID) {
 			tooMany(sc.RemotePeerID)
 		}
-		sc.Conn.Close()
+		closeConn(sc)
 		return
 	}
 	HandshakeDone(g, a)

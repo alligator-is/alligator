@@ -2,12 +2,13 @@
 //! streams arrive in any order, so each one has a key and a counter of its own in each direction.
 //! Noise stays the encryption of the data; what the transport does itself does not count. Same
 //! behaviour as go/transport_stream.go (vectors/transport-stream.json).
+use chacha20poly1305::ChaCha20Poly1305;
 use chacha20poly1305::aead::Aead;
-use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::dht_blind::blake2s_keyed;
 use crate::transport::{MAX_PLAINTEXT, TransportError};
+use crate::wipe::boxed_aead;
 
 const STREAM_LABEL: &[u8] = b"alligator/2 stream";
 const TAG: usize = 16;
@@ -22,7 +23,7 @@ pub fn transport_stream_key(k: &[u8; 32], stream: u64) -> [u8; 32] {
 
 /// Encrypts or decrypts the messages of one stream in one direction.
 pub struct TransportStreamCipher {
-    aead: ChaCha20Poly1305,
+    aead: Box<ChaCha20Poly1305>,
     n: u64,
     /// Nothing goes any more after an error, it ends the connection (SPEC 5.1).
     failed: bool,
@@ -31,7 +32,7 @@ pub struct TransportStreamCipher {
 /// Begins a stream in one direction, with the counter at 0.
 pub fn transport_stream_cipher(k: &[u8; 32], stream: u64) -> TransportStreamCipher {
     TransportStreamCipher {
-        aead: ChaCha20Poly1305::new(&transport_stream_key(k, stream).into()),
+        aead: boxed_aead(transport_stream_key(k, stream)),
         n: 0,
         failed: false,
     }

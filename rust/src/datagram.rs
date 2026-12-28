@@ -1,11 +1,12 @@
 //! Encryption of the datagrams with fast data (SPEC 5.7). They may get lost and overtake each other, so
 //! each one carries its counter, and the receiver remembers which ones it has had. Same behaviour as
 //! go/datagram.go (vectors/datagram.json).
+use chacha20poly1305::ChaCha20Poly1305;
 use chacha20poly1305::aead::Aead;
-use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 
 use crate::dht_blind::blake2s_keyed;
 use crate::frames::{Frame, decode_frames};
+use crate::wipe::boxed_aead;
 
 const DATAGRAM_LABEL: &[u8] = b"alligator/2 datagram";
 /// How many of the last counters a receiver remembers.
@@ -27,7 +28,7 @@ fn nonce(n: u64) -> [u8; 12] {
 
 /// Encrypts the datagrams of one direction.
 pub struct DatagramSealer {
-    aead: ChaCha20Poly1305,
+    aead: Box<ChaCha20Poly1305>,
     /// counter of the next one
     pub n: u64,
 }
@@ -35,7 +36,7 @@ pub struct DatagramSealer {
 /// Begins a direction with the counter at 0.
 pub fn datagram_sealer(k: &[u8; 32]) -> DatagramSealer {
     DatagramSealer {
-        aead: ChaCha20Poly1305::new(&datagram_key(k).into()),
+        aead: boxed_aead(datagram_key(k)),
         n: 0,
     }
 }
@@ -53,7 +54,7 @@ pub fn seal_datagram(s: &mut DatagramSealer, plaintext: &[u8]) -> Option<Vec<u8>
 
 /// Decrypts the datagrams of the other direction.
 pub struct DatagramOpener {
-    aead: ChaCha20Poly1305,
+    aead: Box<ChaCha20Poly1305>,
     /// the newest counter
     last: Option<u64>,
     /// counter n is bit n % DATAGRAM_WINDOW
@@ -63,7 +64,7 @@ pub struct DatagramOpener {
 /// Begins without any datagram.
 pub fn datagram_opener(k: &[u8; 32]) -> DatagramOpener {
     DatagramOpener {
-        aead: ChaCha20Poly1305::new(&datagram_key(k).into()),
+        aead: boxed_aead(datagram_key(k)),
         last: None,
         seen: [0; DATAGRAM_WINDOW as usize / 64],
     }

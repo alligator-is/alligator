@@ -21,7 +21,7 @@ use crate::quic::quic_closed;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
     CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, RpcConn, close_rpc,
-    mark_received, own_id, step_done, step_encoded, step_entry, step_locked,
+    mark_received, own_id, rpc_closed, step_done, step_encoded, step_entry, step_locked,
 };
 use crate::rpc_access::{
     Right, audit_call, guest_from, invite_answer, lookup_handler, may_fetch, present_answer,
@@ -55,6 +55,9 @@ async fn next_message(c: &RpcConn, read: &mut ReadHalf<BoxStream>) -> Option<Vec
             return None;
         }
     };
+    if rpc_closed(c) {
+        return None; // meanwhile, by this side; its keys are gone, and the message is no error
+    }
     if pt.is_none() {
         break_off(c, "transport");
     }

@@ -76,13 +76,30 @@ pub struct RawHandshakeConfig<'a> {
 #[derive(Debug)]
 pub struct Handshake(Option<HandshakeState>);
 
-/// Keys after the handshake.
+/// Keys after the handshake. They are overwritten when it is dropped, or already by [`end_transport`].
 pub struct Transport {
     pub state: TransportState,
     pub handshake_hash: Vec<u8>,
-    /// Noise Split: `k1` Initiator → Responder, `k2` Responder → Initiator.
-    pub k1: [u8; 32],
-    pub k2: [u8; 32],
+    /// Noise Split: `k1` Initiator → Responder, `k2` Responder → Initiator. In a box, so that moving
+    /// them leaves no copy behind.
+    pub k1: Box<[u8; 32]>,
+    pub k2: Box<[u8; 32]>,
+    over: bool,
+}
+
+impl Drop for Transport {
+    fn drop(&mut self) {
+        end_transport(self);
+    }
+}
+
+/// The connection has ended: overwrites its keys (SPEC 5.1). Nothing can be encrypted or decrypted any
+/// more, above all not with a key of zeros.
+pub fn end_transport(t: &mut Transport) {
+    t.over = true;
+    wipe(&mut t.k1[..]);
+    wipe(&mut t.k2[..]);
+    t.state.rekey_manually(Some(&t.k1), Some(&t.k2));
 }
 
 /// `"alligator/2" ‖ 0x00 ‖ UTF-8(profile) ‖ 0x00 ‖ UTF-8(appKey)`.
@@ -232,18 +249,25 @@ pub fn finish_handshake(hs: Handshake) -> Result<Transport, HandshakeError> {
         return Err(HandshakeError);
     }
     let handshake_hash = hs.get_handshake_hash().to_vec();
-    let (k1, k2) = hs.dangerously_get_raw_split();
+    let (mut k1, mut k2) = hs.dangerously_get_raw_split();
+    let keys = (Box::new(k1), Box::new(k2));
+    wipe(&mut k1);
+    wipe(&mut k2);
     let state = hs.into_transport_mode().map_err(|_| HandshakeError)?;
     Ok(Transport {
         state,
         handshake_hash,
-        k1,
-        k2,
+        k1: keys.0,
+        k2: keys.1,
+        over: false,
     })
 }
 
 /// Encrypts a transport message.
 pub fn encrypt(t: &mut Transport, plaintext: &[u8]) -> Result<Vec<u8>, HandshakeError> {
+    if t.over {
+        return Err(HandshakeError);
+    }
     let mut buf = vec![0u8; plaintext.len() + 16];
     let n = t
         .state
@@ -255,6 +279,9 @@ pub fn encrypt(t: &mut Transport, plaintext: &[u8]) -> Result<Vec<u8>, Handshake
 
 /// Decrypts a transport message.
 pub fn decrypt(t: &mut Transport, ciphertext: &[u8]) -> Result<Vec<u8>, HandshakeError> {
+    if t.over {
+        return Err(HandshakeError);
+    }
     let mut buf = vec![0u8; ciphertext.len()];
     let n = t
         .state
@@ -345,7 +372,42 @@ impl Dh for CheckedX25519 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::create_identity;
     use std::mem::ManuallyDrop;
+
+    #[test]
+    fn the_keys_of_a_connection_that_has_ended_are_overwritten() {
+        let server = create_identity(&[2; 32], Profile::Classic).unwrap();
+        let cfg = |seed, remote| HandshakeConfig {
+            profile: Profile::Classic,
+            app_key: "test",
+            net: None,
+            seed,
+            remote,
+            ephemeral: None,
+            keys: None,
+            kem_random: None,
+        };
+        let mut hi = create_initiator(&cfg(&[1; 32], Some(&server.peer_id))).unwrap();
+        let mut hr = create_responder(&cfg(&[2; 32], None)).unwrap();
+        let m1 = write_handshake(&mut hi, &[]).unwrap();
+        read_handshake(&mut hr, &m1).unwrap();
+        let m2 = write_handshake(&mut hr, &[]).unwrap();
+        read_handshake(&mut hi, &m2).unwrap();
+        let mut i = finish_handshake(hi).unwrap();
+        let mut r = finish_handshake(hr).unwrap();
+        let ct = encrypt(&mut r, b"hi").unwrap();
+
+        end_transport(&mut i);
+        assert_eq!((*i.k1, *i.k2), ([0; 32], [0; 32]));
+        assert!(encrypt(&mut i, b"hi").is_err(), "with a key of zeros");
+        assert!(decrypt(&mut i, &ct).is_err());
+        // what snow holds is overwritten, too: it would work with a key of zeros
+        i.over = false;
+        let zeros = ChaCha20Poly1305::new(&[0; 32].into());
+        let sealed = encrypt(&mut i, b"hi").unwrap();
+        assert!(zeros.decrypt(&[0; 12].into(), &sealed[..]).is_ok());
+    }
 
     #[test]
     fn the_private_key_is_overwritten_in_the_end() {

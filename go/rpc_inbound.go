@@ -14,6 +14,7 @@ import (
 )
 
 func readLoop(c *RPCConn) {
+	defer endReceiving(c.SC)
 	for {
 		msg, err := Recv(c.SC)
 		if err == io.EOF && ownLanes(c) {

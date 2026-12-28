@@ -39,6 +39,7 @@ use crate::transport_stream::{
     TransportStreamCipher, read_stream_message, seal_stream_message, transport_stream_cipher,
     transport_stream_key,
 };
+use crate::wipe::wipe;
 
 /// From this number of connections that are not complete yet, a new one must first show that its
 /// address is its own (`Retry`, RFC 9000 8.1).
@@ -324,15 +325,28 @@ pub struct QuicConn {
     pub streams: Arc<QuicStreams>,
 }
 
+/// Keys of the two directions after the handshake; they themselves encrypt nothing (5.5). Overwritten
+/// when they are dropped.
+struct QuicKeys {
+    send: Box<[u8; 32]>,
+    recv: Box<[u8; 32]>,
+}
+
+impl Drop for QuicKeys {
+    fn drop(&mut self) {
+        wipe(&mut self.send[..]);
+        wipe(&mut self.recv[..]);
+    }
+}
+
 /// The further streams of a connection.
 pub struct QuicStreams {
     /// where the endpoint is bound
     pub(crate) local: SocketAddr,
     handle: Handle,
     acceptor: Mutex<StreamAcceptor>,
-    /// Keys of the two directions after the handshake; they themselves encrypt nothing (5.5).
-    send: [u8; 32],
-    recv: [u8; 32],
+    /// `None` once the connection has ended
+    keys: StdMutex<Option<QuicKeys>>,
     /// for fast data (5.7)
     pub(crate) datagrams: Arc<QuicDatagrams>,
 }
@@ -341,12 +355,14 @@ pub struct QuicStreams {
 const FIRST_STREAM: u64 = 0;
 
 /// Gives the first stream its own keys and returns those of the connection.
-fn split_keys(t: &mut Transport) -> ([u8; 32], [u8; 32]) {
-    let (k1, k2) = (t.k1, t.k2);
-    t.k1 = transport_stream_key(&k1, FIRST_STREAM);
-    t.k2 = transport_stream_key(&k2, FIRST_STREAM);
+fn split_keys(t: &mut Transport, initiator: bool) -> QuicKeys {
+    let first = |k: &[u8; 32]| Box::new(transport_stream_key(k, FIRST_STREAM));
+    let (f1, f2) = (first(&t.k1), first(&t.k2));
+    let k1 = std::mem::replace(&mut t.k1, f1);
+    let k2 = std::mem::replace(&mut t.k2, f2);
     t.state.rekey_manually(Some(&t.k1), Some(&t.k2));
-    (k1, k2)
+    let (send, recv) = if initiator { (k1, k2) } else { (k2, k1) };
+    QuicKeys { send, recv }
 }
 
 fn quic_conn(
@@ -355,20 +371,14 @@ fn quic_conn(
     handle: Handle,
     acceptor: StreamAcceptor,
 ) -> QuicConn {
-    let (k1, k2) = split_keys(&mut control.transport);
-    let (send, recv) = if control.initiator {
-        (k1, k2)
-    } else {
-        (k2, k1)
-    };
+    let keys = split_keys(&mut control.transport, control.initiator);
     let datagrams = datagrams_of(&handle);
-    datagrams.out.lock().unwrap().sealer = Some(datagram_sealer(&send));
+    datagrams.out.lock().unwrap().sealer = Some(datagram_sealer(&keys.send));
     let streams = Arc::new(QuicStreams {
         local,
         handle,
         acceptor: Mutex::new(acceptor),
-        send,
-        recv,
+        keys: StdMutex::new(Some(keys)),
         datagrams,
     });
     control.streams = Some(streams.clone());
@@ -490,39 +500,42 @@ pub struct QuicRecv {
     conn: Handle,
 }
 
-fn quic_stream(s: &QuicStreams, stream: BidirectionalStream) -> QuicStream {
+fn quic_stream(s: &QuicStreams, stream: BidirectionalStream) -> Result<QuicStream, TransportError> {
+    let keys = s.keys.lock().unwrap();
+    let keys = keys.as_ref().ok_or(TransportError::Closed)?;
     let id = stream.id();
     let (recv, send) = stream.split();
-    QuicStream {
+    Ok(QuicStream {
         id,
         send: QuicSend {
             stream: send,
-            cipher: transport_stream_cipher(&s.send, id),
+            cipher: transport_stream_cipher(&keys.send, id),
         },
         recv: QuicRecv {
             stream: recv,
-            cipher: transport_stream_cipher(&s.recv, id),
+            cipher: transport_stream_cipher(&keys.recv, id),
             conn: s.handle.clone(),
         },
-    }
+    })
 }
 
-/// For the datagrams of the other side.
-pub(crate) fn quic_datagram_opener(s: &QuicStreams) -> DatagramOpener {
-    datagram_opener(&s.recv)
+/// For the datagrams of the other side; `None` once the connection has ended.
+pub(crate) fn quic_datagram_opener(s: &QuicStreams) -> Option<DatagramOpener> {
+    let keys = s.keys.lock().unwrap();
+    keys.as_ref().map(|k| datagram_opener(&k.recv))
 }
 
 /// Opens a stream; it waits while the other side allows no further one. The other side learns of it
 /// with its first message.
 pub async fn open_quic_stream(s: &QuicStreams) -> Result<QuicStream, TransportError> {
     let stream = s.handle.clone().open_bidirectional_stream().await;
-    Ok(quic_stream(s, stream.map_err(|_| TransportError::Closed)?))
+    quic_stream(s, stream.map_err(|_| TransportError::Closed)?)
 }
 
 /// The next stream of the other side; [`TransportError::Closed`] once the connection has ended.
 pub async fn accept_quic_stream(s: &QuicStreams) -> Result<QuicStream, TransportError> {
     match s.acceptor.lock().await.accept_bidirectional_stream().await {
-        Ok(Some(stream)) => Ok(quic_stream(s, stream)),
+        Ok(Some(stream)) => quic_stream(s, stream),
         _ => Err(TransportError::Closed),
     }
 }
@@ -571,7 +584,10 @@ pub fn quic_closed(s: &QuicStreams) -> bool {
     s.handle.clone().keep_alive(true).is_err() // it is on anyway
 }
 
-/// Ends the connection at once; what is still on the way is lost.
+/// Ends the connection at once; what is still on the way is lost. No stream can begin any more, and the
+/// keys are overwritten (SPEC 5.1), those of the streams when they are dropped.
 pub fn close_quic(s: &QuicStreams) {
     s.handle.close(application::Error::UNKNOWN);
+    *s.keys.lock().unwrap() = None;
+    s.datagrams.out.lock().unwrap().sealer = None;
 }

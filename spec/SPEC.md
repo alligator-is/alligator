@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.190)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.191)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1919,6 +1919,12 @@ Manche Fehler lassen sich keinem Aufruf zuordnen. In diesen Fällen MUSS die Ver
 `ERROR 400` gilt nur für Fehler innerhalb eines Aufrufs. Endet eine Verbindung, enden
 alle offenen Aufrufe **lokal** mit Code 502 (Abschnitt 6.4). Dieser Code wird nie
 gesendet.
+
+**Schlüssel überschreiben** (seit 0.191): Endet eine Verbindung, SOLL jede Seite ihre Schlüssel im
+Speicher mit Nullen überschreiben, so weit Sprache und Bibliothek es zulassen, bei mehreren Streams auch
+die der Streams (5.5) und Datagramme (5.7). Wer den Speicher später liest, könnte damit sonst
+aufgezeichneten Traffic entschlüsseln. Danach DARF die Verbindung nichts mehr ver- oder entschlüsseln,
+sonst ginge es mit einem Schlüssel aus lauter Nullen.
 
 ### 5.2 Doppelte Verbindungen
 

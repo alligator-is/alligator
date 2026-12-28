@@ -471,7 +471,7 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 		select {
 		case won <- sc:
 		default:
-			sc.Conn.Close()
+			closeConn(sc)
 		}
 	}
 	actx, cancel := context.WithTimeout(ctx, PunchTimeout)
@@ -524,7 +524,7 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 				for {
 					select {
 					case x := <-won:
-						x.Conn.Close()
+						closeConn(x)
 					case <-time.After(PunchTimeout):
 						return
 					}

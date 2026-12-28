@@ -177,8 +177,9 @@ func transport(hs *noise.HandshakeState, initiator bool, cs1, cs2 *noise.CipherS
 		return nil
 	}
 	// Whoever reads the memory later must not be able to compute the keys again (SPEC 4). The library
-	// keeps its chaining key to itself; in profile pq it is not enough for the keys (4.1).
+	// drops the DH results without a word; in profile pq they are not enough for the keys (4.1).
 	clear(hs.LocalEphemeral().Private)
+	wipeSymmetric(hs)
 	t := &Transport{Send: cs1, Recv: cs2, HandshakeHash: hs.ChannelBinding()}
 	if !initiator {
 		t.Send, t.Recv = cs2, cs1

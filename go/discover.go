@@ -277,7 +277,7 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 					quicWon(o.QUIC, started[:r.index], started[r.index])
 					o.Late(r.sc)
 				default:
-					r.sc.Conn.Close()
+					closeConn(r.sc)
 				}
 			}
 		}(running)

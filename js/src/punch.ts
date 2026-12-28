@@ -22,6 +22,7 @@ import type { HandshakeConfig } from "./noise.ts";
 import { probeConn } from "./pool.ts";
 import { isRelayed, relayVia, type RelayVia } from "./relay.ts";
 import { callError, closeRpc, GOAWAY, goawayRpc, invokeName, notifyName, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { destroy } from "./secure.ts";
 import { connectHelloOnce, type SecureConn } from "./transport.ts";
 
 /** Default IDs (SPEC 7.1). */
@@ -387,7 +388,7 @@ async function punchOnce(p: PunchCtx, relayed: RpcConn, peer: Uint8Array, x: num
 		tries.push(
 			connectHelloOnce({ open: () => s }, { ...p.hs, remote: peer }, p.hello(peer), PUNCH_TIMEOUT_MS, false, all).then(
 				(sc) => {
-					if (won) return void sc.socket.destroy();
+					if (won) return destroy(sc);
 					won = sc;
 					ctl.abort();
 				},

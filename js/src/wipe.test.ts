@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
+import { isAlligatorError } from "./errors.ts";
 import type { Hello } from "./hello.ts";
 import { createIdentity } from "./identity.ts";
-import { createInitiator, createResponder, readHandshake, writeHandshake, type HandshakeConfig, type HandshakeState } from "./noise.ts";
+import { createInitiator, createResponder, decryptWithAd, encryptWithAd, endTransport, readHandshake, writeHandshake, type HandshakeConfig, type HandshakeState, type Transport } from "./noise.ts";
 import { createKeyCache, pqFinishInitiator, pqHelloI, pqHelloR, rekey, storeStaticKey, type KemRandom } from "./pq.ts";
+import { serveNode } from "./limits.ts";
+import { closeRpc, createService, invokeName, serveRpc, type RpcConn } from "./rpc.ts";
+import { destroy, recv } from "./secure.ts";
+import { connectHello } from "./transport.ts";
 
 const seed = (b: number) => new Uint8Array(32).fill(b);
 const NONE = new Uint8Array(0);
@@ -67,4 +73,44 @@ test("profile pq: randomness, one-time key and shared secrets are overwritten", 
 	assert.deepEqual(ti.send.k, tr.recv.k);
 	assert.deepEqual(ti.recv.k, tr.send.k);
 	assert.ok(!zero(ti.send.k!) && !zero(ti.recv.k!));
+});
+
+const keys = (t: Transport) => [t.send.k!, t.recv.k!];
+
+test("the keys of a connection that has ended are overwritten, and nothing is encrypted with zeros", () => {
+	const { ti, tr } = handshake();
+	const ct = encryptWithAd(tr.send, NONE, seed(9));
+	endTransport(ti);
+	assert.ok(keys(ti).every(zero) && !keys(tr).some(zero));
+	assert.throws(() => encryptWithAd(ti.send, NONE, seed(9)));
+	assert.throws(() => decryptWithAd(ti.recv, NONE, ct));
+});
+
+test("closing a connection overwrites its keys on both sides", async (t) => {
+	const service = createService([{ name: "echo", id: 8, handler: (c) => c.args[0]! }]);
+	const accepted = Promise.withResolvers<RpcConn>();
+	const node = serveNode(service, {
+		accept: { handshake: { profile: "pq", appKey: "test", seed: seed(2) }, failureDelayMs: 0 },
+		onConn: accepted.resolve,
+	});
+	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
+	t.after(() => node.close());
+	const { port } = node.address() as AddressInfo;
+	const cfg: HandshakeConfig = { profile: "pq", appKey: "test", seed: seed(1), remote: server.peerId };
+	const dial = () => connectHello({ host: "127.0.0.1", port }, cfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] });
+	const c = serveRpc(await dial(), service, {});
+	assert.equal(await invokeName(c, "echo", ["hi"]), "hi");
+	const s = await accepted.promise;
+	const all = [...keys(c.sc.transport), ...keys(s.sc.transport)];
+	assert.ok(!all.some(zero));
+	closeRpc(c);
+	await s.done;
+	assert.ok(all.every(zero));
+
+	// a message that was read just before the end is no error of the other side (9.3)
+	const sc = await dial();
+	sc.reader.messages.push(seed(9));
+	const message = recv(sc);
+	destroy(sc);
+	await assert.rejects(message, (e) => isAlligatorError(e, "closed"));
 });

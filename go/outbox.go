@@ -272,6 +272,13 @@ func dropOutbox(c *RPCConn) {
 // lane. What fits together into 65519 bytes becomes one message (padded per 5.3 at level 1).
 func writeLoop(c *RPCConn, l *lane) {
 	defer endQueue(c, l)
+	defer func() {
+		if l.stream != nil {
+			endStreamCipher(l.stream.send)
+		} else {
+			endSending(c.SC)
+		}
+	}()
 	ending := l.ending
 	if l.stream == nil {
 		ending = c.closing // graceful close: what is still queued, then the end of the write side

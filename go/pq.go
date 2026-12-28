@@ -287,7 +287,9 @@ func rekey(t *Transport, initiator bool, ssE, ssR, ssI []byte) {
 	} else {
 		t.Send, t.Recv = n2, n1
 	}
-	for _, x := range [][]byte{ikm, out[0], out[1], ssE, ssR, ssI} {
+	for _, x := range [][]byte{ikm, out[0], out[1], ssE, ssR, ssI, k1[:], k2[:]} {
 		clear(x)
 	}
+	endCipherState(c1)
+	endCipherState(c2)
 }

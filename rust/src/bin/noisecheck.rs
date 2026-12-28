@@ -60,7 +60,7 @@ fn whole(t: &Value) -> Result<Value, HandshakeError> {
         data.push(hex(encrypt(from, &p)?));
     }
     Ok(json!({
-        "m1": hex(m1), "m2": hex(m2), "h": hex(r.handshake_hash), "data": data,
+        "m1": hex(m1), "m2": hex(m2), "h": hex(&r.handshake_hash), "data": data,
     }))
 }
 
@@ -71,14 +71,14 @@ fn answer(t: &Value) -> Result<Value, HandshakeError> {
             let mut r = start(t, false);
             let p = read_handshake(&mut r, &bytes(t, "m1"))?;
             let m2 = write_handshake(&mut r, &bytes(t, "p2"))?;
-            let h = finish_handshake(r)?.handshake_hash;
+            let h = finish_handshake(r)?.handshake_hash.clone();
             Ok(json!({"p": hex(p), "m2": hex(m2), "h": hex(h)}))
         }
         Some("read2") => {
             let mut i = start(t, true);
             write_handshake(&mut i, &bytes(t, "p1"))?;
             let p = read_handshake(&mut i, &bytes(t, "m2"))?;
-            let h = finish_handshake(i)?.handshake_hash;
+            let h = finish_handshake(i)?.handshake_hash.clone();
             Ok(json!({"p": hex(p), "h": hex(h)}))
         }
         Some("first") => {

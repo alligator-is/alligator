@@ -121,6 +121,17 @@ export function decryptWithAd(cs: CipherState, ad: Uint8Array, ciphertext: Uint8
 	return out;
 }
 
+/**
+ * The connection has ended: overwrites both keys (SPEC 5.1). Nothing can be encrypted or decrypted any
+ * more, above all not with a key of zeros.
+ */
+export function endTransport(t: Transport): void {
+	for (const cs of [t.send, t.recv]) {
+		cs.n = MAX_NONCE;
+		wipe(cs.k);
+	}
+}
+
 // --- SymmetricState ---
 
 function initializeSymmetric(name: string): SymmetricState {

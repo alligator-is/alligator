@@ -6665,7 +6665,7 @@ Dabei gefunden:
 | BA9 | **`run --engine go --program`** wartet ohne Meldung, wenn das Programm die JSON-Startzeile nicht schreibt; der Text „Funktionen und Streams aus Modulen“ steht auch bei Go. | Frist mit Meldung; Text je Engine. **Erledigt 2026-12-23 (SPEC 0.106):** Ohne Start-Zeile nach 15 s sagt der Befehl, worauf er wartet (eine JSON-Zeile mit `peer` und `addresses`), nennt dabei das Skript statt `node` und wartet weiter; die Ausgabe des Programms erscheint inzwischen (BA5). Starttext je Herkunft: Rust-Engine nur „beenden mit Strg+C“, Module „Funktionen und Streams aus Modulen: n“, Programm „Funktionen und Streams aus <programm>: n“ (Zahl hinten, damit es auch für 1 passt). |
 | BA10 | **Bibliotheken:** Rust: `json_to_value` gibt es nur in `admin_client`, `run` ist nicht im Wurzelmodul, `run_node` liefert `Result<_, String>`, ein Zugriff `as_u64` fehlt, Tests brauchen viel Aufbau. Go: kein einfacher Client „mit Seed und Token verbinden“. | In allen drei Sprachen eine kleine Funktion zum Verbinden (`connect` / `Connect` / `connect`) und eine für Tests; Rust mit eigenem Fehlertyp. |
 | BA11 | **Dateien des Knotens:** Neben `node.json` legt der Knoten `audit/`, `held/`, `revocations/`, `roots/` und `tokens/` an, ohne es zu sagen. | `node init` schreibt eine `.gitignore` mit Schlüsseln, Tokens und diesen Ordnern. |
-| BA12 | **`examples/node/README.md`** ist deutsch und veraltet (`peer.ts --check`, `beispiel-netz`, `leser`). | Englisch neu schreiben und auf die Anleitungen der Website verweisen. |
+| BA12 | **`examples/node/README.md`** ist deutsch und veraltet (`peer.ts --check`, `beispiel-netz`, `leser`). | Englisch neu schreiben und auf die Anleitungen verweisen. **Erledigt 2026-12-28:** alle drei READMEs unter `examples/` sind englisch. |
 | BA13 | **Vertippte Peer-ID:** Befehl und App sagten nur „Argument nicht lesbar“, „weder Peer-ID noch Ticket“ oder „Verbindung gescheitert: Connection“. Der Fehler „Schlüssel passt nicht zur Peer-ID“ ging in allen drei Sprachen im Handshake verloren; bei mehreren Adressen überschrieb ihn der letzte Fehlversuch. | **Erledigt 2026-12-23** (Wunsch des Nutzers): eigener Fehler bis zum Aufrufer (`static-key-hash`, `ErrStaticKeyHash`, `TransportError::StaticKeyHash`), er geht anderen Fehlversuchen vor, der Befehl wiederholt dann nicht. Meldungen: „Peer-ID ungültig – vertippt oder unvollständig?“ und „Der Knoten an … passt nicht zu dieser Peer-ID – stimmt sie?“, in der App in allen Sprachen; Ticket und Einladung ebenso „vertippt oder unvollständig?“. Rest: Ein Tippfehler im Ed25519-Teil, der trotzdem gültig ist (1 von 16), scheitert im Handshake wie ein falscher App-Key; die Meldung nennt darum, was zu prüfen ist. Beim Annehmen einer Einladung bleibt „nicht erreichbar“: Sie wird gescannt oder kopiert, nicht getippt. |
 | BA14 | **`node config get` zeigte den Zustand statt der Einstellung:** Bei `dht` und `mainline` stand der Text aus `node status` („Client, sucht das Netz“), auch wenn beide aus sind. Die Ausgabe hielt jedes Feld mit diesem Namen für den Zustand. | **Erledigt 2026-12-24:** Nur `node status` und `node connect` geben den Zustand in Worten aus (`print_status`), `config get` zeigt jede Einstellung, wie sie ist (`print_map`), z. B. `{"on":false,…}`. `keep` und `addresses` waren nicht betroffen: `admin.config.get` hat sie nicht auf der obersten Ebene. Test `config_get_shows_the_settings`. |
 
@@ -7921,7 +7921,7 @@ vor der ersten gültigen Nachricht beginnen, sonst ließe er sich mit einer wied
 
 Alte und neue Knoten verstehen sich; auf der Leitung hat sich nichts geändert.
 
-### ES Einmal-Schlüssel nach dem Handshake überschreiben (umgesetzt 2026-12-27, SPEC 0.186)
+### ES Schlüssel überschreiben, die niemand mehr braucht (umgesetzt 2026-12-27 und 2026-12-28, SPEC 0.186 und 0.191)
 
 **Anlass:** eine Durchsicht von `noise.ts` und `pq.ts`, vom Nutzer gewünscht („Ja, machen“). Nach dem Handshake blieben Geheimnisse im Speicher
 liegen, bis ihn etwas anderes belegte. Wer Traffic aufgezeichnet hat und den Speicher später liest (Speicherabzug, eingebrochener Rechner), hätte
@@ -7930,10 +7930,11 @@ damit die Schlüssel einer Verbindung noch einmal berechnen können, auch wenn s
 | Kennung | Was überschrieben wird | TypeScript | Go | Rust |
 |---|---|---|---|---|
 | ES1 | privater Einmal-Schlüssel (X25519) | ja | ja | ja |
-| ES2 | Ergebnisse der DH-Operationen, Zwischenwerte (`ck`) | ja | nein, `flynn/noise` gibt sie nicht heraus | DH-Ergebnis im eigenen X25519; die Kopie und `ck` in `snow` nein |
+| ES2 | Ergebnisse der DH-Operationen, Zwischenwerte (`ck`) | ja | `ck` ja, seit ES6; die Ergebnisse nein, `flynn/noise` gibt sie nicht heraus | DH-Ergebnis im eigenen X25519; die Kopie und `ck` in `snow` nein |
 | ES3 | Einmal-Schlüssel von ML-KEM | ja | nein, nur losgelassen (`crypto/mlkem` hat dafür nichts) | ja, `ml-kem` mit der Funktion `zeroize` |
 | ES4 | Zufall für ML-KEM: Seed des Einmal-Schlüssels, `m` | ja | Seed ja; `m` erzeugt die Bibliothek selbst | ja |
-| ES5 | `ss-e`, `ss-r`, `ss-i`, alte Schlüssel, Eingabe der Ableitung | ja | ja, bis auf die alten Schlüssel in `flynn/noise` | ja |
+| ES5 | `ss-e`, `ss-r`, `ss-i`, alte Schlüssel, Eingabe der Ableitung | ja | ja, die alten Schlüssel seit ES6 | ja |
+| ES6 | Schlüssel der Verbindung, ihrer Streams und Datagramme an ihrem Ende | ja (ohne QUIC) | ja | ja |
 
 - **Was liegen bleibt, und wo es zählt:** Aus `ck` allein folgen die Schlüssel nur im Profil `classic`. Im Profil `pq` braucht es dazu `ss-e`.
 - **Kopien:** JavaScript und Go können Speicher verschieben oder kopieren, ohne dass das Programm es merkt. Auch in Rust können Reste auf dem Stack
@@ -7945,7 +7946,19 @@ damit die Schlüssel einer Verbindung noch einmal berechnen können, auch wenn s
   Paket: `zeroize` steht über `ed25519-dalek` schon im Lockfile.
 - **Tests** in allen drei Sprachen sehen nach dem Handshake in den Speicher, auch in den Zufall, den ML-KEM bekommen hat.
 
-**Offen (ES6):** Die Schlüssel der Verbindung selbst werden an ihrem Ende nicht überschrieben, nur losgelassen. Steht in der Liste in `PLANUNG.md`.
+**ES6, das Ende der Verbindung (2026-12-28, SPEC 0.191, vom Nutzer gewählt):** Bis dahin wurden die Schlüssel nur losgelassen. Sie gelten für die
+ganze Verbindung, also für alles, was über sie lief.
+
+- **Nie mit Nullen verschlüsseln:** Das ist die eigentliche Gefahr dabei. Darum gibt der Zustand nach dem Ende nichts mehr her: In TypeScript und Go
+  steht der Zähler auf seinem letzten, freien Wert, in Rust sagt es ein Merker. Tests in allen drei Sprachen versuchen es.
+- **Wer überschreibt:** In TypeScript und Rust, wer die Verbindung schließt; in Go jede Richtung am Ende ihres Lesers oder Schreibers, damit niemand
+  mitten in einer Nachricht den Schlüssel verliert. Über QUIC geht der Schlüssel eines Streams mit dem Stream.
+- **Kein falscher Eintrag im Protokoll:** Eine Nachricht, die beim Schließen schon gelesen war, lässt sich nicht mehr entschlüsseln. Das ist kein
+  Fehler der Gegenseite und steht darum nicht als `transport` im Audit-Log.
+- **Go:** `flynn/noise` und `x/crypto` halten ihre Schlüssel in privaten Feldern. `wipe.go` findet sie über ihren Namen (`reflect`, ohne `unsafe`).
+  Ändert ein Update einen Namen, wird wieder nur losgelassen, und `TestKeysWiped` schlägt an.
+- **Rust:** `chacha20poly1305` überschreibt mit seiner Funktion `zeroize` den Schlüssel selbst; kein neues Paket. Die Schlüssel liegen in einer Box,
+  damit beim Verschieben keine Kopie bleibt. `snow` bekommt am Ende Nullen als neuen Schlüssel. Sein `ck` bleibt wie bei ES2 liegen.
 
 Alte und neue Knoten verstehen sich; auf der Leitung hat sich nichts geändert.
 

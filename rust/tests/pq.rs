@@ -325,12 +325,12 @@ async fn vectors() {
             "ok" => {
                 let c = r.unwrap();
                 assert_eq!(
-                    hex::encode(c.transport.k1),
+                    hex::encode(c.transport.k1.as_slice()),
                     v["k1_pq"].as_str().unwrap(),
                     "{name}"
                 );
                 assert_eq!(
-                    hex::encode(c.transport.k2),
+                    hex::encode(c.transport.k2.as_slice()),
                     v["k2_pq"].as_str().unwrap(),
                     "{name}"
                 );
@@ -376,12 +376,12 @@ async fn vectors() {
         if outcome == "ok" {
             let c = r.unwrap();
             assert_eq!(
-                hex::encode(c.transport.k1),
+                hex::encode(c.transport.k1.as_slice()),
                 v["k1_pq"].as_str().unwrap(),
                 "{name}"
             );
             assert_eq!(
-                hex::encode(c.transport.k2),
+                hex::encode(c.transport.k2.as_slice()),
                 v["k2_pq"].as_str().unwrap(),
                 "{name}"
             );

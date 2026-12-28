@@ -182,7 +182,7 @@ func natMethods(hs HandshakeConfig, d *dialbacks, quic bool) []ServiceMethod {
 			if err != nil {
 				return false, nil
 			}
-			sc.Conn.Close()
+			closeConn(sc)
 			return true, nil
 		}},
 	}

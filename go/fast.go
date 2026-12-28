@@ -62,7 +62,9 @@ func startFast(c *RPCConn) {
 	c.fast.calls = map[uint64]*callEntry{}
 	c.fast.wake = make(chan struct{}, 1)
 	c.fast.datagrams = q.conn.ConnectionState().SupportsDatagrams.Remote
-	go readDatagrams(c, NewDatagramOpener(q.recv))
+	if _, recv, err := quicKeys(q); err == nil {
+		go readDatagrams(c, NewDatagramOpener(recv))
+	}
 }
 
 // tellFast says once which methods take fast data, as soon as the other side may use one of them.
@@ -219,8 +221,12 @@ func queueDatagram(c *RPCConn, d *datagram) {
 	c.fast.waiting = append(c.fast.waiting, d)
 	c.last = time.Now() // the connection is in use (9.2)
 	if !c.fast.sending {
+		key, _, err := quicKeys(c.SC.Streams)
+		if err != nil {
+			return // the connection has ended
+		}
 		c.fast.sending = true
-		go sendDatagrams(c, NewDatagramSealer(c.SC.Streams.send))
+		go sendDatagrams(c, NewDatagramSealer(key))
 	}
 	select {
 	case c.fast.wake <- struct{}{}:
@@ -251,6 +257,7 @@ func nextDatagram(c *RPCConn) []byte {
 // sendDatagrams is the way out. quic-go takes a few and then waits for the network; meanwhile newer items
 // take the place of older ones.
 func sendDatagrams(c *RPCConn, s *DatagramSealer) {
+	defer endSealer(s)
 	for {
 		frame := nextDatagram(c)
 		if frame == nil {
@@ -277,6 +284,7 @@ func sendDatagrams(c *RPCConn, s *DatagramSealer) {
 
 // readDatagrams takes those of the other side, after its first message on the first stream (SPEC 5.6).
 func readDatagrams(c *RPCConn, o *DatagramOpener) {
+	defer endOpener(o)
 	select {
 	case <-c.live:
 	case <-c.done:
