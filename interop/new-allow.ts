@@ -71,7 +71,17 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 	const until = async (what: string, ready: () => boolean | Promise<boolean>) => {
 		for (const end = Date.now() + 90_000; !(await ready()); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) throw new Error(`allow: ${what}\n${lines.slice(-30).join("\n")}`);
 	};
-	const started = (s: Service, from: number) => until(`${s.name} does not start`, () => lines.slice(from).some((l) => l.startsWith(s.name) && l.includes("Listening on")));
+	const changed = (l: string) => l.includes("changed, building again");
+	/**
+	 * A start of `s` counts once `dev` has said after `from` that it builds. The node listens and answers before
+	 * its line "Listening on" is there, so without that it could be the line of the start before (PLANUNG CI28).
+	 */
+	const started = (s: Service, from: number) =>
+		until(`${s.name} does not start`, () => {
+			const own = lines.slice(from).filter((l) => l.startsWith(s.name));
+			const built = own.findIndex((l) => /building .*…$/.test(l));
+			return built >= 0 && own.slice(built).some((l) => l.includes("Listening on"));
+		});
 	/** The answer of `ask`, or "refused …" with the message. */
 	const ask = (s: Service) => alligator("node", "call", `${s.name}.ask`, "Anna", "--node", s.settings).then((o) => o.trim(), (e: Error) => `refused: ${e.message}`);
 	const answers = (s: Service) => until(`${s.name} gets no answer from ${next(s).name}`, async () => (await ask(s)).endsWith(', Anna!"'));
@@ -102,7 +112,7 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 	// it reads the new token while it runs (PLANUNG SA2)
 	const running = lines.length;
 	await answers(s);
-	if (lines.slice(running).some((l) => l.startsWith(s.name) && l.includes("Listening on"))) throw new Error(`allow: ${s.name} started again for its new token`);
+	if (lines.slice(running).some((l) => l.startsWith(s.name) && changed(l))) throw new Error(`allow: ${s.name} started again for its new token\n${lines.slice(-30).join("\n")}`);
 
 	// deny, first while all of them run
 	const copies = mkdtempSync(join(tmpdir(), "alligator-allow-"));
@@ -160,7 +170,7 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 
 		// a new key of the network without the first service (PLANUNG GS.4): the others go on, it reaches
 		// nobody and nobody calls it; admitted again it does. None of them starts again for it
-		const starts = () => lines.filter((l) => l.includes("Listening on")).length;
+		const starts = () => lines.filter(changed).length;
 		const before = starts();
 		const apart = services.filter((x) => x === s || next(x) === s);
 		await alligator("network", "renew", "--exclude", s.name);

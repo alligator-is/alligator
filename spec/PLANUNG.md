@@ -1512,6 +1512,12 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   „Fast data“ (0.187) sind es am selben Knoten elf Verbindungen hintereinander, erlaubt sind zehn in der Sekunde (9.2). Nach drei der falschen wartet der Knoten zufällig 0 bis 1 s (4);
   nur wenn alle drei Zeiten kurz sind, passen die elf in eine Sekunde. Nachgestellt mit elf schnellen: jedes Mal dieselbe Meldung, mit einer Pause davor nie. Die Prüfung wartet jetzt vor der
   richtigen Verbindung 1,1 s. Der Knoten verhält sich wie vorgesehen, an den Bibliotheken ändert sich nichts.
+- **CI28 Nach dem Push von `8e4f1f33` eine Prüfung rot, `interop/new.ts`, „svc-rust started again for its new token“ (2026-12-28):** Der Service nahm sein neues Token wie vorgesehen im Lauf auf. Die Prüfung
+  hatte einen Start falsch gezählt: Ein Rust-Service lauscht und antwortet, kurz bevor er „Listening on“ ausgibt. Kam diese Zeile des vorigen Starts spät, galt sie als die des nächsten, und der wirkliche
+  Neustart danach als einer wegen des Tokens. Ein Start zählt jetzt erst, wenn `alligator dev` davor gemeldet hat, dass es baut.
+  Beim Nachstellen gefunden, ein Fehler im Befehl: `node call` ohne Zulassung über QUIC wartete zweimal die Frist ab (zusammen 20 s) und sagte dann `421`, der Knoten schließe gerade. Der Knoten hatte die
+  Verbindung geschlossen, die Frage nach dem Manifest endete mit `502`, und erst der Aufruf danach bekam `421` (5.6). Über TCP stand da immer schon `502` und „nicht zugelassen“. Jetzt meldet der Befehl das
+  auch über QUIC, nach einer Frist (Test in `cli/tests/node_quic.rs`). Die Bibliotheken betrifft es nicht, dort endet der Aufruf schon mit dem Fehler des Manifests.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

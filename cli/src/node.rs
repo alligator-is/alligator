@@ -20,8 +20,8 @@ use alligator::identity::{create_identity, peer_id_text};
 use alligator::multiaddr::multiaddr_text;
 use alligator::node::write_private;
 use alligator::rpc::{
-    CallError, RpcConn, close_rpc_gracefully, describe_in, invoke_name, remote_manifest,
-    stream_recv, stream_result,
+    CODE_CONNECTION_LOST, CallError, RpcConn, close_rpc_gracefully, describe_in, invoke_name,
+    remote_manifest, stream_recv, stream_result,
 };
 use alligator::text::trim_text;
 use serde_json::Value as J;
@@ -723,6 +723,13 @@ fn call_once(a: &Args, io: &mut Io, again: &mut bool) -> R<()> {
     let input = stream_input(a)?;
     let out = one(a, "out")?;
     with_node(a, io, async |c, _, io| {
+        // lost already with the first question: usually not admitted. Over QUIC the call after it would only
+        // get 421, as if the node was just closing (SPEC 5.6, PLANUNG CI28)
+        if let Err(e) = remote_manifest(c).await
+            && e.code == CODE_CONNECTION_LOST
+        {
+            return Err(call_failed(&m, e));
+        }
         let kind = kind_of(std::slice::from_ref(c), &m).await;
         *again = kind == alligator::manifest::KIND_CALL;
         until_ctrl_c(&m, run_method(io, Via::Conn(c), &m, kind, args, input, out)).await

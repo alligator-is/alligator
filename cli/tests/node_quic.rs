@@ -80,7 +80,11 @@ fn node(dir: &Path) -> (Running, String, String) {
         &[&init[..], &["--listen", &listen, "--dir", "n"]].concat(),
     );
     let invite = json!({"groups": ["chat"], "confirm": false});
-    change(dir, "n", json!({"mdns": false, "invite": invite}));
+    change(
+        dir,
+        "n",
+        json!({"mdns": false, "invite": invite, "limits": {"admissionS": 1}}),
+    );
     let mut child = command(dir, &["run", "n/node.json"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -127,6 +131,21 @@ fn commands_reach_a_node_over_quic_alone() {
         assert!(out.starts_with(&format!("{me} in 127.0.0.1:")), "{out}");
         assert!(out.ends_with(" open=1 over=quic"), "{out}");
     }
+}
+
+/// Without a token the node closes the connection after its deadline. The command says that over QUIC too, not
+/// that the node is just closing, and does not wait for a second one (PLANUNG CI28).
+#[test]
+fn a_call_without_a_token_says_not_admitted_over_quic() {
+    let d = temp_dir();
+    let dir = d.0.as_path();
+    let (_node, peer, addr) = node(dir);
+    ok(dir, &["node", "init", "--app-key", "test", "--dir", "b"]);
+    change(dir, "b", json!({"mdns": false}));
+    let to = ["--peer", &peer, "--addr", &addr, "--as", "b/node.json"];
+    let (code, _, err) = run(dir, &[&["node", "call", "x.hello"][..], &to].concat());
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("502") && err.contains("not admitted"), "{err}");
 }
 
 /// With a stopped node the command dials as the node would: over QUIC unless its `connect` says no.
