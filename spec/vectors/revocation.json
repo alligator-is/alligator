@@ -257,7 +257,7 @@
 			},
 			{
 				"add": "s2b",
-				"expect": "known"
+				"expect": "conflict"
 			},
 			{
 				"add": "foreign",

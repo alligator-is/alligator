@@ -8,8 +8,9 @@ use alligator::forward::FORWARD_OPEN;
 use alligator::identity::Profile;
 use alligator::issue::{
     DEFAULT_KDF, Grant, IssueError, MAX_TOKEN_DAYS, Restriction, Root, attenuate_token,
-    create_root, decrypt_root_file, encrypt_root_file, grant_code, inspect_token, issue_code,
-    revoke_logged, token_expiry,
+    create_revocation_log, create_root, decrypt_root_file, encrypt_root_file, grant_code,
+    inspect_token, issue_code, restore_revocation_log, revocation_log_path, revoke_logged,
+    token_expiry,
 };
 use alligator::peers::is_peer_name;
 use alligator::roots::{
@@ -33,6 +34,19 @@ const DEFAULT_ROOT_FILE: &str = "root.root";
 /// Errors of the library keep their (English) text.
 pub(crate) fn iss(e: IssueError) -> Fail {
     text(e.message)
+}
+
+/// Like [`iss`], for the list of revocations next to a root file.
+pub(crate) fn log_fail(e: IssueError, root_file: &Path) -> Fail {
+    let path = revocation_log_path(root_file);
+    match e.code {
+        "log-missing" => fail(
+            "revocationLogMissing",
+            p!("path" => path.display(), "file" => root_file.display()),
+        ),
+        "log-exists" => fail("exists", p!("path" => path.display())),
+        _ => iss(e),
+    }
 }
 
 fn root_path(a: &Args, io: &Io) -> R<std::path::PathBuf> {
@@ -133,6 +147,7 @@ pub(crate) fn create_root_file(path: &std::path::Path, profile: Profile, io: &mu
     let root = create_root(&io.random(32), profile).map_err(iss)?;
     let file = encrypt_root_file(&root, &pass, DEFAULT_KDF).map_err(iss)?;
     write_new(path, &file, true)?;
+    create_revocation_log(path).map_err(iss)?;
     let id = root_id_text(&root.root_id);
     let mut id_path = path.as_os_str().to_os_string();
     id_path.push(".id");
@@ -158,6 +173,51 @@ fn root_show(a: &Args, io: &mut Io) -> R<()> {
         &p!("id" => root_id_text(&root.root_id)),
     ));
     Ok(())
+}
+
+/// `root revocations`: brings back the list of what this root has revoked, from the nodes that know it,
+/// or begins one for a root that has never revoked anything (SPEC 11.3, PLANUNG RE5).
+fn root_revocations(a: &Args, io: &mut Io) -> R<()> {
+    let from = many(a, "from");
+    if flag(a, "new") != from.is_empty() || !a.positional.is_empty() {
+        return Err(fail("usageRootRevocations", p!()));
+    }
+    let path = root_path(a, io)?;
+    if from.is_empty() {
+        if !path.exists() {
+            return Err(fail("rootFileMissing", p!("path" => path.display())));
+        }
+        return create_revocation_log(&path).map_err(|e| log_fail(e, &path));
+    }
+    let root = open_root_file(&path, io)?;
+    let mut stored = Vec::new();
+    let mut nodes = Vec::new();
+    for f in &from {
+        let mut file = io.path(f);
+        if file.extension().is_some_and(|x| x == "json") {
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            file = dir.join("revocations").join(to_hex(&root.root_id));
+            nodes.push(dir);
+        }
+        stored.push(std::fs::read(&file).map_err(|e| text(format!("{}: {e}", file.display())))?);
+    }
+    let done = restore_revocation_log(&root, &path, &stored).map_err(|e| log_fail(e, &path))?;
+    let log = revocation_log_path(&path);
+    io.err(&msg(
+        io.lang,
+        "revocationLogRestored",
+        &p!("n" => done.entries, "path" => log.display()),
+    ));
+    for (seq, entry) in &done.renewed {
+        let out = path.with_file_name(format!("revocation-{seq}.rev"));
+        std::fs::write(&out, entry).map_err(text)?;
+        io.err(&msg(
+            io.lang,
+            "revocationRenumbered",
+            &p!("seq" => seq, "path" => out.display()),
+        ));
+    }
+    store_in_nodes(io, &root, &path, &nodes)
 }
 
 fn token_issue(a: &Args, io: &mut Io) -> R<()> {
@@ -326,7 +386,7 @@ fn token_revoke(a: &Args, io: &mut Io) -> R<()> {
             return Ok(());
         }
         Err(e) if e.code == "already-revoked" => return Err(fail("alreadyRevoked", p!())),
-        Err(e) => return Err(iss(e)),
+        Err(e) => return Err(log_fail(e, &path)),
     };
     let until_text = if until == 0 {
         msg(io.lang, "forever", &p!())
@@ -395,6 +455,7 @@ pub fn root_command(group: &str, cmd: &str) -> Option<fn(&Args, &mut Io) -> R<()
     Some(match (group, cmd) {
         ("root", "init") => root_init,
         ("root", "show") => root_show,
+        ("root", "revocations") => root_revocations,
         ("token", "issue") => token_issue,
         ("token", "show") => token_show,
         ("token", "attenuate") => token_attenuate,

@@ -201,11 +201,13 @@ type Relay = { port: number; retries: number; answered: Map<number, number>; clo
 async function relay(to: number, silent: boolean, pass = (send: () => void) => send()): Promise<Relay> {
 	const front = await udp();
 	const ways = new Map<number, Promise<Socket>>();
+	let open = true; // a packet that `pass` delays may come up after the end
 	const r: Relay = {
 		port: front.address().port,
 		retries: 0,
 		answered: new Map(),
 		close: () => {
+			open = false;
 			front.close();
 			for (const w of ways.values()) void w.then((s) => s.close());
 		},
@@ -215,13 +217,13 @@ async function relay(to: number, silent: boolean, pass = (send: () => void) => s
 		back.on("message", (m) => {
 			if (m[0]! >> 4 === 0xf) r.retries++;
 			else if (!r.answered.has(from)) r.answered.set(from, performance.now());
-			if (!silent) pass(() => front.send(m, from, "127.0.0.1"));
+			if (!silent) pass(() => open && front.send(m, from, "127.0.0.1"));
 		});
 		return back;
 	};
 	front.on("message", (m, { port }) => {
 		if (!ways.has(port)) ways.set(port, way(port));
-		void ways.get(port)!.then((s) => pass(() => s.send(m, to, "127.0.0.1")));
+		void ways.get(port)!.then((s) => pass(() => open && s.send(m, to, "127.0.0.1")));
 	});
 	return r;
 }

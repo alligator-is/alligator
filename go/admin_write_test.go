@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net"
 	"os"
@@ -442,7 +443,8 @@ func TestRootScopes(t *testing.T) {
 	}
 	w.stop()
 	again := startWriteNode(t, dir)
-	c9 := dialSeed(t, again.tn, again.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4), `right("echo");`)})
+	week := fmt.Sprintf(`right("echo"); check if time($t), $t < %s;`, time.Now().Add(5*24*time.Hour).UTC().Format(time.RFC3339))
+	c9 := dialSeed(t, again.tn, again.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4), week)})
 	if c := callCode(c9, "echo", "y"); c != CodeForbidden {
 		t.Fatal("no prefixes: no rights", c)
 	}

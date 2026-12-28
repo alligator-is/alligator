@@ -32,10 +32,11 @@ export const REVOCATION_ANSWER_MS = 30_000;
 const CLOCK_SLACK_S = 300;
 
 /**
- * Result of storing an entry: `ok`, `known` (this `seq` is already present), `expired`,
+ * Result of storing an entry: `ok`, `known` (already present), `conflict` (this `seq` is already
+ * present for another revocation: the root has lost its list, PLANUNG RE5), `expired`,
  * `root` (root not configured) or `invalid`.
  */
-export type RevocationResult = "ok" | "known" | "expired" | "root" | "invalid";
+export type RevocationResult = "ok" | "known" | "conflict" | "expired" | "root" | "invalid";
 
 /**
  * Revocation state of one root: its ID and ML-DSA key, the highest `seq` seen, the gapless
@@ -241,7 +242,8 @@ function addToRoot(root: RevocationRoot, entry: Uint8Array, now: Date): { result
 	} catch {
 		return { result: "invalid" };
 	}
-	if (root.entries.has(r.seq)) return { result: "known", revocation: r };
+	const old = root.entries.get(r.seq);
+	if (old) return { result: equalBytes(old.r.revocationId, r.revocationId) ? "known" : "conflict", revocation: r };
 	root.maxSeq = Math.max(root.maxSeq, r.seq);
 	if (expired(r, now)) {
 		dropSeq(root, r.seq, now);

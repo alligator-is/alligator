@@ -32,7 +32,7 @@ import { openStream, streamResult, items } from "./stream.ts";
  * so a client without them, the browser (WS21), loads none of their files.
  */
 export type RpcParts = {
-	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "peerTokenCount" | "addToken" | "revoke" | "forgetRevoked" | "rootPqKeyOf">;
+	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "tokenAdmits" | "addToken" | "revoke" | "forgetRevoked" | "rootPqKeyOf">;
 	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pruneRevocations" | "refetchAfterClock" | "revocationsSince" | "revokedIds">;
 	audit?: Pick<typeof AuditFns, "audit">;
 	lookup?: Pick<typeof LookupFns, "lookupAnswer" | "lookupArgs" | "lookupConnClosed" | "lookupConnOpened">;
@@ -149,7 +149,7 @@ export function startAccess(c: RpcConn): void {
 		c.admitExpire = () => {
 			c.helloLoading = false;
 			if (admissible(a, c.peer!)) return admit(c);
-			if (c.sc.initiator) return refuse(c); // own connection: stays open, CALLs get 403
+			if (c.sc.initiator || c.refused) return refuse(c); // own connection: stays open, CALLs get 403
 			auditConn(c, "rejected", "admission");
 			closeRpc(c);
 		};
@@ -171,9 +171,22 @@ export function startAccess(c: RpcConn): void {
 		await loadTokens(c, refs);
 		c.helloLoading = false;
 		if (admissible(a, c.peer!)) admit(c);
+		else if (c.refused) refuse(c);
 		if (c.admitted && c.admitTimer) clearTimeout(c.admitTimer);
 		flushPending(c);
 	});
+}
+
+/**
+ * Before each call: a peer whose last token was revoked or has ended is no longer admitted (8.10, PLANUNG
+ * RE2). The connection stays open, for calls of this node may run over it, and the peer gets 403 until it
+ * presents a token that holds; only `$revocations` goes on, for everybody has to hear of them.
+ */
+export function lapseAdmission(c: RpcConn): void {
+	if (!c.admitted || !c.admitExpire || c.closed || admissible(c.access!, c.peer!)) return;
+	c.admitted = false;
+	c.refused = c.lapsed = true;
+	auditConn(c, "rejected", "admission");
 }
 
 /** Runs `f`, which may admit the peer: until its end the waiting calls of a peer that goes away stay. */
@@ -228,11 +241,11 @@ export async function fetchTokens(c: RpcConn): Promise<void> {
 }
 
 /**
- * Admitted (8.10): with a token, or as a known peer of the invitations (PLANUNG IG9: the
+ * Admitted (8.10): with a token that has not ended, or as a known peer of the invitations (PLANUNG IG9: the
  * inviting node and its own devices, own devices), then without rights.
  */
 function admissible(a: Access, peer: Uint8Array): boolean {
-	return part("access").peerTokenCount(a.authorizer, peer) > 0 || (a.known?.has(toHex(peer)) ?? false);
+	return part("access").tokenAdmits(a.authorizer, peer) || (a.known?.has(toHex(peer)) ?? false);
 }
 
 /** Longest rest of the admission deadline during `$invite` (EL12, confirmation by a human). */
@@ -241,7 +254,7 @@ export const INVITE_REST_MS = 120_000;
 /** The admission deadline rests while `$invite` or the connection of a guest runs (EL12, RF2), at most `ms`; of several the longest counts. */
 function restAdmission(c: RpcConn, ms: number): void {
 	c.resting++;
-	if (c.admitted || !c.admitExpire || c.admitDeadline === undefined) return;
+	if (c.admitted || c.refused || !c.admitExpire || c.admitDeadline === undefined) return;
 	const until = Date.now() + ms;
 	if (c.admitRest === undefined) {
 		if (c.admitTimer) clearTimeout(c.admitTimer);

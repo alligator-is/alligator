@@ -24,9 +24,10 @@ use crate::rpc::{
     mark_received, own_id, rpc_closed, step_done, step_encoded, step_entry, step_locked,
 };
 use crate::rpc_access::{
-    Right, audit_call, guest_from, invite_answer, lookup_handler, may_fetch, present_answer,
-    refuse_right, revocations_answer, right_to, right_to_load, runs_unadmitted, token_answer,
+    Right, audit_call, guest_from, invite_answer, lapse_admission, lookup_handler, may_fetch,
+    present_answer, refuse_right, revocations_answer, right_to, runs_unadmitted, token_answer,
 };
+use crate::rpc_rights::{RightWatch, is_watched, right_ends, right_now, rights_version};
 use crate::rpc_service::{
     Call, CallError, Handler, Input, Output, Service, call_error, handler, handler_kind,
     sendable_code, stream_handler,
@@ -241,6 +242,7 @@ pub(crate) fn handle_call(
         send_all(c, l, &[Frame::Error { id, code, message }]);
         true
     };
+    lapse_admission(c);
     // asked before the lock of the connection; token_answer asks again
     let shown = method == METHOD_TOKEN && may_fetch(c, &args);
     let reject = {
@@ -268,7 +270,8 @@ pub(crate) fn handle_call(
         let open_method = (method == METHOD_TOKEN && shown)
             || method == METHOD_PRESENT
             || method == METHOD_PING
-            || method == METHOD_INVITE;
+            || method == METHOD_INVITE
+            || (method == METHOD_REVOCATIONS && st.lapsed);
         // a relay with guests answers them without admission, once their tokens are loaded (RF2)
         let open = st.admitted || runs_unadmitted(c, method);
         if !full && st.refused && !open && !open_method {
@@ -360,13 +363,8 @@ pub(crate) fn handle_call(
     {
         return refused(CODE_BAD_REQUEST, None); // CALL to kind 4: 400 (SPEC 6.2)
     }
-    let right = if method < FIRST_APP_METHOD_ID || crate::invites::is_free_method(&name) {
-        Right::Allow // free methods: every admitted peer (12.2, EL17)
-    } else if crate::load::is_load_method(&name) {
-        right_to_load(c, &name, handler_kind(&h))
-    } else {
-        right_to(c, &name, handler_kind(&h), &args)
-    };
+    let version = rights_version(c);
+    let right = right_now(c, method, &name, handler_kind(&h), &args);
     // with the right it is no guest
     let guest = match (right, guest_from(c, method)) {
         (Right::Allow, _) => None,
@@ -383,6 +381,15 @@ pub(crate) fn handle_call(
     }
     audit_call(c, &name);
     let name2 = name.clone();
+    let watched =
+        right == Right::Allow && matches!(h, Handler::Stream(..)) && is_watched(c, method, &name);
+    let watch = watched.then(|| RightWatch {
+        method,
+        name: name.clone(),
+        kind: handler_kind(&h),
+        args: args.clone(),
+        version,
+    });
     let call = Call {
         peer: c.peer.clone(),
         method: name,
@@ -463,15 +470,23 @@ pub(crate) fn handle_call(
     let c2 = c.clone();
     tokio::spawn(async move {
         let mut inner = inner;
-        let joined = match deadline {
-            None => (&mut inner).await,
-            Some(d) => match tokio::time::timeout(d, &mut inner).await {
-                Ok(j) => j,
-                Err(_) => {
-                    inner.abort(); // too long: cancelled, ERROR 504 (SPEC 4)
-                    Ok(Err(call_error(CODE_TIMEOUT, None)))
-                }
-            },
+        let too_long = async {
+            match deadline {
+                None => std::future::pending().await,
+                Some(d) => tokio::time::sleep(d).await,
+            }
+        };
+        let joined = tokio::select! {
+            biased;
+            j = &mut inner => j,
+            _ = too_long => {
+                inner.abort(); // cancelled, ERROR 504 (SPEC 4)
+                Ok(Err(call_error(CODE_TIMEOUT, None)))
+            }
+            _ = right_ends(&c2, watch) => {
+                inner.abort(); // the caller may no longer call it (8.8)
+                Ok(Err(call_error(CODE_FORBIDDEN, None)))
+            }
         };
         let res = match joined {
             Ok(r) => r,
@@ -573,6 +588,7 @@ pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
     let Some((name, Handler::Notify(f))) = c.service.handlers.get(&method).cloned() else {
         return;
     };
+    lapse_admission(c);
     {
         let st = c.state.lock().unwrap();
         if !st.admitted || st.goaway_sent {

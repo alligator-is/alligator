@@ -43,6 +43,7 @@ const FLAGS: &[&str] = &[
     "stdio",
     "fast",
     "renew",
+    "new",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).
@@ -57,6 +58,7 @@ const OPTIONS: &[&str] = &[
     "exclude",
     "expires",
     "file",
+    "from",
     "group",
     "identity",
     "lang",

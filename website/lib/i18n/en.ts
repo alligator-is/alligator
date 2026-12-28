@@ -395,7 +395,7 @@ export const en = {
 				steps: [
 					{
 						title: "Create a root",
-						text: "`root init` asks for a passphrase and stores the root key encrypted in `my-net.root`; next to it, `my-net.root.id` holds the public root ID (`bq…`). Keep the passphrase: you need it to issue tokens.",
+						text: "`root init` asks for a passphrase and stores the root key encrypted in `my-net.root`; next to it, `my-net.root.id` holds the public root ID (`bq…`) and `my-net.root.revocations` the list of what it has revoked, empty for now. All three belong in the backup. Keep the passphrase: you need it to issue tokens.",
 					},
 					{
 						title: "Set up the node",

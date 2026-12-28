@@ -109,8 +109,8 @@ func TestTokenEndIsReported(t *testing.T) {
 	}})
 	b := findNode(t, 3, map[string]any{"connect": false}, `right("admin.status");`, RunOptions{})
 	const day = 24 * time.Hour
-	until := time.Unix(now.Unix(), 0).Add(20 * day)
-	putHeld(t, a, 2, heldUntil(`right("echo");`, now.Add(80*day)))
+	until := time.Unix(now.Unix(), 0).Add(15 * day)
+	putHeld(t, a, 2, `right("echo");`) // 30 days (nodeToken)
 	ref := putHeld(t, a, 2, heldUntil(`right("echo");`, until))
 	status := func() any {
 		t.Helper()
@@ -123,7 +123,7 @@ func TestTokenEndIsReported(t *testing.T) {
 	if got := status(); len(got.([]any)) != 0 {
 		t.Fatal(got)
 	}
-	later(20*day - TokenEndsSoon)
+	later(15*day - TokenEndsSoon)
 	eventually(t, "reported", func() bool { return len(reported()) > 0 })
 	time.Sleep(100 * time.Millisecond)
 	if got := reported(); len(got) != 1 || !bytes.Equal(got[0].Ref, ref) || !got[0].Until.Equal(until) || got[0].Peer != "" {
@@ -149,7 +149,7 @@ func TestMissingTokenIsTheReason(t *testing.T) {
 		want CallError
 	}{
 		{2, "", CallError{CodeConnectionLost, "this node has no token for this peer"}},
-		{4, heldUntil(`right("echo");`, time.Now().Add(-time.Hour)), CallError{CodeForbidden, "the token of this node for this peer has ended"}},
+		{4, heldUntil(`right("echo");`, time.Now().Add(-time.Hour)), CallError{CodeConnectionLost, "the token of this node for this peer has ended"}},
 	} {
 		a := findNode(t, x.seed, map[string]any{"connect": false}, x.code, RunOptions{})
 		_, err := NodeCall(context.Background(), a, b.PeerID, "echo", []any{"x"}, ConnectOptions{Addrs: [][]byte{addrOfNode(t, b)}})

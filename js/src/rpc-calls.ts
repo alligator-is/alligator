@@ -7,6 +7,7 @@ import type { AlligatorError } from "./errors.ts";
 import type { Newest } from "./fast.ts";
 import { stepCall, type CallEvent, type CallState, type CallStep } from "./callstate.ts";
 import type { RpcConn } from "./rpc.ts";
+import type { RightWatch } from "./rpc-rights.ts";
 import { callError } from "./rpc-service.ts";
 import { valueSize, releaseBytes } from "./goaway.ts";
 import { sendEncoded, sendFrame } from "./outbox.ts";
@@ -48,6 +49,8 @@ export type CallEntry = {
 	load?: boolean;
 	/** callee: cancel the handler */
 	ac?: AbortController;
+	/** a running stream whose right is asked for again (8.8) */
+	right?: RightWatch;
 	/** callee: longest wait for credits when sending (LB4); 0 = none */
 	sendTimeoutMs?: number;
 	/** callee: an own method for fast data (5.7) */

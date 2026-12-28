@@ -404,7 +404,7 @@ export const fr: Dict = {
 				steps: [
 					{
 						title: "Créer un root",
-						text: "`root init` demande une phrase secrète et enregistre la clé du root chiffrée dans `my-net.root` ; à côté, `my-net.root.id` contient l’ID public du root (`bq…`). Gardez la phrase secrète : il la faut pour émettre des jetons.",
+						text: "`root init` demande une phrase secrète et enregistre la clé du root chiffrée dans `my-net.root` ; à côté, `my-net.root.id` contient l’ID public du root (`bq…`) et `my-net.root.revocations` la liste de ses révocations, vide pour l’instant. Les trois fichiers vont dans la sauvegarde. Gardez la phrase secrète : il la faut pour émettre des jetons.",
 					},
 					{
 						title: "Créer le nœud",

@@ -130,7 +130,7 @@ for (const profile of ["classic", "pq"] as const) {
 		await until(() => redeemedBy(hd.dir, cId).length === 0, "H revokes C too");
 
 		// a report from a peer that is no own device: 403
-		assert.equal(await outcome(invoke(cl, 75, [cId])), `${CODE.forbidden} not an own device`);
+		assert.equal(await outcome(invoke(cl, 75, [cId])), `${CODE.forbidden}`, "C is no longer admitted");
 		assert.equal(await outcome(invoke(bToL, 76, [h.n.peerId])), `${CODE.forbidden} not an own device`);
 
 		// H is gone, and B's token is 45 minutes old: B renews at L (first H, then L), the new one comes from L's root
@@ -214,6 +214,6 @@ test("a revocation reaches the other device before its old token can be renewed 
 	const adminH = await client(t, { path: h.local }, "classic", h.n.peerId, seed(9));
 	assert.equal(await invokeName(adminH, "admin.invites.revoke", [inviteRecordId(r), guest]), 1);
 	await until(() => loadInviteDevices(h.dir).devices[0]!.todo.length === 0, "L was told");
-	assert.equal(await outcome(invoke(c, 66, [tokenRef(aged.token)])), `${CODE.forbidden} no redemption`);
+	assert.equal(await outcome(invoke(c, 66, [tokenRef(aged.token)])), `${CODE.forbidden}`, "no longer admitted");
 	assert.equal(await outcome(invokeName(c, "echo", [2])), `${CODE.forbidden}`);
 });

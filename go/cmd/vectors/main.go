@@ -263,6 +263,12 @@ func main() {
 	must(os.WriteFile(filepath.Join(dir, "token-precheck.json"), append(tout, '\n'), 0o644))
 	fmt.Println("vectors/token-precheck.json:", len(tf.Precheck), "cases")
 
+	te := tokenEndVectors()
+	teout, err := json.MarshalIndent(te, "", "  ")
+	must(err)
+	must(os.WriteFile(filepath.Join(dir, "token-end.json"), append(teout, '\n'), 0o644))
+	fmt.Println("vectors/token-end.json:", len(te.Tokens), "tokens")
+
 	pf := paddingVectors()
 	pout, err := json.MarshalIndent(pf, "", "  ")
 	must(err)

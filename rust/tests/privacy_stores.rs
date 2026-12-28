@@ -653,13 +653,13 @@ const STORES: &[(&str, &str)] = &[
     ("file invite_devices", "invites/devices: devices, reports"),
     ("file invite_records", "invites/<id>: invites"),
     ("file invites", "invites/root.seed: the node itself"),
-    (
-        "file issue",
-        "log of revocations next to a root key, not in the folder of a node",
-    ),
     ("file key_todo", "renewals.todo: renewals"),
     ("file node", "held/: the own tokens; <ref>.from: from"),
     ("file renewals_file", "renewals.key: renewals"),
+    (
+        "file revocation_log",
+        "log of revocations next to a root key, not in the folder of a node",
+    ),
     (
         "file revocations",
         "revocations/: revocations; roots/<id>.pq: keys of roots",

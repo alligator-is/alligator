@@ -590,7 +590,7 @@ const plans: Array<{ name: string; profile: Profile; roots: typeof rootA[]; toke
 			call("P1", "Contacts.list"), call("P1", "contacts list"), call("P2", "echo"), call("P2", "contacts.list"), call("P3", "echo"),
 			call("P1", "echo", later(30)), call("P1", "echo", later(61)),
 			add("P2", "basis"), call("P2", "contacts.list", later(120)),
-			// 8.5: A decision is valid for up to 60 s, even beyond the token's expiry.
+			// 8.5: A decision is kept for up to 60 s, but not beyond the end of the token (PLANUNG RE3).
 			call("P1", "echo", "2027-02-28T23:59:59Z"), call("P1", "echo", "2027-03-01T00:00:30Z"), call("P1", "echo", "2027-03-01T00:01:00Z"),
 		],
 	},

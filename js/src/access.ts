@@ -10,7 +10,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addToken, authorize, type Authorizer, forgetRevoked, peerTokenCount, removePeer, revoke, rootPqKeyOf, type TokenBundle, tokenRef } from "./authorizer.ts";
+import { addToken, authorize, type Authorizer, forgetRevoked, removePeer, revoke, rootPqKeyOf, tokenAdmits, type TokenBundle, tokenRef } from "./authorizer.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 
@@ -32,6 +32,7 @@ export type TokenStore = {
 
 import { bundleFromValue, bundleValue } from "./token.ts";
 import { installRpcParts } from "./rpc.ts";
+import { RIGHTS_ASK_MS, RIGHTS_LOOK_MS } from "./rpc-rights.ts";
 export { bundleFromValue, bundleValue, tokenRefsOf } from "./token.ts";
 
 /** Creates a store; with `dir`, existing files are read in by age. */
@@ -135,6 +136,9 @@ export type Access = {
 	mode: AccessMode;
 	store: TokenStore;
 	admissionMs: number;
+	/** How often a connection looks whether rights have changed, and when it asks in any case (8.8, 8.10). */
+	lookMs: number;
+	askMs: number;
 	/** open connections per peer (hex) */
 	conns: Map<string, number>;
 	/**
@@ -150,8 +154,8 @@ export type Access = {
  * Creates the access state of a node. Defaults: mode `closed`, a token store in memory,
  * `DEFAULT_ADMISSION_MS` until admission and `trustGroupsFrom` = all trusted roots.
  */
-export function createAccess(authorizer: Authorizer, o: { mode?: AccessMode; store?: TokenStore; admissionMs?: number; trustGroupsFrom?: Uint8Array[] | null } = {}): Access {
-	return { authorizer, mode: o.mode ?? "closed", store: o.store ?? createTokenStore(), admissionMs: o.admissionMs ?? DEFAULT_ADMISSION_MS, conns: new Map(), trustGroupsFrom: o.trustGroupsFrom ?? null };
+export function createAccess(authorizer: Authorizer, o: { mode?: AccessMode; store?: TokenStore; admissionMs?: number; lookMs?: number; askMs?: number; trustGroupsFrom?: Uint8Array[] | null } = {}): Access {
+	return { authorizer, mode: o.mode ?? "closed", store: o.store ?? createTokenStore(), admissionMs: o.admissionMs ?? DEFAULT_ADMISSION_MS, lookMs: o.lookMs ?? RIGHTS_LOOK_MS, askMs: o.askMs ?? RIGHTS_ASK_MS, conns: new Map(), trustGroupsFrom: o.trustGroupsFrom ?? null };
 }
 
 /** A connection of the peer is open. */
@@ -172,4 +176,4 @@ export function accessClosed(a: Access, peer: Uint8Array): void {
 }
 
 // the call layer reaches access and authorizer only through here (WS21)
-installRpcParts({ access: { accessOpened, accessClosed, storeGet, storePut, authorize, peerTokenCount, addToken, revoke, forgetRevoked, rootPqKeyOf } });
+installRpcParts({ access: { accessOpened, accessClosed, storeGet, storePut, authorize, tokenAdmits, addToken, revoke, forgetRevoked, rootPqKeyOf } });

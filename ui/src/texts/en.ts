@@ -647,6 +647,7 @@ export const EN: Record<string, string> = {
 	"error.expiryMax": "Valid for at most {days} days",
 	"error.blockMissing": "The token has no block {n}",
 	"error.alreadyRevoked": "Already revoked",
+	"error.revocationLogMissing": "The list of what this master key has revoked is missing: {path}. Without it the nodes do not take the new revocation. Get it back from a backup, or from a node with “alligator root revocations”.",
 	"error.keyOtherRoot": "This master key does not manage the network of this node.",
 	"error.keyOwnNode": "This is the node itself: it cannot exclude itself.",
 	"error.keyTooOften": "Renewed too often: wait until the next key applies.",

@@ -232,7 +232,7 @@ async fn a_missing_token_is_the_reason() {
         (
             4,
             vec![old],
-            CODE_FORBIDDEN,
+            CODE_CONNECTION_LOST,
             "the token of this node for this peer has ended",
         ),
     ] {

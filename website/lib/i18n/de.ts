@@ -402,7 +402,7 @@ export const de: Dict = {
 				steps: [
 					{
 						title: "Einen Root anlegen",
-						text: "`root init` fragt nach einer Passphrase und legt den Root-Schlüssel verschlüsselt in `my-net.root` ab; daneben steht in `my-net.root.id` die öffentliche Root-ID (`bq…`). Behalte die Passphrase: Du brauchst sie, um Tokens auszustellen.",
+						text: "`root init` fragt nach einer Passphrase und legt den Root-Schlüssel verschlüsselt in `my-net.root` ab; daneben steht in `my-net.root.id` die öffentliche Root-ID (`bq…`) und in `my-net.root.revocations` die Liste seiner Widerrufe, noch leer. Alle drei gehören in die Sicherung. Behalte die Passphrase: Du brauchst sie, um Tokens auszustellen.",
 					},
 					{
 						title: "Den Knoten einrichten",

@@ -304,8 +304,11 @@ pub(crate) struct State {
     reader: Option<AbortHandle>,
     /// closed mode: peer admitted (8.10)
     pub(crate) admitted: bool,
-    /// own outgoing connection after the deadline without admission: CALLs get 403 (8.10)
+    /// CALLs get 403 (8.10): own outgoing connection after the deadline without admission, or the
+    /// peer lost its last token
     pub(crate) refused: bool,
+    /// was admitted and has lost its last token since (8.10)
+    pub(crate) lapsed: bool,
     /// CALLs held back before admission or during `hello_load`, with what arrived for them
     pub(crate) pending: Vec<WaitingCall>,
     /// tokens from the HELLO are still being loaded (8.7); CALLs wait, at most until the deadline
@@ -496,6 +499,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             reader: None,
             admitted,
             refused: false,
+            lapsed: false,
             pending: Vec::new(),
             hello_load: false,
             admit_deadline: None,

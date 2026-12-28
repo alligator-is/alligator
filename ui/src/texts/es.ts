@@ -647,6 +647,7 @@ export const ES: Record<string, string> = {
 	"error.expiryMax": "Válido como máximo {days} días",
 	"error.blockMissing": "El permiso no tiene el bloque {n}",
 	"error.alreadyRevoked": "Ya revocado",
+	"error.revocationLogMissing": "Falta la lista de revocaciones de esta clave maestra: {path}. Sin ella, los nodos no aceptan la nueva revocación. Recupérala de una copia de seguridad, o de un nodo con «alligator root revocations».",
 	"error.keyOtherRoot": "Esta clave maestra no gestiona la red de este nodo.",
 	"error.keyOwnNode": "Es el propio nodo: no puede excluirse a sí mismo.",
 	"error.keyTooOften": "Renovada demasiadas veces: espera a que valga la próxima clave.",

@@ -404,7 +404,7 @@ export const it: Dict = {
 				steps: [
 					{
 						title: "Creare un root",
-						text: "`root init` chiede una passphrase e salva la chiave del root cifrata in `my-net.root`; accanto, `my-net.root.id` contiene l’ID pubblico del root (`bq…`). Conserva la passphrase: ti serve per emettere token.",
+						text: "`root init` chiede una passphrase e salva la chiave del root cifrata in `my-net.root`; accanto, `my-net.root.id` contiene l’ID pubblico del root (`bq…`) e `my-net.root.revocations` l’elenco delle sue revoche, per ora vuoto. Tutti e tre i file vanno nel backup. Conserva la passphrase: ti serve per emettere token.",
 					},
 					{
 						title: "Creare il nodo",

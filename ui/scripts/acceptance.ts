@@ -618,9 +618,12 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		const connected = t("network.connected", { to: "" })
 		await page(`A.until(() => [...document.querySelectorAll("[data-log-row=app]")].some((r) => r.innerText.includes(${q(connected)})), "app entry for a connect")`)
 		await page(`A.until(() => document.querySelector("[data-log-row=node]"), "node entries")`)
-		// the refused admin.roots.ls calls are in the nodes' logs as warnings
+		// in the nodes' logs as warnings: the refused admin.roots.ls calls, and that this app lost its access (8.10)
 		await page(`document.querySelector("[data-log-view] [data-level=warning]").click()`)
-		await page(`A.until(() => document.querySelector("[data-log-row=node]")?.innerText.includes(${q(t("log.kind.forbidden"))}), "refused call as a warning")`)
+		const inNodes = (kind: "log.kind.forbidden" | "log.kind.rejected", what: string) =>
+			page(`A.until(() => [...document.querySelectorAll("[data-log-row=node]")].some((r) => r.innerText.includes(${q(t(kind))})), ${q(what)})`)
+		await inNodes("log.kind.forbidden", "refused call as a warning")
+		await inNodes("log.kind.rejected", "lost access as a warning")
 		await helpShot(profile, "log")
 		const quiet = await page<number>(`[...document.querySelectorAll("[data-log-row]")].filter((r) => r.innerText.includes(${q(connected)})).length`)
 		assert.equal(quiet, 0, "infos hidden with the warnings filter")

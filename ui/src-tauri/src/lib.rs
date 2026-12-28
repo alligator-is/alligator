@@ -803,13 +803,24 @@ pub fn run() {
             let hidden = std::env::args().any(|a| a == autostart::AUTOSTART_ARG);
             // the app already running for this user takes over, also a link (deep link): two with the
             // same key would be in each other's way (RA14)
-            let link = deeplink::link_arg(std::env::args());
+            let given = deeplink::link_arg(std::env::args());
+            let handed = std::env::args().any(|a| a == deeplink::LINK_INPUT_ARG);
+            let link = match &given {
+                None if handed => deeplink::read_link(std::io::stdin()),
+                l => l.clone(),
+            };
             let wish = match &link {
                 Some(l) => deeplink::Wish::Link(l.clone()),
                 None if hidden => deeplink::Wish::Quiet,
                 None => deeplink::Wish::Show,
             };
             if deeplink::forward(&local_dir, &wish) {
+                std::process::exit(0);
+            }
+            // the list of programs shows the arguments as long as the app runs (RE7)
+            if let (Some(l), Ok(exe)) = (&given, std::env::current_exe())
+                && deeplink::start_again(&exe, std::env::args(), l).is_ok()
+            {
                 std::process::exit(0);
             }
             let links = Arc::new(Links::default());

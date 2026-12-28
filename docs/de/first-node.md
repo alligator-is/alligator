@@ -56,7 +56,7 @@ cargo install alligator-is-cli@2.0.0-alpha.3
 
 ### 1. Einen Root anlegen
 
-`root init` fragt nach einer Passphrase und legt den Root-Schlüssel verschlüsselt in `my-net.root` ab; daneben steht in `my-net.root.id` die öffentliche Root-ID (`bq…`). Behalte die Passphrase: Du brauchst sie, um Tokens auszustellen.
+`root init` fragt nach einer Passphrase und legt den Root-Schlüssel verschlüsselt in `my-net.root` ab; daneben steht in `my-net.root.id` die öffentliche Root-ID (`bq…`) und in `my-net.root.revocations` die Liste seiner Widerrufe, noch leer. Alle drei gehören in die Sicherung. Behalte die Passphrase: Du brauchst sie, um Tokens auszustellen.
 
 Terminal 1:
 

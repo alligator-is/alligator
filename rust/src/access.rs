@@ -210,6 +210,10 @@ pub struct Access {
     pub store: Mutex<TokenStore>,
     /// Deadline until admission.
     pub admission: Duration,
+    /// How often a node looks whether the right of a running stream has changed, and when it asks in
+    /// any case (8.8).
+    pub look: Duration,
+    pub ask: Duration,
     conns: Mutex<HashMap<Vec<u8>, usize>>,
     /// `trustGroupsFrom` of node.json (PLANUNG GZ6): roots whose tokens may confirm groups of
     /// peers; `None` = all trusted roots, empty = none.
@@ -243,6 +247,8 @@ pub fn create_access(
         open,
         store: Mutex::new(store),
         admission,
+        look: crate::rpc_rights::RIGHTS_LOOK,
+        ask: crate::rpc_rights::RIGHTS_ASK,
         conns: Mutex::new(HashMap::new()),
         trust_groups_from: Mutex::new(None),
         known: Mutex::default(),

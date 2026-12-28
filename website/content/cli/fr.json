@@ -16,6 +16,7 @@
 	"start the app (alligator-ui next to this program); manages nodes on this computer and over the network, keys stay in the app": "démarrer l’application (alligator-ui à côté de ce programme) ; gère les nœuds sur cet ordinateur et par le réseau, les clés restent dans l’application",
 	"create a root key; the file is encrypted with a passphrase, next to it <file>.id with the public root ID": "créer une clé root ; le fichier est chiffré par une phrase secrète, à côté <file>.id avec l’ID public du root",
 	"show root ID and profile (needs the passphrase)": "afficher l’ID du root et le profil (demande la phrase secrète)",
+	"get the list of what a root has revoked back from nodes if it is missing or incomplete; --new: begin an empty one (only if it has never revoked anything)": "récupérer depuis des nœuds la liste des révocations d’un root si elle manque ou est incomplète ; --new : en commencer une vide (seulement s’il n’a jamais rien révoqué)",
 	"issue a token for a peer (at most 90 days; in profile pq with a seal); with\n--forward <name>… instead of --right only for port forwarding to these targets": "émettre un jeton pour un pair (au plus 90 jours ; dans le profil pq avec un sceau) ; avec\n--forward <name>… au lieu de --right seulement pour la redirection de port vers ces cibles",
 	"check and show a token: blocks, expiry, seal, revocation IDs": "vérifier et afficher un jeton : blocs, expiration, sceau, ID de révocation",
 	"create a restricted copy (needs no root key)": "créer une copie restreinte (sans besoin de la clé root)",

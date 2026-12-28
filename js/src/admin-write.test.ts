@@ -29,8 +29,8 @@ const EXP = new Date(Date.now() + 30 * 86_400_000);
 const codeOf = (e: unknown) => (isCallError(e) ? e.callCode : undefined);
 const peerOf = (s: number) => createIdentity(seed(s), "classic").peerId;
 
-async function token(holder: number, g: Omit<Grant, "holder" | "expires">, r = root): Promise<TokenBundle> {
-	return await issueToken(r, { holder: peerOf(holder), ...g, expires: EXP });
+async function token(holder: number, g: Omit<Grant, "holder" | "expires">, r = root, expires = EXP): Promise<TokenBundle> {
+	return await issueToken(r, { holder: peerOf(holder), ...g, expires });
 }
 
 /** Raise the evaluation time limit: under the load of the whole suite 5 ms is not always enough (finding). */
@@ -265,7 +265,8 @@ test("scopes of roots (PLANUNG BR10): set, remove, 404, 400, add keeps an existi
 	assert.deepEqual(JSON.parse(JSON.stringify(((await invokeName(admin, "admin.config.get", [])) as { roots: Value }).roots)), [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["ops"], maxDays: 7 } }]);
 	s.stop();
 	const again = await start(t, dir);
-	assert.equal(await code(await dial(t, again, [await token(4, { rights: ["echo"] }, root9)], 4), "echo", ["y"]), CODE.forbidden, "no prefixes: no rights");
+	const week = await token(4, { rights: ["echo"] }, root9, new Date(Date.now() + 5 * 86_400_000));
+	assert.equal(await code(await dial(t, again, [week], 4), "echo", ["y"]), CODE.forbidden, "no prefixes: no rights");
 });
 
 /** admin.roots.info with CBOR maps as plain objects and IDs in text form. */

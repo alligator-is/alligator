@@ -230,7 +230,7 @@ async fn renew_last_third_same_groups_revoke_both() {
             invoke_name(&adm, "admin.invites.revoke", vec![t(&id)]).await,
             Ok(Value::Int(2))
         );
-        assert_eq!(renew(&conn, vec![]).await, "403 no redemption");
+        assert_eq!(renew(&conn, vec![]).await, "403", "no longer admitted");
         close_rpc(&cc);
         close_rpc(&adm);
         close_node(&a);

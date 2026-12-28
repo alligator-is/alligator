@@ -107,7 +107,7 @@ for (const profile of ["classic", "pq"] as const) {
 		t.after(() => closeRpc(adm));
 		const id = (await invokeName(adm, "admin.invites.ls", []) as Array<{ [k: string]: Value }>)[0]!["id"] as string;
 		assert.equal(await invokeName(adm, "admin.invites.revoke", [id]), 2);
-		assert.equal(await outcome(invoke(conn, RENEW, [])), `${CODE.forbidden} no redemption`);
+		assert.equal(await outcome(invoke(conn, RENEW, [])), `${CODE.forbidden}`, "no longer admitted");
 	});
 }
 

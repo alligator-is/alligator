@@ -468,8 +468,8 @@
             "time": "2027-03-01T00:00:30Z"
           },
           "expect": {
-            "allow": true,
-            "cached": true
+            "allow": false,
+            "cached": false
           }
         },
         {
@@ -482,7 +482,7 @@
           },
           "expect": {
             "allow": false,
-            "cached": false
+            "cached": true
           }
         }
       ]

@@ -171,6 +171,8 @@ struct StoredToken {
     weight: u64,
     /// Group facts of the authority block (PLANUNG GZ3); valid only after evaluation.
     groups: Vec<String>,
+    /// Unix second from which on it holds no more ([`token_end_of`]).
+    end: Option<i64>,
 }
 
 /// Groups of a token that passed evaluation, with its root (PLANUNG GZ5).
@@ -556,6 +558,7 @@ fn verify_token(
         uses_arg: symbols.iter().any(|s| s == "arg"),
         weight,
         groups,
+        end: crate::token_end::token_end_of(&t.token),
     })
 }
 
@@ -622,6 +625,32 @@ pub fn token_here(
 /// Number of tokens a peer has presented.
 pub fn peer_token_count(az: &Authorizer, peer: &[u8]) -> usize {
     az.peers.get(peer).map_or(0, Vec::len)
+}
+
+/// Does a token of the peer admit it (8.10, PLANUNG RE2)? One that has ended does not. For a root with
+/// `max_days` (8.12) it has to end within these days, in the form [`token_end_of`] reads. `now` in
+/// seconds since 1970.
+pub fn token_admits(az: &Authorizer, peer: &[u8], now: i64) -> bool {
+    az.peers.get(peer).into_iter().flatten().any(|t| {
+        if t.end.is_some_and(|e| e <= now) {
+            return false;
+        }
+        let root = az.roots.iter().find(|r| r.id == t.root);
+        match root.and_then(|r| r.scope.as_ref()?.max_days) {
+            None => true,
+            Some(days) => {
+                let latest = now + i64::from(days) * 86_400 + MAX_DAYS_GRACE_SECS;
+                t.end.is_some_and(|e| e <= latest)
+            }
+        }
+    })
+}
+
+/// Until when an answer from these tokens may be kept: not beyond the next one that ends (8.5, PLANUNG
+/// RE3).
+fn cache_until(list: &[StoredToken], now: i64) -> i64 {
+    let ends = list.iter().filter_map(|t| t.end).filter(|e| *e > now);
+    ends.fold(now + DECISION_CACHE_SECS, i64::min)
 }
 
 /// A call as the authorizer sees it (8.3); `now` in seconds since 1970 (UTC).
@@ -952,11 +981,12 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
         }
     });
     // Do not cache: tokens with `arg` (8.5) and denials due to a run limit.
+    let until = cache_until(list, c.now);
     if !list.iter().any(|t| t.uses_arg) && (allow || !limited) {
         if az.cache.len() >= MAX_DECISION_CACHE {
             az.cache.clear();
         }
-        az.cache.insert(key, (allow, c.now + DECISION_CACHE_SECS));
+        az.cache.insert(key, (allow, until));
     }
     Decision {
         allow,
@@ -1012,12 +1042,13 @@ pub fn peer_groups(
                     }
                 }
             });
+            let until = cache_until(az.peers.get(peer).map_or(&[], Vec::as_slice), now);
             if !limited {
                 if az.group_cache.len() >= MAX_DECISION_CACHE {
                     az.group_cache.clear();
                 }
                 az.group_cache
-                    .insert(peer.to_vec(), (entries.clone(), now + DECISION_CACHE_SECS));
+                    .insert(peer.to_vec(), (entries.clone(), until));
             }
             (entries, false)
         }

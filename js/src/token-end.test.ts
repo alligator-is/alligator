@@ -1,0 +1,148 @@
+/** Rights that end while a connection is open (SPEC 8.5, 8.8, 8.10, PLANUNG RE). */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { test } from "node:test";
+import { type Access, createAccess, tokenRefsOf } from "./access.ts";
+import { auditEntries, createAuditLog, type AuditLog } from "./audit.ts";
+import { addToken, authorize, createAuthorizer, revoke, tokenAdmits, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { authorityEnd, tokenEndOf } from "./biscuit.ts";
+import { fromHex } from "./bytes.ts";
+import { createIdentity } from "./identity.ts";
+import { serveNode } from "./limits.ts";
+import { KIND } from "./manifest.ts";
+import { createRoot, inspectToken, issueToken } from "./roots.ts";
+import { closeRpc, CODE, createService, describe, invokeName, isCallError, openStreamName, presentTokens, type RpcConn, serveRpc, streamRecv } from "./rpc.ts";
+import { connectHello } from "./transport.ts";
+
+type T = { after: (f: () => void) => void };
+const seed = (b: number) => new Uint8Array(32).fill(b);
+const client = createIdentity(seed(1), "classic").peerId;
+const server = createIdentity(seed(2), "classic").peerId;
+const root = createRoot(seed(7), "classic");
+const codeOf = (e: unknown) => (isCallError(e) ? e.callCode : undefined);
+const forbidden = (e: unknown) => codeOf(e) === CODE.forbidden;
+const DAY = 86_400_000;
+
+/** Streams send one item and then run until somebody ends them; `ended` has the names of those that did. */
+function service(ended: string[] = []) {
+	const run = (name: string, id: number) => ({
+		name,
+		id,
+		kind: KIND.output,
+		stream: async (_c: unknown, _in: unknown, out: (v: string) => Promise<unknown>, signal: AbortSignal) => {
+			await out("on");
+			await new Promise<void>((r) => signal.addEventListener("abort", () => r(), { once: true }));
+			ended.push(name);
+			return null;
+		},
+	});
+	return createService([{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }, run("watch", 9), run("other", 10), run("node.conn.hold", 11)]);
+}
+
+type Setup = { a: Access; audit: AuditLog; ended: string[]; dial: (tokens: TokenBundle[]) => Promise<RpcConn> };
+
+async function setup(t: T, o: { lookMs?: number; askMs?: number; admissionMs?: number; mode?: "open" | "closed" } = {}): Promise<Setup> {
+	const az = await createAuthorizer({ profile: "classic", node: server, roots: [root.rootId] });
+	const a = createAccess(az, { mode: o.mode, admissionMs: o.admissionMs ?? 2000, lookMs: o.lookMs ?? 20, askMs: o.askMs ?? 3_600_000 });
+	const [audit, ended, conns] = [createAuditLog(), [] as string[], [] as RpcConn[]];
+	const svc = service(ended);
+	const node = serveNode(svc, { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(2) }, failureDelayMs: 0 }, rpc: { access: a, audit }, onConn: (c) => conns.push(c) });
+	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
+	t.after(() => {
+		for (const c of conns) closeRpc(c);
+		node.close();
+	});
+	const port = (node.address() as AddressInfo).port;
+	const dial = async (tokens: TokenBundle[]) => {
+		const sc = await connectHello({ host: "127.0.0.1", port }, { profile: "classic", appKey: "test", seed: seed(1), remote: server }, { features: 0n, manifestHash: svc.manifestHash, tokenRefs: tokenRefsOf(tokens) });
+		const c = serveRpc(sc, svc, { tokens });
+		t.after(() => closeRpc(c));
+		return c;
+	};
+	return { a, audit, ended, dial };
+}
+
+const token = async (rights: string[], expires = new Date(Date.now() + 30 * DAY)) => (await issueToken(root, { holder: client, rights, expires })) as TokenBundle;
+/** Withdraws a token at the node, as an entry of its root does (8.8). */
+const drop = async (a: Access, t: TokenBundle) => revoke(a.authorizer, [(await inspectToken(t.token, root.rootId)).blocks[0]!.revocationId]);
+/** The end of a second that is at least `ms` away: tokens count whole seconds. */
+const soon = (ms: number) => new Date(Math.ceil((Date.now() + ms) / 1000) * 1000);
+const denied = (l: AuditLog, kind: string) => auditEntries(l).filter((e) => e.kind === kind).map((e) => e.detail);
+
+test("the end of a token per the vectors (8.10, RE2)", () => {
+	const v = JSON.parse(readFileSync(new URL("../../spec/vectors/token-end.json", import.meta.url), "utf8")) as { tokens: Array<{ name: string; token: string; end: number | null; until: number | null }> };
+	assert.ok(v.tokens.length >= 12);
+	for (const c of v.tokens) {
+		assert.equal(tokenEndOf(fromHex(c.token)) ?? null, c.end, c.name);
+		assert.equal(authorityEnd(fromHex(c.token)) ?? null, c.until, `${c.name}: until of a revocation (8.8, RE4)`);
+	}
+});
+
+test("a revocation ends a running stream, one with another token goes on (8.8, RE1)", async (t) => {
+	const x = await setup(t);
+	const [one, two] = [await token(["watch"]), await token(["other"])];
+	const c = await x.dial([one, two]);
+	const [s, o] = [await openStreamName(c, "watch"), await openStreamName(c, "other")];
+	for (const z of [s, o]) assert.deepEqual(await streamRecv(z), { done: false, value: "on" });
+	await drop(x.a, one);
+	await assert.rejects(streamRecv(s), forbidden);
+	assert.deepEqual(x.ended, ["watch"], "its handler has stopped");
+	assert.deepEqual(denied(x.audit, "forbidden"), ["watch"]);
+	assert.equal(o.entry.st.phase, "open");
+	await assert.rejects(openStreamName(c, "watch").then(streamRecv), forbidden);
+});
+
+test("a stream ends with its token, and nothing is kept in the cache beyond it (8.5, RE1, RE3)", async (t) => {
+	const x = await setup(t, { askMs: 50 });
+	const end = soon(1000);
+	const c = await x.dial([await token(["watch"], end)]);
+	const s = await openStreamName(c, "watch");
+	assert.deepEqual(await streamRecv(s), { done: false, value: "on" });
+	await assert.rejects(streamRecv(s), forbidden);
+	assert.ok(Date.now() >= end.getTime() && Date.now() < end.getTime() + 2000, "at its end");
+	const facts = { peer: client, method: "watch", kind: KIND.output, args: [] };
+	assert.equal(authorize(x.a.authorizer, { ...facts, now: new Date() }).allow, false);
+});
+
+test("without a token that holds nobody is admitted any more, a new one brings it back (8.10, RE2)", async (t) => {
+	const x = await setup(t);
+	const old = await token(["echo"]);
+	const c = await x.dial([old]);
+	assert.ok(await describe(c));
+	const hold = await openStreamName(c, "node.conn.hold");
+	assert.deepEqual(await streamRecv(hold), { done: false, value: "on" });
+	await drop(x.a, old);
+	await assert.rejects(describe(c), forbidden);
+	await assert.rejects(invokeName(c, "echo", ["x"]), forbidden);
+	await assert.rejects(streamRecv(hold), forbidden, "also a stream that needs no right");
+	assert.deepEqual(denied(x.audit, "rejected"), ["admission"], "written down once");
+	const fresh = await token(["echo"]);
+	c.own.set(Buffer.from(tokenRef(fresh.token)).toString("hex"), fresh);
+	await presentTokens(c, [fresh]);
+	assert.equal(await invokeName(c, "echo", ["again"]), "again");
+	assert.ok(await describe(c));
+});
+
+test("an expired token admits nobody (8.10, RE2)", async (t) => {
+	const x = await setup(t, { admissionMs: 200 });
+	const c = await x.dial([await token(["echo"], new Date(Date.now() - 5000))]);
+	await assert.rejects(describe(c), (e) => codeOf(e) === CODE.connectionLost);
+	// open: `$describe` as before, and a stream that needs no right goes on
+	const y = await setup(t, { mode: "open", askMs: 20 });
+	const o = await y.dial([]);
+	assert.ok(await describe(o));
+	const hold = await openStreamName(o, "node.conn.hold");
+	assert.deepEqual(await streamRecv(hold), { done: false, value: "on" });
+	await new Promise((r) => setTimeout(r, 150));
+	assert.deepEqual(y.ended, []);
+});
+
+test("a root with maxDays admits only with a token that ends in time (8.12, RE2)", async (t) => {
+	for (const [days, ok] of [[5, true], [20, false]] as const) {
+		const x = await setup(t);
+		x.a.authorizer.roots[0]!.scope = { prefixes: [""], groups: [], maxDays: 7 };
+		assert.equal(addToken(x.a.authorizer, client, await token(["echo"], new Date(Date.now() + days * DAY))), "ok");
+		assert.equal(tokenAdmits(x.a.authorizer, client), ok, `${days} days`);
+	}
+});

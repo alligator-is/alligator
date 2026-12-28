@@ -224,8 +224,9 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
 	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
 	guest := guestFrom(c, f.Method)
+	lapseAdmission(c)
 	open := c.admitted || runsUnadmitted(c, f.Method)
-	early := f.Method == MethodPing || tokenMethod && (f.Method != MethodToken || mayFetch(c, f.Args))
+	early := f.Method == MethodPing || c.lapsed && f.Method == MethodRevocations || tokenMethod && (f.Method != MethodToken || mayFetch(c, f.Args))
 	if c.refused && !open && !early {
 		c.mu.Unlock()
 		sendError(c, l, f.ID, CodeForbidden)
@@ -274,7 +275,7 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 		sendError(c, l, f.ID, CodeBadRequest) // CALL to kind 4: 400 (SPEC 6.2)
 		return true
 	}
-	allowed := rightAllow
+	allowed, version := rightAllow, rightsVersion(c)
 	if f.Method >= FirstAppMethodID {
 		allowed = permitted(c, m, f.Args)
 	}
@@ -318,6 +319,9 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 		// c.mu is still locked, so it cannot end the call before it is there
 		t := time.AfterFunc(limit, func() { failEntry(c, e, CodeTimeout) })
 		e.cancel = func() { t.Stop(); cancel() }
+	}
+	if allowed == rightAllow {
+		watchRight(c, e, m, f.Args, version)
 	}
 	c.in[f.ID], l.call = e, e
 	if l.stream != nil {
@@ -438,6 +442,7 @@ func handleNotify(c *RPCConn, f Frame) {
 		return
 	}
 	c.mu.Lock()
+	lapseAdmission(c)
 	if len(c.in)+c.notes >= c.cfg.MaxInbound || !c.admitted || c.goawaySent { // before admission or after the own $goaway: discard silently (8.10, VM11)
 		c.mu.Unlock()
 		return

@@ -53,7 +53,7 @@ func IsTakeoverMethod(method string) bool {
 }
 
 const (
-	// DecisionCache: a decision is valid this long (SPEC 8.5).
+	// DecisionCache: a decision is valid this long at most (SPEC 8.5, cacheUntil).
 	DecisionCache = 60 * time.Second
 	// MaxDecisionCache: above this the cache is cleared.
 	MaxDecisionCache = 10_000
@@ -95,6 +95,9 @@ type storedToken struct {
 	usesArg       bool
 	// groups: group facts of the authority block (PLANUNG GZ3); valid only after evaluation.
 	groups []string
+	// end: Unix second from which on it holds no more, if ends (TokenEndOf).
+	end  int64
+	ends bool
 }
 
 // groupEntry: groups of a token that passed evaluation, with its root (PLANUNG GZ5).
@@ -523,7 +526,8 @@ func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToke
 	if err != nil {
 		return nil, "precheck:format"
 	}
-	return &storedToken{ref: ref, root: root, biscuit: tok, revocationIDs: ids, usesArg: slices.Contains(syms, "arg"), groups: groups}, "ok"
+	end, ends := TokenEndOf(t.Token)
+	return &storedToken{ref: ref, root: root, biscuit: tok, revocationIDs: ids, usesArg: slices.Contains(syms, "arg"), groups: groups, end: end, ends: ends}, "ok"
 }
 
 func (az *Authorizer) clearPeerCache(p string) {
@@ -689,7 +693,7 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 		if len(az.cache) >= MaxDecisionCache {
 			clear(az.cache)
 		}
-		az.cache[key] = decisionEntry{allow, c.Now.Add(DecisionCache)}
+		az.cache[key] = decisionEntry{allow, cacheUntil(list, c.Now)}
 	}
 	return Decision{Allow: allow, Busy: busy && !allow}
 }
@@ -736,7 +740,7 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 			if len(az.groupCache) >= MaxDecisionCache {
 				clear(az.groupCache)
 			}
-			az.groupCache[p] = groupCacheEntry{entries, now.Add(DecisionCache)}
+			az.groupCache[p] = groupCacheEntry{entries, cacheUntil(az.peers[p], now)}
 		}
 	}
 	out := []string{}

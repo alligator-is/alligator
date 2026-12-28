@@ -647,6 +647,7 @@ export const DE: Record<string, string> = {
 	"error.expiryMax": "Höchstens {days} Tage gültig",
 	"error.blockMissing": "Block {n} gibt es im Token nicht",
 	"error.alreadyRevoked": "Schon widerrufen",
+	"error.revocationLogMissing": "Die Liste der Widerrufe dieses Hauptschlüssels fehlt: {path}. Ohne sie nehmen die Knoten den neuen Widerruf nicht an. Hol sie aus einer Sicherung zurück oder mit „alligator root revocations“ aus einem Knoten.",
 	"error.keyOtherRoot": "Dieser Hauptschlüssel verwaltet das Netz dieses Knotens nicht.",
 	"error.keyOwnNode": "Das ist der Knoten selbst: Er kann sich nicht ausschließen.",
 	"error.keyTooOften": "Zu oft erneuert: Warte, bis der nächste Schlüssel gilt.",

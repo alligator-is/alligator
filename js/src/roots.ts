@@ -11,7 +11,7 @@ import { argon2id } from "@noble/hashes/argon2.js";
 import { blake2s } from "@noble/hashes/blake2.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { loadBiscuit, tokenPrecheck } from "./biscuit.ts";
+import { authorityEnd, loadBiscuit, tokenPrecheck } from "./biscuit.ts";
 import { base32Decode, base32Encode, concatBytes, equalBytes, lowerText, startsWith, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
@@ -202,7 +202,7 @@ export async function attenuateToken(token: Uint8Array, rootId: Uint8Array, r: R
 }
 
 /** Content of a token after precheck and signature check. */
-export type TokenInfo = { blocks: Array<{ version: number; code: string; revocationId: Uint8Array }> };
+export type TokenInfo = { blocks: Array<{ version: number; code: string; revocationId: Uint8Array }>; /** see {@link tokenExpiry} */ expires?: Date };
 
 /**
  * Checks a token (precheck and the signature against the root) and returns its blocks with
@@ -213,13 +213,16 @@ export async function inspectToken(token: Uint8Array, rootId: Uint8Array): Promi
 	const b = await loadBiscuit();
 	const t = b.Biscuit.fromBytes(token, await biscuitPublicKey(rootIdEd25519(rootId)));
 	const ids = revocationIds(t);
-	return { blocks: versions.map((version, i) => ({ version, code: String(t.getBlockSource(i)).trim(), revocationId: ids[i]! })) };
+	const end = authorityEnd(token);
+	return { blocks: versions.map((version, i) => ({ version, code: String(t.getBlockSource(i)).trim(), revocationId: ids[i]! })), ...(end !== undefined ? { expires: new Date(end * 1000) } : {}) };
 }
 
-/** Expiry from the authority block (`check if time($t), $t < …`), otherwise `undefined`. */
+/**
+ * Expiry from the authority block (`check if time($t), $t < …`), otherwise `undefined`. Not from a check with
+ * several alternatives (`or`): the token may hold on, and a revocation has to last as long (8.8).
+ */
 export function tokenExpiry(info: TokenInfo): Date | undefined {
-	const m = /time\(\$t\), \$t < (\d{4}-\d\d-\d\dT[\d:]+Z)/.exec(info.blocks[0]?.code ?? "");
-	return m ? new Date(m[1]!) : undefined;
+	return info.expires;
 }
 
 // ---------------------------------------------------------------------------

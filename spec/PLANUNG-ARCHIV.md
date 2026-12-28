@@ -8174,3 +8174,25 @@ steht; damit lässt sich jeder Fall wiederholen.
 der nach 255 überläuft, und eine fehlende Prüfung auf Nullen. Die dritte Zeile kam erst dadurch dazu; vorher fiel die zweite Änderung nicht auf.
 
 Eine Prüfung von außen ersetzt das nicht: Es zeigt, dass der Code rechnet wie zwei verbreitete Bibliotheken, nicht, dass es keine Lücken gibt.
+
+### RE Rechte enden, wenn sie enden (2026-12-28, SPEC 0.200)
+
+Frage des Nutzers nach Lücken bei der Rechtevergabe. Beim Nachlesen im Code kamen sieben Punkte heraus. Sechs sind behoben, einer war es schon.
+
+| Nr. | Vorher | Jetzt |
+|---|---|---|
+| RE1 | Ein laufender Stream ging nach einem Widerruf oder nach dem Ende des Tokens weiter, solange er wollte. Nur die Port-Weiterleitung prüfte nach. | Der Knoten prüft bei jedem Stream der Anwendung nach: 2 s nach einer Änderung, sonst alle 10 s. Ist das Recht weg, endet er mit `403`. |
+| RE2 | Im geschlossenen Modus ließ auch ein abgelaufenes Token zu. Wer einmal zugelassen war, blieb es nach dem Widerruf, bis die Verbindung endete, und konnte `$describe` und andere freie Methoden aufrufen. Auch ein Token über der Höchstdauer seines Roots (8.12) ließ zu, obwohl die SPEC das schon verbot. | Zugelassen ist nur, wer ein Token hat, das noch gilt. Geprüft wird vor jedem Aufruf. Die Verbindung bleibt offen, und ein neues Token stellt alles wieder her. |
+| RE3 | Eine Entscheidung im Zwischenspeicher galt bis zu 60 s über das Ende des Tokens hinaus. | Sie endet mit dem Token. |
+| RE4 | Stand der Ablauf in einer Prüfung mit `or`, nahmen die Werkzeuge ihn trotzdem als Ende des Widerrufs. Die Knoten hätten den Widerruf dann gelöscht, obwohl das Token noch gelten konnte. Solche Tokens stellt kein eigenes Werkzeug aus. | Das Ende wird aus dem Protobuf gelesen, und `or` zählt nicht: Der Widerruf gilt dann für immer. |
+| RE5 | Ging die Datei `<root>.revocations` verloren, fing das Werkzeug bei Nummer 1 an. Die Knoten kannten diese Nummer und ließen den neuen Widerruf still weg. | Ohne die Liste wird nichts signiert. `alligator root revocations --from <node.json>` holt sie aus einem Knoten zurück. Ein Knoten meldet eine schon vergebene Nummer (`conflict`). |
+| RE6 | Verdacht: Ein Knoten, der den ML-DSA-Schlüssel eines `pq`-Roots noch nicht kennt, kann dessen Widerrufe nicht prüfen und lässt ein widerrufenes Token bis zur nächsten Abfrage zu. | War seit 0.161 behoben: Der Schlüssel kommt mit dem ersten Token, dann prüft der Knoten erst die wartenden Einträge und fragt die anderen bei der nächsten Gelegenheit, spätestens nach etwa einer Minute. Es bleibt, was für jeden neuen Knoten gilt: Er kennt Widerrufe erst, wenn er jemanden gefragt hat (8.8). |
+| RE7 | Startete ein Einladungslink die App, stand er in der Liste der Programme, solange sie lief, unter Linux für jeden Benutzer des Rechners lesbar. | Der Start mit dem Link startet die App ohne ihn neu und übergibt ihn über die Standardeingabe. Sichtbar ist er noch für einen Augenblick. Beim Befehl kann eine Einladung seit jeher aus einer Datei kommen. |
+
+**Was bleibt (bekannt und beschrieben):** Ein Aufruf ohne Stream läuft nach einem Widerruf zu Ende, höchstens 5 Minuten. Ein Widerruf erreicht die Knoten, die ihn nicht direkt
+bekommen, erst mit der nächsten Abfrage, bis zu 15 Minuten später. Wer eine Einladung ohne `--confirm` abfängt, kann sie einlösen, solange sie offen ist.
+
+**Entschieden beim Bauen:** Zuerst schloss der Knoten die Verbindung 10 s nach dem Verlust des letzten Tokens. Verworfen: Er kann über sie selbst Aufrufe laufen haben, und der Peer
+sähe nur einen Abbruch statt `403`. `$revocations` geht auch für einen ehemals Zugelassenen weiter, denn Widerrufe sollen jeden erreichen.
+
+Alte und neue Knoten verstehen sich. Ein neuer Knoten sagt nur früher `403` als ein alter.

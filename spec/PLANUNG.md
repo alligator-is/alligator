@@ -40,6 +40,8 @@ MV1 (Methoden umbenennen). Bei OF3 und OF5 zuerst nachsehen, was die App schon l
 |---|---|---|
 | DB9 | 69 | Die Abfrage der Firewall beim Lauschen auf `0.0.0.0` über UDP ist nie von Hand geprüft worden. |
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
+| PR1 | RE | **Vor der Beta selbst prüfen, was noch niemand gezielt auf Lücken angesehen hat** (Entscheidung des Nutzers, 2026-12-28; eine Lücke ist dort nicht bekannt): QUIC, Relay und Hole Punching, der Installer für Windows, das Veröffentlichen über GitHub Actions und der Betrieb unter Linux (im Container). |
+| PR2 | RE | **macOS:** Die Tests der Bibliotheken, des Befehls und der App laufen dort schon bei jedem Push (`ci.yml`). Es fehlt: die App in GitHub Actions auch bauen und einmal starten. Von Hand macht der Nutzer vor der Beta auf einem Mac: App installieren und öffnen, einen Knoten anlegen und starten, Autostart ein- und nach dem Abmelden prüfen. Einladungslinks öffnen die App unter macOS noch nicht (`deeplink.rs`), das ist vorher zu bauen. |
 | SP2 | 75 | Die Übersetzungen der App hat niemand mit dieser Muttersprache gelesen; ob der Befehl mehr als Deutsch und Englisch spricht. |
 | ES3 | ES | Go: den Einmal-Schlüssel von ML-KEM mit `runtime/secret` löschen, sobald es ohne Schalter zu Go gehört (Entscheidung des Nutzers, 2026-12-27). Bei jeder neuen Go-Version nachsehen. |
 

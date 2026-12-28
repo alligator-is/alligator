@@ -517,17 +517,16 @@ async fn a_caller_without_a_node_learns_the_new_key_and_only_with_a_valid_token(
     assert_eq!(learn_keys(&c, &mut more, real_now()).await, Ok(false));
     assert_eq!(keys_of(&s), ["two", "one"]);
     // no valid token: nothing, and the ring stays as it is
-    // (admitted is whoever shows a token the network has signed, even an old one; the others hear
-    // nothing at all)
-    for (b, tokens, code) in [
-        (3, vec![], CODE_CONNECTION_LOST),
-        (6, vec![grant(ROOT, 6, "echo", -1)], CODE_FORBIDDEN),
-        (7, vec![grant(OTHER, 7, "echo", 1)], CODE_CONNECTION_LOST),
+    // (nobody is admitted without a token that still holds, and hears nothing at all)
+    for (b, tokens) in [
+        (3, vec![]),
+        (6, vec![grant(ROOT, 6, "echo", -1)]),
+        (7, vec![grant(OTHER, 7, "echo", 1)]),
     ] {
         let mut without = one();
         let c = call(b, "one", tokens, &server).await;
         let e = learn_keys(&c, &mut without, real_now()).await.unwrap_err();
-        assert_eq!(e.code, code, "caller {b}");
+        assert_eq!(e.code, CODE_CONNECTION_LOST, "caller {b}");
         assert!(without.renewals.is_empty());
     }
     // a node that has never renewed is not even asked

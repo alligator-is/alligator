@@ -647,6 +647,7 @@ export const IT: Record<string, string> = {
 	"error.expiryMax": "Valido al massimo {days} giorni",
 	"error.blockMissing": "Il token non ha un blocco {n}",
 	"error.alreadyRevoked": "Già revocato",
+	"error.revocationLogMissing": "Manca l'elenco delle revoche di questa chiave principale: {path}. Senza di esso i nodi non accettano la nuova revoca. Recuperalo da un backup, oppure da un nodo con «alligator root revocations».",
 	"error.keyOtherRoot": "Questa chiave principale non gestisce la rete di questo nodo.",
 	"error.keyOwnNode": "È il nodo stesso: non può escludere se stesso.",
 	"error.keyTooOften": "Rinnovata troppo spesso: aspetta che valga la prossima chiave.",

@@ -391,7 +391,10 @@ func addToRoot(root *revRoot, entry []byte, now time.Time) (string, Revocation) 
 	if err != nil {
 		return "invalid", Revocation{}
 	}
-	if _, ok := root.entries[r.Seq]; ok {
+	if old, ok := root.entries[r.Seq]; ok {
+		if !bytes.Equal(old.r.RevocationID, r.RevocationID) {
+			return "conflict", r
+		}
 		return "known", r
 	}
 	root.maxSeq = max(root.maxSeq, r.Seq)
@@ -439,7 +442,8 @@ func sortedSeqs(root *revRoot, since uint64) []uint64 {
 	return seqs
 }
 
-// AddRevocation checks and stores an entry: ok, known, expired, root or invalid.
+// AddRevocation checks and stores an entry: ok, known, conflict (this seq is there for another
+// revocation: the root has lost its list, PLANUNG RE5), expired, root or invalid.
 // On ok the revocation ID belongs into the authorizer.
 func AddRevocation(s *RevocationStore, entry []byte, now time.Time) (string, Revocation) {
 	p, ok := revocationEntryPayload(entry)

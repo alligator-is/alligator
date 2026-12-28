@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.199)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.200)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1312,8 +1312,8 @@ A                                                B
   das nie erneuert hat, geht dafür nichts über die Leitung.
 - **Wer die Schlüssel bekommt**, entscheidet jede Seite für sich und in diesem Moment. Nie, wer ausgeschlossen oder als
   verloren gemeldet ist (2). Sonst nur:
-  - wer ein Token gezeigt hat, das **jetzt** gilt, gleich wofür. Dass er zugelassen ist (8.10), genügt nicht: Das bleibt
-    er, auch wenn sein Token inzwischen abgelaufen oder widerrufen ist. Gilt das Token nur für bestimmte Methoden, MUSS der Knoten
+  - wer ein Token gezeigt hat, das **jetzt** gilt, gleich wofür. Dass er zugelassen ist (8.10), genügt nicht: Das ist
+    er auch mit einem Token, dessen Prüfungen gerade nicht erfüllt sind. Gilt das Token nur für bestimmte Methoden, MUSS der Knoten
     eine davon anbieten. Ein Zwischenspeicher für Entscheidungen (8.5) zählt hier nicht. Das können viele Fragen auf einmal
     sein: Zusammen dürfen zu lange Prüfungen darin nicht länger dauern als in einem Fenster von 9.2, und jedes Token des Peers bekommt
     denselben Teil davon (seit 0.164). So hält ein langsames Token weder den Knoten auf, noch verdeckt es ein gutes;
@@ -3010,8 +3010,9 @@ deny if true;
   Verbindungen eines Peers gelten zusammen (höchstens 8, 9.2). Sie fallen weg, wenn
   die letzte Verbindung des Peers geschlossen ist (im Token-Cache aus 8.7 bleiben sie).
 - Ein Authorizer KANN die Entscheidung pro (Peer, Methode) bis zu 60 s
-  zwischenspeichern. Ein abgelaufenes Token kann dadurch bis zu 60 s länger wirken;
-  das ist bewusst in Kauf genommen. Ein Widerruf wirkt dagegen sofort.
+  zwischenspeichern, aber nicht länger, als das nächste seiner Tokens noch gilt (Ende eines Tokens, 8.10;
+  seit 0.200, PLANUNG RE3). Nur ein Ablauf in anderer Form kann dadurch bis zu 60 s nachwirken. Ein Widerruf
+  wirkt sofort.
 - Nicht zwischengespeichert werden:
   - Entscheidungen für einen Peer, von dessen Tokens irgendein Block das Prädikat
     `arg` verwendet. Das wird beim Laden des Tokens einmal statisch geprüft (Symbole
@@ -3141,7 +3142,8 @@ spätere Version geplant.
   Root-ID. Ein Knoten ohne ML-DSA-65 MUSS Einträge im Profil `pq` als ungültig
   behandeln.
 - **Ergebnisse** beim Aufnehmen eines Eintrags: `ok` (neu, gespeichert, die
-  Revocation-ID geht in den Authorizer), `known` (`seq` schon vorhanden), `expired`
+  Revocation-ID geht in den Authorizer), `known` (schon vorhanden), `conflict` (seit 0.200, PLANUNG RE5: Die `seq` ist
+  schon für eine andere Revocation-ID vorhanden; der Eintrag wird nicht gespeichert, siehe 11.3), `expired`
   (`until` vorbei: nicht gespeichert, hebt aber die höchste bekannte `seq`), `root` (Root
   nicht konfiguriert), `invalid`.
 - `until` ist der späteste Ablauf des widerrufenen Tokens (Unix-Zeit in Sekunden). Danach
@@ -3151,7 +3153,8 @@ spätere Version geplant.
   Ablauf setzt er `until = 0`; solche Einträge werden nie gelöscht. Werkzeuge SOLLEN
   `until` aus dem Ablauf im Authority-Block nehmen (Einschränkungen können ihn nur
   verkürzen) und `0` setzen, wenn sie das Token nicht kennen, sondern nur die
-  Revocation-ID.
+  Revocation-ID, oder wenn der Ablauf in einer Prüfung mit mehreren Möglichkeiten (`or`) steht: Dann kann das Token
+  danach noch gelten (seit 0.200, PLANUNG RE4).
 - `seq` MUSS pro Root bei 1 beginnen und um genau 1 steigen. Ein Knoten verwirft einen
   Eintrag, dessen `seq` er schon kennt. Er merkt sich pro Root die **lückenlose**
   `seq`: die höchste, bis zu der er jede `seq` kennt; abgelaufene (`expired`) und nach
@@ -3159,8 +3162,15 @@ spätere Version geplant.
   `admin.revocations.put`), bleibt die lückenlose `seq` bei 5, bis 6 da ist.
 - Enthält ein Token eine widerrufene ID, ist es ungültig. Ein Widerruf eines späteren
   Attenuation-Blocks trifft nur die eingeschränkte Kopie.
-- Ein Widerruf gilt ab dem nächsten Aufruf. Was schon läuft, endet dadurch nicht; nur eine Port-Weiterleitung
-  prüft das Recht nach (12.6). Ein Handler, der lange Streams sendet, SOLL sie selbst begrenzen.
+- Ein Widerruf gilt ab dem nächsten Aufruf.
+- **Laufende Streams** (seit 0.200, PLANUNG RE1): Solange ein Stream einer Methode der Anwendung oder des Knotens läuft
+  (`admin.*`, `node.*`, auch ohne eigenes Recht), prüft der Knoten nach, ob der Aufrufer sie noch aufrufen dürfte. Er sieht
+  mindestens alle 2 s nach, ob sich Roots, Gruppenrechte oder Widerrufe geändert haben, und fragt spätestens alle 10 s
+  auch ohne Änderung, denn ein Token kann abgelaufen sein. Ist das Recht weg oder der Peer nicht mehr zugelassen (8.10),
+  endet der Stream mit `ERROR 403`, und der Handler wird abgebrochen. Ist die Prüfung nicht entschieden (`busy`, 8.5),
+  läuft der Stream weiter, und der Knoten fragt beim nächsten Nachsehen wieder. Ein Aufruf ohne Stream läuft zu Ende; ihn
+  begrenzt die Höchstdauer (4). Die Port-Weiterleitung prüft selbst (12.6). Methoden des Protokolls (`$…`) und Aufrufe über
+  den lokalen Transport sind nicht betroffen.
 - Löscht der Speicher einen Eintrag nach `until`, vergisst auch der Authorizer dessen
   Revocation-ID (das Token ist ohnehin abgelaufen). So wächst auch die Menge der
   widerrufenen IDs nicht für immer.
@@ -3249,9 +3259,15 @@ Beschreibungen ausspähen kann.
   2, PLANUNG IG9; ohne Rechte, damit ihre Meldungen ankommen) oder
   mindestens ein Token vorlegt, das
   von einem vertrauenswürdigen Root signiert ist, im Authority-Block `holder` mit
-  seiner Peer-ID enthält und nicht widerrufen ist (geprüft beim Vorlegen, 8.7). Ablauf und Einschränkungen prüft
-  der Authorizer weiterhin bei jedem Aufruf. Das gilt auch für Roots mit Bereich, selbst
-  mit leeren Listen (8.12): Zulassung ist eine Frage der Signatur.
+  seiner Peer-ID enthält, nicht widerrufen ist (geprüft beim Vorlegen, 8.7) und nicht zu Ende ist. Die übrigen
+  Einschränkungen prüft der Authorizer weiterhin bei jedem Aufruf. Das gilt auch für Roots mit Bereich, selbst
+  mit leeren Listen (8.12): Welche Rechte ein Token gibt, spielt für die Zulassung keine Rolle.
+- **Ende eines Tokens** (seit 0.200, PLANUNG RE2, `vectors/token-end.json`): Der Knoten liest es direkt aus dem Token: der
+  früheste Zeitpunkt aus allen Prüfungen `check if time($t), $t < …` (mit `<=` eine Sekunde später), in jedem Block, auch
+  wenn in derselben Prüfung noch andere Bedingungen stehen. Ab dieser Sekunde ist das Token zu Ende, denn eine seiner
+  Prüfungen schlägt sicher fehl. Eine Prüfung mit mehreren Möglichkeiten (`or`) und jede andere Form zählt hier nicht; so ein
+  Token lässt weiter zu, und seinen Ablauf prüft der Authorizer bei jedem Aufruf. Gibt der Bereich des Roots eine
+  Höchstdauer vor (8.12), lässt ein Token nur zu, wenn sein Ende auf diese Art lesbar ist und in dieser Zeit liegt.
 - Mit der ersten gültigen Transport-Nachricht des Peers holt der Knoten unbekannte
   Tokens mit `$token`. Damit gilt die Sendesperre des Responders (Abschnitt 4). Sind
   alle Tokens im Cache, ist die Zulassung sofort entschieden und kostet nichts.
@@ -3260,8 +3276,7 @@ Beschreibungen ausspähen kann.
   (`admissionS` in 11.4, Standard 10 s) nicht zugelassen, schließt der Knoten die Verbindung (gemessen beim Knoten ab dem Ende
   des Handshakes; beim Peer kommt die Laufzeit dazu). Zum Ablauf der Frist prüft er
   noch einmal, denn ein Token kann inzwischen über eine andere Verbindung gekommen
-  sein. Die Frist gilt nur bis zur Zulassung: Bei einem zugelassenen Peer tut sie
-  nichts mehr, danach entscheidet jeder Aufruf.
+  sein. Die Frist gilt nur bis zur ersten Zulassung.
 - **Einlösen** (seit 0.84, PLANUNG EL12, IE6): Solange ein `$invite` des Peers läuft, ruht
   die Frist, höchstens 120 s ab dem Beginn des Aufrufs; danach läuft sie mit dem Rest
   weiter. Laufen mehrere, ruht sie bis zum Ende des letzten. Hat das Einlösen Erfolg, gilt
@@ -3273,10 +3288,16 @@ Beschreibungen ausspähen kann.
   190 s (10 s bis zur Annahme und die 180 s aus 9.2). Ruht sie aus mehreren Gründen, zählt das
   späteste Ende.
 - Wird ein Token widerrufen (8.8), entfernt der Authorizer es sofort, für alle
-  Verbindungen. Die Verbindung bleibt offen und der Peer zugelassen; jeder Aufruf, den
-  nur dieses Token erlaubte, bekommt `ERROR 403`. Der Peer kann mit `$present` ein
-  neues Token vorlegen. Eine neue Verbindung mit nur diesem Token wird nicht mehr
-  zugelassen.
+  Verbindungen. Jeder Aufruf, den nur dieses Token erlaubte, bekommt `ERROR 403`. Eine neue
+  Verbindung mit nur diesem Token wird nicht mehr zugelassen.
+- **Das letzte Token ist weg** (seit 0.200, PLANUNG RE2): Vor jedem Aufruf prüft der Knoten, ob der Peer noch zugelassen
+  wäre. Hat er kein Token mehr, das gilt (widerrufen oder zu Ende), ist er es nicht mehr: Jeder weitere Aufruf bekommt sofort
+  `ERROR 403`, auch `$describe`, `$manifest` und die Methoden, die sonst jedem zugelassenen Peer offenstehen; ein `NOTIFY`
+  verwirft der Knoten still. `$token`, `$present`, `$ping`, `$invite` und `$revocations` gehen weiter, das letzte, weil
+  Widerrufe sich bis zu jedem verbreiten sollen (8.8). Die Verbindung bleibt offen, denn der
+  Knoten kann über sie selbst Aufrufe laufen haben; ohne Aufrufe endet sie nach der Leerlaufzeit (9.2). Legt der Peer mit
+  `$present` ein gültiges Token vor, ist er wieder zugelassen. Im Audit-Log steht `rejected` mit `admission`, einmal je
+  Verlust (9.3).
 - Ein Peer, der nur widerrufene Tokens oder Tokens unbekannter Roots vorlegt, wird nie
   zugelassen. Nach der Frist schließt der Knoten die Verbindung; seine zurückgestellten
   Aufrufe enden beim Peer mit dem lokalen Code 502 (Verbindung verloren, 6.4), nicht mit `403`.
@@ -3388,7 +3409,8 @@ Einladungs-Root und die Roots eigener Geräte, 2) vereinheitlicht (PLANUNG ZB1).
   eines mit späterem Ablauf erst in seinen letzten `maxDays` Tagen. Der Knoten kürzt nichts: Das Token gilt ganz oder gar nicht.
   Er liest den Ablauf nicht aus dem Text, sondern wertet das Token ein zweites Mal aus, mit `time` = jetzt + `maxDays` + 5 min
   und sonst denselben Facts. Erlaubt es den Aufruf auch dann, gilt es zu lange. So zählt jede Form eines Ablaufs, auch einer, den
-  der Inhaber mit einem eigenen Block angefügt hat (8.6). Das gilt für Aufrufe, für die Zulassung (8.10) und für Gruppen (12.5).
+  der Inhaber mit einem eigenen Block angefügt hat (8.6). Das gilt für Aufrufe und für Gruppen (12.5). Bei der Zulassung (8.10)
+  zählt das Ende, das der Knoten direkt aus dem Token liest.
   Es hilft, wenn der Aussteller Tokens länger ausstellt, als dem Knoten lieb ist: Wer bei ihm ausscheidet, kommt nach höchstens
   `maxDays` Tagen nicht mehr herein, auch ohne Widerruf. Gegen einen Aussteller, der täuschen will, hilft es nicht: Er kann Tokens
   im Voraus ausstellen, die erst später beginnen.
@@ -3667,7 +3689,7 @@ Verbindung belegen.
     | `rejected` | Grenze vor dem Handshake (9.2); bei `handshakes` (seit 0.165) mit der Adresse dessen, der Platz machen musste | `total`, `handshakes`, `ip`, `rate` | nein | ja |
     | `rejected` | Grenze pro Peer nach dem HELLO oder mit der ersten Nachricht (9.2) | `peer` | ja | ja |
     | `rejected` | Abruf statischer Schlüssel pro IP (9.2, seit 0.101) | `keyFetch` | ja | ja |
-    | `rejected` | Frist der Zulassung abgelaufen (8.10) | `admission` | ja | ja |
+    | `rejected` | Frist der Zulassung abgelaufen, oder das letzte Token ist widerrufen oder abgelaufen (8.10) | `admission` | ja | ja |
     | `invite` | Einlösen einer Einladung mit `$invite` (2, seit 0.83; geschrieben seit 0.84) | Grund `ok`, `unknown`, `expired`, `used`, `scope` (keine Gruppe mehr in `invite.groups`, seit 0.162), `declined`, `rate`, bei bekannter Einladung ` <id>`; nie der Code | ja | nein |
     | `dropped` | erster Eintrag nach verworfenen (9.2), der wieder Platz hat | Zahl als Text, bei verworfenen Zugriffen dahinter ` access` | nein | nein |
     | `open` | Peer zugelassen (8.10), nur mit `log.access` (seit 0.147) | `in`: er hat sich verbunden, `out`: dieser Knoten sich mit ihm, `local`: über den lokalen Transport (11.1) | ja | ja |
@@ -4101,7 +4123,7 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.tokens.ls` | 0 | `[]` | `[* token-ref]` aufsteigend: eigene Tokens des Knotens als Holder |
 | `admin.tokens.put` | 0 | `[token-text, ? root-id]` (11.2) | `token-ref`; ein abgelehntes Token gibt `ERROR 400` mit Grund (`token rejected: <grund>`); mit `root-id` ein Token eines Roots, dem der Knoten nicht vertraut (seit 0.84) |
 | `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404`, wenn unbekannt; löscht auch `held/<token-ref>.root` und `.from` (seit 0.86) |
-| `admin.revocations.put` | 0 | `[eintrag]` | `null`, wenn neu oder schon bekannt; sonst `ERROR 400` mit Grund (ungültig, unbekannter Root, abgelaufen) |
+| `admin.revocations.put` | 0 | `[eintrag]` | `null`, wenn neu oder schon bekannt; sonst `ERROR 400` mit Grund (ungültig, unbekannter Root, abgelaufen, `seq` schon vergeben) |
 | `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` bzw. `privacy-delete` (Anhang C); Auskunft bzw. Löschung (13.4); eine ungültige Peer-ID gibt `ERROR 400` |
 | `admin.privacy.log` | 2 | `[peer-id]` | Items: alle Einträge des Audit-Logs zu dieser Peer-ID (`audit-entry`), die ältesten zuerst; Ergebnis: Zahl der Items (13.4, seit 0.147); eine ungültige Peer-ID gibt `ERROR 400` |
 | `admin.dht.lookup` | 0 | `[peer-id]` | `address-record / null` (2, als `bstr`): der Record mit der höchsten `seq`, gesucht nur in der DHT (2.4, seit 0.128), höchstens 10 s lang; `null` = nicht gefunden. Nur mit `dht` im Manifest; `ERROR 400` bei ungültiger Peer-ID, `503`, solange die DHT noch startet |
@@ -4282,10 +4304,18 @@ geheim     = [? seed: bstr .size 32, ? mldsa-xi: bstr .size 32]
   Datei beliebig viel Speicher verlangen.
 - **Widerrufe des Roots**: Das Werkzeug hält alle signierten Einträge (8.8) in einer
   Datei neben der Schlüsseldatei (`<datei>.revocations`, CBOR-Folge), prüft sie beim
-  Lesen und leitet daraus die nächste `seq` ab. Wird eine ältere Sicherung
-  zurückgespielt, MUSS es zuerst die Einträge aus dem Netz holen (`$revocations`), damit
-  `seq` nicht doppelt vergeben wird. Die Datei ist öffentlich, gehört aber zur
+  Lesen und nimmt als nächste `seq` die höchste darin plus 1. Die Datei ist öffentlich, gehört aber zur
   Sicherung des Roots.
+- **Fehlt die Liste oder ist sie zu alt**, bekäme ein neuer Widerruf eine `seq`, die die Knoten schon kennen, und sie nähmen
+  ihn nicht (8.8). Darum gilt (seit 0.200, PLANUNG RE5):
+  - Ein neuer Root bekommt gleich eine leere Liste. Fehlt die Datei, MUSS das Werkzeug das Signieren ablehnen und sagen, warum;
+    es DARF sie nicht für leer halten.
+  - Das Werkzeug MUSS die Liste aus dem ergänzen können, was Knoten gespeichert haben (`revocations/`, 11.4), hier
+    `alligator root revocations --from <node.json>`. Jeden Eintrag prüft es dabei gegen den Root. Hat ein Knoten eine `seq` für eine andere
+    Revocation-ID als die Liste, behält der Eintrag des Knotens sie, und der andere wird mit der nächsten freien `seq` neu signiert.
+    Kennt ein Knoten eine höhere `seq`, als Einträge da sind (abgelaufene löscht er), signiert das Werkzeug für diese `seq` einen
+    schon abgelaufenen Eintrag mit zufälliger Revocation-ID. So steht die höchste Nummer wieder in der Liste.
+  - Eine leere Liste von Hand (`--new`) ist nur für einen Root richtig, der noch nie etwas widerrufen hat. Eine vorhandene überschreibt sie nie.
 - **Erlaubnisse von `alligator allow`** (seit 0.117): Daneben liegt `<datei>.allowed` (JSON). Je
   Paar stehen dort Aufrufer, Service, der von `allow` geschriebene Eintrag unter `peers` und je
   Token Ablauf und Revocation-ID, nie ein Token. So kann `alligator deny` auch ein Token
@@ -4571,7 +4601,9 @@ eigener Root sein, nicht der Root eines Netzes.
   - Verbindungen, die bleiben sollen, hält er mit Ticket, Tokens und `appKey` in `connections.json` im Datenordner, nur für diesen Benutzer.
     Der Web-Teil sieht davon Peer und Art.
 - **Links und zweiter Start**: Ein Link `alligator://…` (2) startet die App ein zweites Mal; dieser Start gibt ihn der laufenden App
-  und endet. Ohne Link holt er nur ihr Fenster nach vorn (seit 0.173). Die laufende App lauscht auf `127.0.0.1` und schreibt
+  und endet. Ohne Link holt er nur ihr Fenster nach vorn (seit 0.173). Läuft noch keine App, startet er sie ohne den Link in den
+  Argumenten, übergibt ihn über ihre Standardeingabe und endet (seit 0.200, PLANUNG RE7). Sonst stünde die Einladung in der Liste der
+  Programme, solange die App läuft, unter Linux für jeden Benutzer des Rechners. Die laufende App lauscht auf `127.0.0.1` und schreibt
   Port und Geheimnis nach `instance` in ihren lokalen Datenordner. Beide Seiten zeigen einander, dass sie das Geheimnis kennen, ohne es zu senden;
   erst dann geht der Link hinüber (seit 0.173). Sonst bekäme ihn, wer nach dem Ende der App denselben Port nimmt.
   Einen Link mit Leerzeichen oder Anführungszeichen nimmt sie nicht. Beim System trägt sich die App nur ein, wenn dort kein anderes
@@ -5350,7 +5382,8 @@ zentralen Load-Balancer.
     ist die Vereinigung über seine Tokens, sortiert. Nie zählen Angaben des Anbieters
     (`$describe`, `hw`, `load`, `node.json`, Record), lokale Gruppenrechte und Tokens,
     die der Aufrufer selbst hält.
-  - **Zwischenspeicher**: Die Gruppen je Peer KANN der Aufrufer bis zu 60 s halten; ein
+  - **Zwischenspeicher**: Die Gruppen je Peer KANN der Aufrufer bis zu 60 s halten, aber nicht
+    länger, als das nächste Token des Peers noch gilt (8.5); ein
     neues Token des Peers leert seinen Eintrag, ein neuer Widerruf alle, mit der letzten
     Verbindung des Peers fällt er weg. Eine Auswertung, die eine Laufgrenze erreicht,
     belegt nichts und wird nicht gespeichert.
@@ -5495,7 +5528,7 @@ Programm         Aufrufer                              Knoten                 Zi
   (8.5): spätestens 2 s nach einer Änderung an Roots, Bereichen, lokalen Gruppenrechten oder Widerrufen, sonst
   mindestens alle 10 s. Fehlt es, endet die Weiterleitung mit `ERROR 403` und einem Eintrag `forbidden` im
   Audit-Log, und der Knoten schließt die Verbindung zum Ziel. Eine zu lange geprüfte Entscheidung (8.5) beendet
-  nichts. Ein abgelaufenes Token wirkt so höchstens 70 s länger (Cache aus 8.5), ein widerrufenes 2 s, sobald
+  nichts. Ein abgelaufenes Token wirkt so höchstens 10 s länger, ein widerrufenes 2 s, sobald
   der Knoten den Widerruf kennt (8.8).
 - **Bytes**: Items sind höchstens 16 KiB groß; etwas anderes als `bstr` gibt `ERROR 400` (7.2). Ein **leeres `bstr`
   beendet eine Richtung** (wie FIN bei TCP, 12.3), ebenso das Ende der Eingabe (`DONE`, 6.2). Sind beide
@@ -7410,6 +7443,8 @@ Noch offen:
   (`vectors/token-precheck.json`, 47 Fälle, davon 14 mit einem doppelten Feld); Tokens und
   Widerruf (Profil `classic`) aus
   `alligator` mit Entscheidungen nach 8.5 (`vectors/tokens.json`).
+- Ende eines Tokens (`vectors/token-end.json`, erstellt; seit 0.200): 15 Tokens, je mit der Sekunde, ab der es nicht mehr gilt (8.10),
+  und mit dem Ende aus dem Authority-Block für `until` (8.8); erzeugt mit `go/cmd/vectors`.
 - Authorizer (`vectors/authorizer.json`, erstellt): Abläufe aus Vorlegen, Aufrufen und
   Widerrufen mit erwartetem Ergebnis und Herkunft aus dem Cache, beide Profile; Facts
   eines Aufrufs als Datalog-Text (8.3), auch das Token eines anderen Peers (Ergebnis

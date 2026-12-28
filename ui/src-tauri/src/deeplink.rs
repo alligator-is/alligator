@@ -2,7 +2,8 @@
 //! with the link as argument. The app registers the scheme for the user at every start
 //! (Windows: `HKCU\Software\Classes\alligator`; Linux: an XDG desktop entry; macOS: not yet).
 //! A second start hands its link to the running app and ends; without a link the running app only
-//! comes to the front. The running app listens on 127.0.0.1 (random port), and the file `instance` in
+//! comes to the front. If no app runs, the start with the link starts the app without it and hands it over
+//! ([`start_again`]). The running app listens on 127.0.0.1 (random port), and the file `instance` in
 //! the app's local data folder (only for this user) holds port and a random secret. Both sides prove
 //! that they know the secret before the link goes over: after the app has ended, somebody else on this
 //! computer may listen on its port (PLANUNG RA4). No extra crate (SPEC A.3, like autostart).
@@ -35,6 +36,40 @@ pub fn link_arg(args: impl IntoIterator<Item = String>) -> Option<String> {
         .skip(1)
         .find(|a| is_link(a))
         .map(|a| alligator::trim_text(&a).to_string())
+}
+
+/// Argument of the start that gets its link over standard input ([`start_again`]).
+pub const LINK_INPUT_ARG: &str = "--link-input";
+
+/// Starts the program once more, without the link among its arguments, and hands the link over its standard
+/// input; the caller ends. Otherwise the invitation would stand in the list of programs as long as the
+/// app runs, under Linux for every user of the computer (PLANUNG RE7).
+pub fn start_again(
+    exe: &Path,
+    args: impl IntoIterator<Item = String>,
+    link: &str,
+) -> std::io::Result<()> {
+    let rest = args
+        .into_iter()
+        .skip(1)
+        .filter(|a| !is_link(a) && a != LINK_INPUT_ARG);
+    let mut child = std::process::Command::new(exe)
+        .args(rest)
+        .arg(LINK_INPUT_ARG)
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    let mut to = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
+    to.write_all(format!("{link}\n").as_bytes())
+}
+
+/// The link that [`start_again`] hands over: one line of `input`.
+pub fn read_link(input: impl Read) -> Option<String> {
+    let mut line = String::new();
+    BufReader::new(input.take(MAX_LINK as u64 + 2))
+        .read_line(&mut line)
+        .ok()?;
+    let l = alligator::trim_text(&line);
+    is_link(l).then(|| l.to_string())
 }
 
 fn hex(b: &[u8]) -> String {

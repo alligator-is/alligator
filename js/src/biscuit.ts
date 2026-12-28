@@ -193,6 +193,59 @@ export function tokenWeight(token: Uint8Array): number {
 	return 1 + Math.floor(most.vars ** 2 / 256) + Math.floor((most.vars * elems) / 32) + Math.floor(most.longest / 512);
 }
 
+/** The symbol `time` among Biscuit's fixed ones. */
+const TIME_SYMBOL = 5;
+
+/**
+ * The second (since 1970) from which on a token certainly holds no more (SPEC 8.10, PLANUNG RE2): the
+ * earliest of its checks `check if time($t), $t < …` (or `<=`), in any block, also with more conditions.
+ * A check with several alternatives (`or`) does not count, nor does any other form: `undefined`.
+ * Directly from the protobuf. Expects a prechecked token.
+ */
+export function tokenEndOf(token: Uint8Array): number | undefined {
+	return endIn(token, "Biscuit");
+}
+
+/** The same only from the authority block: the end that also holds for a copy without the other blocks. */
+export function authorityEnd(token: Uint8Array): number | undefined {
+	return endIn(protoFields(token).find((f) => f.no === 2)?.bytes ?? new Uint8Array(), "SignedBlock");
+}
+
+function endIn(message: Uint8Array, kind: string): number | undefined {
+	let end: number | undefined;
+	checkV30(message, kind, (type, fields) => {
+		if (type !== "Check") return;
+		const queries = fields.filter((f) => f.no === 1);
+		const at = queries.length === 1 ? queryEnd(protoFields(queries[0]!.bytes!)) : undefined;
+		if (at !== undefined && (end === undefined || at < end)) end = at;
+	});
+	return end;
+}
+
+function queryEnd(rule: Field[]): number | undefined {
+	const times = new Set<number>();
+	for (const f of rule) {
+		if (f.no !== 2) continue;
+		const pred = protoFields(f.bytes!);
+		const terms = pred.filter((x) => x.no === 2);
+		if (pred.find((x) => x.no === 1)?.varint !== TIME_SYMBOL || terms.length !== 1) continue;
+		const v = protoFields(terms[0]!.bytes!)[0];
+		if (v?.no === 1) times.add(v.varint!);
+	}
+	let end: number | undefined;
+	for (const f of rule) {
+		if (f.no !== 3) continue;
+		const ops = protoFields(f.bytes!).map((op) => protoFields(op.bytes!)[0]);
+		if (ops.length !== 3 || ops[0]?.no !== 1 || ops[1]?.no !== 1 || ops[2]?.no !== 3) continue;
+		const [left, right] = [protoFields(ops[0].bytes!)[0], protoFields(ops[1].bytes!)[0]];
+		const op = protoFields(ops[2].bytes!)[0]?.varint;
+		if (left?.no !== 1 || !times.has(left.varint!) || right?.no !== 4 || (op !== 0 && op !== 2)) continue;
+		const at = Math.min(right.varint! + (op === 2 ? 1 : 0), Number.MAX_SAFE_INTEGER);
+		if (end === undefined || at < end) end = at;
+	}
+	return end;
+}
+
 /** First symbol of a block; 0–27 are Biscuit's fixed symbols. */
 const SYMBOL_OFFSET = 1024;
 

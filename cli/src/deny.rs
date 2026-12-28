@@ -34,7 +34,7 @@ use crate::new::{DEV, need_project, networks};
 use crate::node::{invoke, with_target};
 use crate::node_target::local_target;
 use crate::pairs::note_pair;
-use crate::roots::{iss, open_root_file};
+use crate::roots::{log_fail, open_root_file};
 use crate::{Io, p, to_hex};
 
 /// The root whose revocations the called service gets.
@@ -93,6 +93,9 @@ pub(crate) fn store(dir: &Path, root: &RootKey, all: &[SignedEntry], now: i64) -
         create_revocation_store(vec![config], Some(dir), Duration::ZERO, now).map_err(text)?;
     for e in all {
         let (r, _) = add_revocation(&mut store, &e.bytes, now);
+        if r == RevocationResult::Conflict {
+            return Err(fail("revocationConflict", p!("seq" => e.what.seq)));
+        }
         if matches!(r, RevocationResult::Invalid | RevocationResult::Root) {
             return Err(text(format!("revocation {}: {}", e.what.seq, r.code())));
         }
@@ -224,7 +227,7 @@ pub fn deny_cmd(a: &Args, io: &mut Io) -> R<()> {
             note_token(pair, (*t).clone());
         }
         for t in &open {
-            revoke_logged(&r, &file, &t.id, t.expires as u64).map_err(iss)?;
+            revoke_logged(&r, &file, &t.id, t.expires as u64).map_err(|e| log_fail(e, &file))?;
         }
         root = Some(RootKey {
             id: r.root_id.clone(),

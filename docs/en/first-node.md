@@ -56,7 +56,7 @@ cargo install alligator-is-cli@2.0.0-alpha.3
 
 ### 1. Create a root
 
-`root init` asks for a passphrase and stores the root key encrypted in `my-net.root`; next to it, `my-net.root.id` holds the public root ID (`bq…`). Keep the passphrase: you need it to issue tokens.
+`root init` asks for a passphrase and stores the root key encrypted in `my-net.root`; next to it, `my-net.root.id` holds the public root ID (`bq…`) and `my-net.root.revocations` the list of what it has revoked, empty for now. All three belong in the backup. Keep the passphrase: you need it to issue tokens.
 
 Terminal 1:
 

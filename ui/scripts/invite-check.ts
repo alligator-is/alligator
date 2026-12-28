@@ -12,6 +12,7 @@
  * 7. Access → Invitations: redeemed by device; the second revoked (a used-up one then is gone).
  * 8. Access → Network key: B excluded (a new key, its connection closed) and admitted again.
  * 9. Dialog "Eigenes Gerät hinzufügen" (picture only); nodes stopped, app closed.
+ * 10. A link starts the app (Windows): the dialog shows it, the list of programs does not (PLANUNG RE7).
  *
  *   node scripts/invite-check.ts                       (builds app and command first)
  *   node scripts/invite-check.ts --no-build
@@ -27,7 +28,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createIdentity, peerIdText } from "../../js/src/identity.ts"
-import { act, APP, appReady, appRunning, build, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
+import { act, APP, appProcesses, appReady, appRunning, build, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
 
 const argv = process.argv.slice(2)
 const SHOTS = process.env.INVITE_SHOTS ?? ""
@@ -281,6 +282,27 @@ async function check(base: string): Promise<void> {
 	})
 }
 
+/** No app runs, and a link starts it. */
+async function startWithLink(base: string): Promise<void> {
+	if (process.platform !== "win32") return
+	await step("Ein Link startet die App: im Dialog, aber nicht in der Liste der Programme", async () => {
+		stopApp()
+		for (let i = 0; i < 40 && appProcesses().length > 0; i++) await sleep(250)
+		const link = "alligator://invite/ali1nurfuerdenversuch"
+		await startApp(join(base, "webview-link"), [link])
+		try {
+			await appReady()
+			await page(`A.until(() => ${dialog("data-accept-dialog")}, "dialog accept from the link").then(() => true)`)
+			assert.equal(await page<string>(`document.querySelector("[data-accept-dialog] textarea").value`), link, "the link in the dialog")
+			const running = appProcesses()
+			assert.equal(running.length, 1, "only the app that got the link")
+			assert.ok(!running[0]!.line.includes("ali1"), "the link is not in the list of programs")
+		} finally {
+			for (const p of appProcesses()) process.kill(p.pid)
+		}
+	})
+}
+
 // ---------------------------------------------------------------------------------------------
 
 if (appRunning()) {
@@ -297,6 +319,7 @@ try {
 	await appReady()
 	await setLook()
 	await check(base)
+	await startWithLink(base)
 	console.log(`\nEinladungen in der App geprüft (${stepNo} Schritte)`)
 } catch (e) {
 	failed = true

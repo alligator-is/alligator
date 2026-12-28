@@ -223,7 +223,11 @@ export type RpcConn = {
 	/** CALLs deferred before admission or during helloLoading, with what arrived for them */
 	pending: WaitingCall[];
 	admitTimer?: ReturnType<typeof setTimeout>;
-	/** own outgoing connection after the deadline without admission: CALLs get 403 (8.10) */
+	/** was admitted and has lost its last token since (8.10) */
+	lapsed?: boolean;
+	/** asks again for the rights of running streams (`rpc-rights.ts`) */
+	rightsTimer?: ReturnType<typeof setInterval>;
+	/** CALLs get 403 (8.10): own outgoing connection after the deadline without admission, or the peer lost its last token */
 	refused?: boolean;
 	revocations?: RevocationStore;
 	pollTimer?: ReturnType<typeof setInterval>;
@@ -397,6 +401,7 @@ export function closeRpc(c: RpcConn): void {
 	c.closed = true;
 	if (c.admitTimer) clearTimeout(c.admitTimer);
 	if (c.pollTimer) clearInterval(c.pollTimer);
+	if (c.rightsTimer) clearInterval(c.rightsTimer);
 	if (c.counted) part("access").accessClosed(c.access!, c.peer!);
 	if (c.lookupConn) part("lookup").lookupConnClosed(c.lookup!, c.lookupConn);
 	c.pending.length = 0;

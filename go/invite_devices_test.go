@@ -158,7 +158,7 @@ func TestInviteDevices(t *testing.T) {
 			eventually(t, "H revokes C too", func() bool { return redeemedBy(hDir, []byte(cID.PeerID)) == 0 })
 
 			// a report from a peer that is no own device: 403
-			if _, err := Invoke(ctx, cl, MethodDevicesRevoke, []any{[]byte(cID.PeerID)}); errText(err) != "403 not an own device" {
+			if _, err := Invoke(ctx, cl, MethodDevicesRevoke, []any{[]byte(cID.PeerID)}); errText(err) != "403" {
 				t.Fatal(errText(err))
 			}
 			if _, err := Invoke(ctx, bToL, MethodDevicesLost, []any{[]byte(h.PeerID)}); errText(err) != "403 not an own device" {
@@ -353,7 +353,7 @@ func TestInviteRevocationBeforeRenewing(t *testing.T) {
 		return len(LoadInviteDevices(hDir).Devices[0].Todo) == 0
 	})
 	_, err = Invoke(ctx, c, MethodInviteRenew, []any{TokenRef(aged.Token)})
-	wantEqual(t, "renewing the old one", errText(err), rulesNone)
+	wantEqual(t, "renewing the old one, no longer admitted", errText(err), "403")
 	_, err = InvokeName(ctx, c, "echo", []any{uint64(2)})
 	wantEqual(t, "calling", codeOfErr(err), uint64(CodeForbidden))
 }

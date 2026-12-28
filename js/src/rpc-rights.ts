@@ -1,0 +1,65 @@
+/**
+ * A right that ends while a stream runs (SPEC 8.8, PLANUNG RE1): revoked, expired or taken away. As long
+ * as such streams run, the node looks every few seconds and ends those whose caller may no longer call
+ * the method with `403`. Same in Go (`rpc_rights.go`) and Rust (`rpc_rights.rs`).
+ */
+import type { Value } from "./cbor.ts";
+import { callActive, CODE } from "./callstate.ts";
+import { monotonicNow } from "./clock.ts";
+import { FIRST_APP_METHOD_ID } from "./manifest.ts";
+import { type CallEntry, stepEntry } from "./rpc-calls.ts";
+import type { RpcConn } from "./rpc.ts";
+import type { ServiceMethod } from "./rpc-service.ts";
+import { auditConn, isFreeName, isLoadName, lapseAdmission, type Right, rightTo, rightToLoad, runsUnadmitted } from "./rpc-access.ts";
+
+/** How often a node looks whether something has changed, and after which time it asks in any case (as in 12.6). */
+export const RIGHTS_LOOK_MS = 2_000;
+export const RIGHTS_ASK_MS = 10_000;
+
+/** Port forwarding asks by itself, with limits of its own (12.6). */
+const ASKS_ITSELF = "node.forward.open";
+
+/** How to ask again for a running stream, and when that was done last. */
+export type RightWatch = { name: string; ask: () => Right; version: number; at: number };
+
+/** May the peer call this method now? Methods of the protocol and the free ones need no right. */
+export function rightNow(c: RpcConn, m: ServiceMethod, args: Value[]): Right {
+	if (m.id < FIRST_APP_METHOD_ID || isFreeName(m.name)) return "allow";
+	return isLoadName(m.name) ? rightToLoad(c, m) : rightTo(c, m, args);
+}
+
+/** Watches a stream that starts because its caller has the right, or because the peer is admitted. */
+export function watchRight(c: RpcConn, e: CallEntry, m: ServiceMethod, args: Value[]): void {
+	const a = c.access;
+	if (!a || !m.stream || m.id < FIRST_APP_METHOD_ID || m.name === ASKS_ITSELF) return;
+	const ask = (): Right => {
+		lapseAdmission(c);
+		return c.admitted || runsUnadmitted(c, m.id) ? rightNow(c, m, args) : "deny";
+	};
+	e.right = { name: m.name, ask, version: a.authorizer.version, at: monotonicNow() };
+	if (c.rightsTimer) return;
+	c.rightsTimer = setInterval(() => lookAtRights(c), a.lookMs);
+	c.rightsTimer.unref?.();
+}
+
+function lookAtRights(c: RpcConn): void {
+	const a = c.access!;
+	const watched = [...c.in.values()].filter((e) => e.right && callActive(e.st));
+	if (watched.length === 0) {
+		clearInterval(c.rightsTimer);
+		c.rightsTimer = undefined;
+		return;
+	}
+	for (const e of watched) {
+		const w = e.right!;
+		const [now, version] = [monotonicNow(), a.authorizer.version];
+		if (version === w.version && now - w.at < a.askMs) continue;
+		const right = w.ask();
+		if (right === "busy") continue; // not decided: ask again next time
+		[w.version, w.at] = [version, now];
+		if (right === "allow") continue;
+		auditConn(c, "forbidden", w.name);
+		stepEntry(c, e, { type: "fail", code: CODE.forbidden });
+		e.ac?.abort();
+	}
+}

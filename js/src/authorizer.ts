@@ -9,7 +9,7 @@
  * unless a token uses `arg`.
  */
 import { blake2s } from "@noble/hashes/blake2.js";
-import { type BiscuitLib, loadBiscuit, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols, tokenWeight } from "./biscuit.ts";
+import { type BiscuitLib, loadBiscuit, tokenEndOf, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols, tokenWeight } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { monotonicNow } from "./clock.ts";
@@ -137,6 +137,8 @@ type StoredToken = {
 	weight: number;
 	/** Group facts of the authority block (PLANUNG GZ3); valid only after evaluation. */
 	groups: string[];
+	/** Unix second from which on it holds no more ({@link tokenEndOf}). */
+	end: number | undefined;
 };
 
 /** Groups of a peer per token that passed evaluation, with its root (PLANUNG GZ5). */
@@ -381,7 +383,7 @@ function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: Sto
 	}
 	// Only tokens of this peer take a slot and admit it (8.10).
 	if (!tokenHolders(t.token).some((h) => equalBytes(h, peer))) return "holder";
-	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), weight: tokenWeight(t.token), groups: tokenGroups(t.token) };
+	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), weight: tokenWeight(t.token), groups: tokenGroups(t.token), end: tokenEndOf(t.token) };
 }
 
 /**
@@ -464,6 +466,19 @@ export function tokenHere(az: Authorizer, peer: Uint8Array, ref: Uint8Array, now
 /** Number of tokens a peer has presented. */
 export function peerTokenCount(az: Authorizer, peer: Uint8Array): number {
 	return az.peers.get(toHex(peer))?.length ?? 0;
+}
+
+/**
+ * Does a token of the peer admit it (8.10, PLANUNG RE2)? One that has ended does not. For a root with
+ * `maxDays` (8.12) it has to end within these days, in the form {@link tokenEndOf} reads.
+ */
+export function tokenAdmits(az: Authorizer, peer: Uint8Array, nowMs = Date.now()): boolean {
+	const now = Math.floor(nowMs / 1000);
+	return (az.peers.get(toHex(peer)) ?? []).some((t) => {
+		if (t.end !== undefined && t.end <= now) return false;
+		const days = rootOf(az, t.root)?.scope?.maxDays;
+		return days === undefined || (t.end !== undefined && t.end <= Math.floor((nowMs + days * DAY_MS + MAX_DAYS_GRACE_MS) / 1000));
+	});
 }
 
 /** A call from the authorizer's point of view (8.3). */
@@ -653,6 +668,11 @@ function ask(az: Authorizer, t: StoredToken, c: CallFacts): Outcome {
 	return counted(az, toHex(c.peer), () => evaluate(az, t, c));
 }
 
+/** Until when an answer from these tokens may be kept: not beyond the next one that ends (8.5, PLANUNG RE3). */
+function cacheUntil(list: StoredToken[], now: number): number {
+	return Math.min(now + DECISION_CACHE_MS, ...list.flatMap((t) => (t.end !== undefined && t.end * 1000 > now ? [t.end * 1000] : [])));
+}
+
 /** Decides a call (8.5). Without a token nothing is allowed (local transport: caller). */
 export function authorize(az: Authorizer, c: CallFacts): Decision {
 	const p = toHex(c.peer);
@@ -679,7 +699,7 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 	// Do not cache: tokens with `arg` (8.5) and denials due to a run limit.
 	if (!list.some((t) => t.usesArg) && (allow || !limited)) {
 		if (az.cache.size >= MAX_CACHE) az.cache.clear();
-		az.cache.set(key, { allow, until: now + DECISION_CACHE_MS });
+		az.cache.set(key, { allow, until: cacheUntil(list, now) });
 	}
 	return { allow, cached: false, busy: busy && !allow };
 }
@@ -772,9 +792,10 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 		entries = [];
 		let limited = false;
 		const code = groupCode(az, p);
+		const list = az.peers.get(p) ?? [];
 		const full = isFull(az, p);
 		counted(az, p, () => {
-			for (const st of az.peers.get(p) ?? []) {
+			for (const st of list) {
 				const groups = scopedGroups(az, st);
 				if (!groups.length) continue;
 				const o = runWithin(az, p, st, code, now, full);
@@ -784,7 +805,7 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 		});
 		if (!limited) {
 			if (az.groupCache.size >= MAX_CACHE) az.groupCache.clear();
-			az.groupCache.set(p, { entries, until: t + DECISION_CACHE_MS });
+			az.groupCache.set(p, { entries, until: cacheUntil(list, t) });
 		}
 	}
 	const allowed = roots && new Set(roots.map(toHex));

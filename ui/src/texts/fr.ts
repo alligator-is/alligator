@@ -647,6 +647,7 @@ export const FR: Record<string, string> = {
 	"error.expiryMax": "Valable {days} jours au maximum",
 	"error.blockMissing": "Le jeton n'a pas de bloc {n}",
 	"error.alreadyRevoked": "Déjà révoqué",
+	"error.revocationLogMissing": "La liste des révocations de cette clé maîtresse manque : {path}. Sans elle, les nœuds n'acceptent pas la nouvelle révocation. Récupérez-la dans une sauvegarde, ou depuis un nœud avec « alligator root revocations ».",
 	"error.keyOtherRoot": "Cette clé maîtresse ne gère pas le réseau de ce nœud.",
 	"error.keyOwnNode": "C'est le nœud lui-même : il ne peut pas s'exclure.",
 	"error.keyTooOften": "Renouvelée trop souvent : attendez que la prochaine clé soit valable.",

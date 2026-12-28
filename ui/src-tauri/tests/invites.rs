@@ -11,7 +11,8 @@ use alligator::invite::{
 };
 use alligator::multiaddr::parse_multiaddr;
 use alligator_ui::deeplink::{
-    Wish, ended, forward, is_link, link_arg, may_register, register, registered, serve, unregister,
+    Wish, ended, forward, is_link, link_arg, may_register, read_link, register, registered, serve,
+    unregister,
 };
 use alligator_ui::invites::{held_info, invite_inspect, invite_net};
 use alligator_ui::runner::{InitInput, node_init};
@@ -156,6 +157,19 @@ fn links_from_arguments() {
         "alligator://invite/{}",
         "a".repeat(3000)
     )));
+}
+
+/// The start that gets the link over its input instead of its arguments (PLANUNG RE7).
+#[test]
+fn link_from_the_input() {
+    let read = |s: &str| read_link(s.as_bytes());
+    let link = "alligator://invite/ali1x";
+    assert_eq!(read(&format!("{link}\n")).as_deref(), Some(link));
+    assert_eq!(read(&format!("{link}\r\nmore")).as_deref(), Some(link));
+    for none in ["", "\n", "https://example.org/#ali1x\n"] {
+        assert_eq!(read(none), None);
+    }
+    assert_eq!(read(&format!("alligator://{}\n", "a".repeat(3000))), None);
 }
 
 #[test]

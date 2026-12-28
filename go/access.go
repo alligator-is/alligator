@@ -188,6 +188,9 @@ type Access struct {
 	Store *TokenStore
 	// Admission: deadline until admission; 0 = DefaultAdmission.
 	Admission time.Duration
+	// Look, Ask: how often a node looks whether the right of a running stream has changed, and when it asks
+	// in any case (8.8); 0 = RightsLook, RightsAsk.
+	Look, Ask time.Duration
 	// TrustGroupsFrom: trustGroupsFrom of node.json (PLANUNG GZ6), roots whose tokens may
 	// confirm groups of peers; nil = all trusted roots, empty = none. Change it with
 	// SetTrustGroupsFrom while connections are open.
@@ -207,9 +210,9 @@ func setKnownPeers(a *Access, peers map[string]bool) {
 	a.mu.Unlock()
 }
 
-// admissible: the peer has a token, or is known (8.10, IG9).
+// admissible: the peer has a token that has not ended, or is known (8.10, IG9).
 func admissible(a *Access, peer []byte) bool {
-	return PeerTokenCount(a.Authorizer, peer) > 0 || isKnownPeer(a, peer)
+	return tokenAdmits(a.Authorizer, peer, time.Now()) || isKnownPeer(a, peer)
 }
 
 // isKnownPeer: is the peer admitted without a token (IG9)?
@@ -336,15 +339,15 @@ func startAccess(c *RPCConn) {
 		c.admitTimer = time.AfterFunc(d, func() {
 			c.mu.Lock()
 			c.helloLoad = false
-			admitted := c.admitted
+			admitted, refused := c.admitted, c.refused
 			c.mu.Unlock()
 			if admitted {
-				flushPending(c) // a token revoked later gives 403 (8.10), no disconnect
+				flushPending(c)
 				return
 			}
 			if admissible(a, peer) {
 				admit(c)
-			} else if c.SC.Initiator {
+			} else if c.SC.Initiator || refused {
 				refuse(c) // own connection: stays open, CALLs get 403
 			} else {
 				auditConn(c, "rejected", "admission")
@@ -368,8 +371,13 @@ func startAccess(c *RPCConn) {
 		c.helloLoad = false
 		c.mu.Unlock()
 		close(c.helloToks)
+		c.mu.Lock()
+		refused := c.refused
+		c.mu.Unlock()
 		if admissible(a, peer) {
 			admit(c)
+		} else if refused {
+			refuse(c)
 		}
 		flushPending(c)
 	}()
@@ -735,7 +743,7 @@ func restAdmission(c *RPCConn, limit time.Duration) {
 		}
 		return
 	}
-	if c.admitted || c.admitTimer == nil || !c.admitTimer.Stop() {
+	if c.admitted || c.refused || c.admitTimer == nil || !c.admitTimer.Stop() {
 		return
 	}
 	c.resting = true

@@ -202,18 +202,21 @@ pub fn learn_root_pq_keys(
 pub enum RevocationResult {
     Ok,
     Known,
+    /// This `seq` is there for another revocation: the root has lost its list (PLANUNG RE5).
+    Conflict,
     Expired,
     Root,
     Invalid,
 }
 
 impl RevocationResult {
-    /// The result as its text code from SPEC 8.8: `ok`, `known`, `expired`, `root` or
-    /// `invalid`.
+    /// The result as its text code from SPEC 8.8: `ok`, `known`, `conflict`, `expired`,
+    /// `root` or `invalid`.
     pub fn code(&self) -> &'static str {
         match self {
             RevocationResult::Ok => "ok",
             RevocationResult::Known => "known",
+            RevocationResult::Conflict => "conflict",
             RevocationResult::Expired => "expired",
             RevocationResult::Root => "root",
             RevocationResult::Invalid => "invalid",
@@ -354,6 +357,23 @@ pub fn create_revocation_store(
     Ok(s)
 }
 
+/// The file of a root in `revocations/` of a node (11.4): the highest `seq` it knows and the entries,
+/// without a check.
+pub(crate) fn stored_revocations(raw: &[u8]) -> Option<(u64, Vec<Vec<u8>>)> {
+    let Ok(Value::Array(a)) = decode_value(raw) else {
+        return None;
+    };
+    let [Value::Int(max), Value::Array(list), ..] = a.as_slice() else {
+        return None;
+    };
+    let entry = |v: &Value| match v {
+        Value::Bytes(b) => Some(b.clone()),
+        _ => None,
+    };
+    let list = list.iter().map(entry).collect::<Option<_>>()?;
+    Some(((*max).clamp(0, MAX_UINT) as u64, list))
+}
+
 fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> RevRoot {
     let mut root = RevRoot {
         id: r.root_id,
@@ -447,8 +467,13 @@ fn add_to_root(
     let Some(r) = verify_revocation(entry, &root.id, root.pq_key.as_deref()) else {
         return (RevocationResult::Invalid, None);
     };
-    if root.entries.contains_key(&r.seq) {
-        return (RevocationResult::Known, Some(r));
+    if let Some((_, old)) = root.entries.get(&r.seq) {
+        let res = if old.revocation_id == r.revocation_id {
+            RevocationResult::Known
+        } else {
+            RevocationResult::Conflict
+        };
+        return (res, Some(r));
     }
     root.max_seq = root.max_seq.max(r.seq);
     if expired(&r, now_secs) {

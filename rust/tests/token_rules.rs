@@ -2,7 +2,10 @@
 //! TK2, TK3, TK5, TK7). The same cases as in js/src/token-rules.test.ts.
 
 use alligator::config::AccessFact;
-use alligator::issue::{Grant, Root, create_root, issue_token, revoke_logged, sign_revocation};
+use alligator::issue::{
+    Grant, Restored, Root, create_revocation_log, create_root, issue_token, restore_revocation_log,
+    revocation_log_path, revoke_logged, sign_revocation,
+};
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use std::pin::Pin;
@@ -587,9 +590,14 @@ fn revocation_log_is_replaced() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a.root");
-    let log = alligator::issue::revocation_log_path(&file);
+    let log = revocation_log_path(&file);
     let revoke = |x: u8| revoke_logged(&r, &file, &[x; 64], 0);
+    assert_eq!(revoke(1).unwrap_err().code, "log-missing");
+    assert!(!log.exists());
+    create_revocation_log(&file).unwrap();
     assert_eq!(revoke(1).unwrap().0, 1);
+    let e = create_revocation_log(&file).unwrap_err();
+    assert_eq!(e.code, "log-exists");
     assert_eq!(revoke(2).unwrap().0, 2);
     assert_eq!(revoke(1).unwrap_err().code, "already-revoked");
     let raw = std::fs::read(&log).unwrap();
@@ -604,5 +612,69 @@ fn revocation_log_is_replaced() {
     std::fs::remove_file(&log).unwrap();
     std::fs::create_dir(&log).unwrap();
     assert_eq!(revoke(3).unwrap_err().code, "log");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A lost list comes back from what nodes have stored (SPEC 11.3, PLANUNG RE5): no number is given twice,
+/// also none of an entry that the nodes have deleted after its end.
+#[test]
+fn a_lost_revocation_log_comes_back() {
+    let r = root(7);
+    let dir = std::env::temp_dir().join(format!("alligator-log-back-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.root");
+    let sign = |root: &Root, seq, x: u8| sign_revocation(root, seq, &[x; 64], 0).unwrap();
+    // `revocations/<root-id hex>` of a node (11.4)
+    let node = |max: i128, entries: Vec<Vec<u8>>| {
+        let list = entries.into_iter().map(Value::Bytes).collect();
+        encode_value(&Value::Array(vec![
+            Value::Int(max),
+            Value::Array(list),
+            Value::Int(max),
+        ]))
+        .unwrap()
+    };
+    let list = || -> Vec<(u64, u8)> {
+        let raw = std::fs::read(revocation_log_path(&file)).unwrap();
+        let entry = |v: &Value| match v {
+            Value::Bytes(b) => verify_revocation(b, &r.root_id, None).unwrap(),
+            _ => panic!("no bytes"),
+        };
+        let all = decode_sequence(&raw).unwrap();
+        let all = all.iter().map(entry);
+        all.map(|e| (e.seq, if e.until == 1 { 0 } else { e.revocation_id[0] }))
+            .collect()
+    };
+
+    // two nodes, one of them behind; the second has deleted number 4 after its end
+    let one = node(2, vec![sign(&r, 1, 1), sign(&r, 2, 2)]);
+    let two = node(4, vec![sign(&r, 2, 2), sign(&r, 3, 3)]);
+    let done = restore_revocation_log(&r, &file, &[one, two]).unwrap();
+    assert!(done.renewed.is_empty());
+    assert_eq!(list(), [(1, 1), (2, 2), (3, 3), (4, 0)]);
+    assert_eq!(revoke_logged(&r, &file, &[5; 64], 0).unwrap().0, 5);
+
+    // signed here with number 5 while a node has it for another one, and with 3 the same as the node
+    let three = node(5, vec![sign(&r, 3, 3), sign(&r, 5, 9)]);
+    let done = restore_revocation_log(&r, &file, std::slice::from_ref(&three)).unwrap();
+    assert_eq!(done.renewed.len(), 1);
+    assert_eq!(done.renewed[0].0, 6);
+    let want = [(1, 1), (2, 2), (3, 3), (4, 0), (5, 9), (6, 5)];
+    assert_eq!(list(), want);
+    // once more: nothing left to do
+    let done = restore_revocation_log(&r, &file, &[three]).unwrap();
+    let nothing = Restored {
+        entries: 6,
+        renewed: Vec::new(),
+    };
+    assert_eq!(done, nothing);
+
+    // another root, or no such file: nothing is written
+    for bad in [node(1, vec![sign(&root(8), 1, 1)]), vec![1, 2, 3]] {
+        let e = restore_revocation_log(&r, &file, &[bad]).unwrap_err();
+        assert_eq!(e.code, "log-node");
+    }
+    assert_eq!(list(), want);
     let _ = std::fs::remove_dir_all(&dir);
 }

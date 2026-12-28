@@ -335,7 +335,8 @@ async fn own_devices_h_l_contact_b() {
                 )
                 .await
             ),
-            "403 not an own device"
+            "403",
+            "C is no longer admitted"
         );
         assert_eq!(
             text_of(
@@ -565,7 +566,7 @@ async fn a_revocation_reaches_the_other_device_before_renewing() {
     .await;
     let old = vec![Value::Bytes(token_ref(&aged.token))];
     let renewed = invoke(&c, METHOD_INVITE_RENEW, old).await;
-    assert_eq!(text_of(renewed), "403 no redemption");
+    assert_eq!(text_of(renewed), "403", "no longer admitted");
     let r = invoke_name(&c, "echo", vec![t("2")]).await;
     assert_eq!(text_of(r), CODE_FORBIDDEN.to_string());
     for c in [&c, &adm_h] {

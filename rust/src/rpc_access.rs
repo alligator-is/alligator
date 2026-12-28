@@ -4,7 +4,7 @@
 use crate::access::{access_opened, bundle_from_value, bundle_value, store_get, store_put};
 use crate::audit::{audit, now_ms};
 use crate::authorizer::{
-    CallFacts, TokenBundle, add_token, authorize, peer_token_count, root_pq_key, token_ref,
+    CallFacts, TokenBundle, add_token, authorize, root_pq_key, token_admits, token_ref,
     tokens_per_peer,
 };
 use crate::cbor::Value;
@@ -100,11 +100,11 @@ pub(crate) fn right_to(c: &RpcConn, method: &str, kind: u8, args: &[Value]) -> R
     }
 }
 
-/// The peer has a token, or is known (8.10, PLANUNG IG9).
+/// The peer has a token that has not ended, or is known (8.10, PLANUNG IG9).
 fn has_tokens(c: &RpcConn) -> bool {
     match (&c.access, &c.peer) {
         (Some(a), Some(p)) => {
-            peer_token_count(&a.authorizer.lock().unwrap(), &p.0) > 0
+            token_admits(&a.authorizer.lock().unwrap(), &p.0, now_secs())
                 || a.known.lock().unwrap().contains(&p.0)
         }
         _ => false,
@@ -188,20 +188,19 @@ pub(crate) fn start_access(c: &RpcConn) {
             }
             {
                 {
-                    let admitted = {
+                    let (admitted, refused) = {
                         let mut st = c2.state.lock().unwrap();
                         st.hello_load = false;
-                        st.admitted
+                        (st.admitted, st.refused)
                     };
-                    // already admitted: only process what was held back (a token
-                    // revoked later gives 403, 8.10)
+                    // already admitted: only process what was held back
                     if admitted {
                         flush_pending(&c2);
                         return;
                     }
                     if has_tokens(&c2) {
                         admit(&c2)
-                    } else if c2.initiator {
+                    } else if c2.initiator || refused {
                         refuse(&c2) // own connection: stays open, CALLs get 403
                     } else {
                         audit_conn(&c2, "rejected", "admission");
@@ -215,10 +214,16 @@ pub(crate) fn start_access(c: &RpcConn) {
     let admitting = admitting(c);
     tokio::spawn(async move {
         load_tokens(&c2, refs).await;
-        c2.state.lock().unwrap().hello_load = false;
+        let refused = {
+            let mut st = c2.state.lock().unwrap();
+            st.hello_load = false;
+            st.refused
+        };
         c2.hello_tokens.send_replace(true);
         if has_tokens(&c2) {
             admit(&c2);
+        } else if refused {
+            refuse(&c2);
         }
         flush_pending(&c2);
         drop(admitting);
@@ -286,7 +291,7 @@ pub(crate) fn rest_admission(c: &RpcConn, limit: Duration) -> Rest {
     let end = now + limit;
     let left = match (st.resting, st.admit_deadline) {
         (Some((left, e)), _) if end > e => Some(left),
-        (None, Some(d)) if !st.admitted => Some(d.saturating_duration_since(now)),
+        (None, Some(d)) if !st.admitted && !st.refused => Some(d.saturating_duration_since(now)),
         _ => None,
     };
     if let Some(left) = left {
@@ -349,6 +354,30 @@ fn refuse(c: &RpcConn) {
         take_all_waiting(c, &mut st)
     };
     refuse_waiting(c, pending, CODE_FORBIDDEN);
+}
+
+/// Before each call: a peer whose last token was revoked or has ended is no longer admitted (8.10,
+/// PLANUNG RE2). The connection stays open, for calls of this node may run over it, and the peer gets
+/// 403 until it presents a token that holds; only `$revocations` goes on, for everybody has to hear of
+/// them.
+pub(crate) fn lapse_admission(c: &RpcConn) {
+    let may_lapse =
+        |st: &crate::rpc::State| st.admitted && st.admit_deadline.is_some() && !st.closed;
+    if !may_lapse(&c.state.lock().unwrap()) || has_tokens(c) {
+        return;
+    }
+    {
+        let mut st = c.state.lock().unwrap();
+        if !may_lapse(&st) {
+            return;
+        }
+        (st.admitted, st.refused, st.lapsed) = (false, true, true);
+    }
+    // a token that came in between found the peer still admitted
+    if has_tokens(c) {
+        return admit(c);
+    }
+    audit_conn(c, "rejected", "admission");
 }
 
 /// Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added

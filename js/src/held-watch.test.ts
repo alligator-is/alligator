@@ -95,5 +95,5 @@ test("without a token that holds the error says so (SA3)", async (t) => {
 	const says = (code: number, text: RegExp) => (e: unknown) => isCallError(e, code) && text.test(e.message);
 	await assert.rejects(nodeCall(a, b.peerId, "echo", [1], at(b)), says(502, /502: this node has no token for this peer$/));
 	const c = await node(t, 4, {}, [await tokenFor(4, ["echo"], -1)]);
-	await assert.rejects(nodeCall(c, b.peerId, "echo", [1], at(b)), says(403, /403: the token of this node for this peer has ended$/));
+	await assert.rejects(nodeCall(c, b.peerId, "echo", [1], at(b)), says(502, /502: the token of this node for this peer has ended$/));
 });

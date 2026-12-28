@@ -907,7 +907,8 @@ fn deny_uses_the_root_that_issued_the_token() {
     assert!(e.contains("issued by another root of the network"), "{e}");
     assert!(e.contains(id), "{e}");
     assert_eq!(load_held(&held).unwrap().len(), 1);
-    assert!(!d.0.join("home/stack-dev.root.revocations").exists());
+    let log = std::fs::read(d.0.join("home/stack-dev.root.revocations")).unwrap();
+    assert!(log.is_empty(), "nothing signed");
     assert!(!net.join("splat/revocations").exists());
 
     let out = ok(&d, "stack", &with(&deny));

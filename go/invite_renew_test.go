@@ -155,7 +155,7 @@ func TestInviteRenew(t *testing.T) {
 			if v, err := adminInvoke(t, ms, "admin.invites.revoke", id); err != nil || v != uint64(2) {
 				t.Fatal(v, err)
 			}
-			if got := renew(conn); got != "403 no redemption" {
+			if got := renew(conn); got != "403" { // no longer admitted
 				t.Fatal(got)
 			}
 		})

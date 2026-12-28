@@ -130,6 +130,7 @@ type callEntry struct {
 	input   any                // callee: schema of the items of the input stream (7.2), nil = none
 	changed chan struct{}      // closed and replaced on every change
 	cancel  context.CancelFunc // callee: cancel handler
+	right   *rightWatch        // callee: a stream whose right is asked for again (8.8)
 
 	// Schemas of the output (`item`, `result`; 7.2, 9.3), nil = none: the callee checks
 	// what it sends, the caller with WithValidate what it receives.
@@ -224,7 +225,9 @@ type RPCConn struct {
 	own        map[string]TokenBundle // own tokens by token-ref; under mu
 	shown      map[string]bool        // refs of those presented here with $present: the peer may fetch them (8.7); under mu
 	admitted   bool                   // closed mode: peer admitted (8.10); under mu
-	refused    bool                   // own connection after the deadline, not admitted: CALLs get 403; under mu
+	refused    bool                   // own connection after the deadline, not admitted, or the last token has ended: CALLs get 403; under mu
+	lapsed     bool                   // was admitted and has lost its last token since (8.10); under mu
+	rightsOn   bool                   // lookAtRights runs; under mu
 	pending    []*waitingCall         // CALLs deferred before admission or during helloLoad, with what arrived for them; under mu
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
 	helloToks  chan struct{}          // closed once the tokens from the HELLO are loaded (or failed)

@@ -15,8 +15,8 @@ use alligator::identity::{
 };
 use alligator::issue::{
     DEFAULT_KDF, Grant, IssueError, MAX_TOKEN_DAYS, Restriction, Root, attenuate_token,
-    create_root, decrypt_root_file, encrypt_root_file, inspect_token, issue_token, revoke_logged,
-    token_expiry,
+    create_revocation_log, create_root, decrypt_root_file, encrypt_root_file, inspect_token,
+    issue_token, revocation_log_path, revoke_logged, token_expiry,
 };
 use alligator::multiaddr::{multiaddr_text, multiaddr_unspecified, parse_multiaddr};
 use alligator::qr::{Ecc, QrError, qr_encode, qr_svg};
@@ -162,6 +162,7 @@ pub fn root_init(
         std::fs::create_dir_all(dir).map_err(|e| io_error(dir, e))?;
     }
     crate::admin::write_secret(&path, &file).map_err(|e| io_error(&path, e))?;
+    create_revocation_log(&path).map_err(sign_error)?;
     let id = id_path(&path);
     std::fs::write(&id, format!("{}\n", root_id_text(&root.root_id)))
         .map_err(|e| io_error(&id, e))?;
@@ -450,6 +451,10 @@ pub fn token_revoke(
     let (seq, entry) =
         revoke_logged(&root, &path, &revocation_id, until).map_err(|e| match e.code {
             "already-revoked" => app_error("alreadyRevoked", &[]),
+            "log-missing" => app_error(
+                "revocationLogMissing",
+                &[("path", &revocation_log_path(&path).display().to_string())],
+            ),
             _ => sign_error(e),
         })?;
     let out_path = match out.as_deref().map(str::trim).filter(|o| !o.is_empty()) {

@@ -40,7 +40,7 @@ impl std::fmt::Display for IssueError {
 
 impl std::error::Error for IssueError {}
 
-fn err(code: &'static str, message: impl Into<String>) -> IssueError {
+pub(crate) fn err(code: &'static str, message: impl Into<String>) -> IssueError {
     IssueError {
         code,
         message: message.into(),
@@ -313,6 +313,8 @@ pub struct TokenBlock {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenInfo {
     pub blocks: Vec<TokenBlock>,
+    /// See [`token_expiry`].
+    pub expires: Option<i64>,
 }
 
 /// Reads a token after precheck and signature check against the root ID.
@@ -329,49 +331,14 @@ pub fn inspect_token(token: &[u8], root_id: &[u8]) -> Result<TokenInfo, IssueErr
             revocation_id: ids.get(i).cloned().unwrap_or_default(),
         });
     }
-    Ok(TokenInfo { blocks })
+    let expires = crate::token_end::authority_end(token);
+    Ok(TokenInfo { blocks, expires })
 }
 
-/// Expiry (seconds since 1970) from the authority block (`check if time($t), $t < …`).
+/// Expiry (seconds since 1970) from the authority block (`check if time($t), $t < …`). Not from a check
+/// with several alternatives (`or`): the token may hold on, and a revocation has to last as long (8.8).
 pub fn token_expiry(info: &TokenInfo) -> Option<i64> {
-    const MARK: &str = "time($t), $t < ";
-    let code = &info.blocks.first()?.code;
-    let at = code.find(MARK)? + MARK.len();
-    parse_datalog_time(code.get(at..at + 20)?)
-}
-
-/// `YYYY-MM-DDTHH:MM:SSZ` → seconds since 1970 (inverse of `datalog_time`).
-fn parse_datalog_time(s: &str) -> Option<i64> {
-    let b = s.as_bytes();
-    let shape = b.len() == 20
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b[10] == b'T'
-        && b[13] == b':'
-        && b[16] == b':'
-        && b[19] == b'Z';
-    if !shape {
-        return None;
-    }
-    let n = |a: usize, z: usize| -> Option<i64> {
-        let t = s.get(a..z)?;
-        t.bytes()
-            .all(|c| c.is_ascii_digit())
-            .then(|| t.parse().ok())?
-    };
-    let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
-    let (hh, mm, ss) = (n(11, 13)?, n(14, 16)?, n(17, 19)?);
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 60 {
-        return None;
-    }
-    // Date → days since 1970 (H. Hinnant, days_from_civil).
-    let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * m + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + hh * 3600 + mm * 60 + ss)
+    info.expires
 }
 
 // ---------------------------------------------------------------------------
@@ -606,52 +573,11 @@ pub fn sign_root_cose(root: &Root, payload: Vec<u8>, aad: &[u8]) -> Result<Vec<u
 }
 
 // ---------------------------------------------------------------------------
-// Revocation log next to the root file (11.3), shared by the command and the app
+// The list of revocations next to the root file (11.3), shared by the command and the app
+
+pub use crate::revocation_log::{
+    Restored, create_revocation_log, restore_revocation_log, revocation_log_path, revoke_logged,
+};
 
 /// Longest lifetime of a token in days (8.3).
 pub const MAX_TOKEN_DAYS: i64 = 90;
-
-/// The revocation log of a root file: `<root file>.revocations` (CBOR sequence of entries).
-pub fn revocation_log_path(root_file: &std::path::Path) -> std::path::PathBuf {
-    let mut p = root_file.as_os_str().to_owned();
-    p.push(".revocations");
-    p.into()
-}
-
-/// Signs a revocation of `revocation_id` with the next `seq` of the log and adds it there
-/// (`<root file>.revocations`, written as a whole next to it and renamed: half an entry would make
-/// the log unreadable). Errors: `log` (unreadable or an invalid entry),
-/// `already-revoked`. Returns `seq` and the signed entry (the content of a `.rev` file).
-pub fn revoke_logged(
-    root: &Root,
-    root_file: &std::path::Path,
-    revocation_id: &[u8],
-    until: u64,
-) -> Result<(u64, Vec<u8>), IssueError> {
-    let log_path = revocation_log_path(root_file);
-    let mut raw = match std::fs::read(&log_path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        // never take it for empty: it is written again as a whole
-        r => r.map_err(|e| err("log", e.to_string()))?,
-    };
-    let log =
-        crate::cbor::decode_sequence(&raw).map_err(|_| err("log", "revocation log unreadable"))?;
-    let pq_key = root.mldsa.as_ref().map(|m| m.public_key.as_slice());
-    let mut seen = Vec::new();
-    for e in &log {
-        let Value::Bytes(b) = e else {
-            return Err(err("log", "revocation log unreadable"));
-        };
-        let r = crate::revocations::verify_revocation(b, &root.root_id, pq_key)
-            .ok_or_else(|| err("log", "revocation log: invalid entry"))?;
-        seen.push(r.revocation_id);
-    }
-    if seen.iter().any(|s| s.as_slice() == revocation_id) {
-        return Err(err("already-revoked", "already revoked"));
-    }
-    let seq = seen.len() as u64 + 1;
-    let entry = sign_revocation(root, seq, revocation_id, until)?;
-    raw.extend(encode_value(&Value::Bytes(entry.clone())).map_err(|e| err("log", e.to_string()))?);
-    crate::node::write_private(&log_path, &raw).map_err(|e| err("log", e.to_string()))?;
-    Ok((seq, entry))
-}

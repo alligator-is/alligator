@@ -19,7 +19,8 @@ import { type CallEntry, stepEntry } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
 import { onGoaway, readingRests, refuseHopeless } from "./goaway.ts";
 import { holdCall, holdFrame } from "./waiting.ts";
-import { inviteFrom, guestFrom, runsUnadmitted, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, mayFetch, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
+import { rightNow, watchRight } from "./rpc-rights.ts";
+import { inviteFrom, guestFrom, runsUnadmitted, countsAsLoad, isFreeName, lapseAdmission, rightTo, mayFetch, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
 
 
 /** Does the ID belong to the own calls? Initiator odd, responder even (SPEC 6.1). */
@@ -118,9 +119,10 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	// Closed mode (8.10): until admission only $present, and $token for a peer that may see the token;
 	// in both modes CALLs wait until the tokens from the HELLO are loaded (8.7).
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
-	const early = (method === METHOD.token && mayFetch(c, args)) || method === METHOD.present || method === METHOD.ping || method === METHOD.invite;
+	const early = (method === METHOD.token && mayFetch(c, args)) || method === METHOD.present || method === METHOD.ping || method === METHOD.invite || (method === METHOD.revocations && c.lapsed === true);
 	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
 	const guest = guestFrom(c, method);
+	lapseAdmission(c);
 	const open = c.admitted || runsUnadmitted(c, method);
 	if (c.refused && !open && !early) {
 		sendFrame(c, { type: "error", id, code: CODE.forbidden });
@@ -149,7 +151,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		sendFrame(c, { type: "error", id, code: CODE.badRequest }); // CALL to kind 4: 400 (SPEC 6.2)
 		return true;
 	}
-	const right = method < FIRST_APP_METHOD_ID || isFreeName(m.name) ? "allow" : isLoadName(m.name) ? rightToLoad(c, m) : rightTo(c, m, args);
+	const right = rightNow(c, m, args);
 	if (right === "busy") {
 		auditConn(c, "busy", m.name);
 		sendFrame(c, { type: "error", id, code: CODE.tooMany, message: BUSY_TEXT }); // SPEC 8.5: the check took too long
@@ -177,6 +179,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	// calls; streams may run long (watch, terminal). Blocked sending (LB4): only with
 	// timeoutS of the method, since a reader may pause (video, download).
 	const call: Call = { peer: c.peer, method: m.name, args, conn: c, get node() { return noNode(); }, ...(right === "allow" ? {} : { guest }) };
+	if (right === "allow") watchRight(c, e, m, args);
 	const own = timeoutOf(m);
 	const limit = own ?? c.handlerTimeoutMs;
 	e.sendTimeoutMs = own ?? 0;
@@ -253,6 +256,7 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	if (c.goawaySent !== undefined) return; // after the own $goaway nothing more runs (VM11)
 	const m = c.service.handlers.get(method);
 	if (!m?.handler || m.kind !== KIND.notify || c.in.size + c.notes.size >= c.maxInbound) return;
+	lapseAdmission(c);
 	if (!c.admitted) return; // before admission: silently discard (8.10)
 	// node.nat.* without a right also as NOTIFY (12.2, 12.4; finding in 4b.6)
 	const right = isFreeName(m.name) ? "allow" : rightTo(c, m, args);

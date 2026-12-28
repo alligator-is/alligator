@@ -297,6 +297,74 @@ fn flow(profile: &str) {
     );
 }
 
+/// A lost list of revocations: nothing is signed under a number that the nodes know already; the list
+/// comes back from a node (SPEC 11.3, PLANUNG RE5).
+#[test]
+fn a_lost_revocation_list_comes_back_from_a_node() {
+    let t = temp_dir("alligator-revlog-");
+    let dir = &t.0;
+    let root = ok(dir, "en", &["root", "init", "--classic"]);
+    let root = root.lines().last().unwrap();
+    let node = ["node", "init", "--root", "root.root.id", "--dir", "one"];
+    ok(dir, "en", &[&node[..], &["--profile", "classic"]].concat());
+    let log = dir.join("root.root.revocations");
+    let revoke = |id: &str| {
+        cmd(
+            dir,
+            "en",
+            &["token", "revoke", &id.repeat(64), "--node", "one"],
+        )
+    };
+    let restore = |more: &[&str]| cmd(dir, "en", &[&["root", "revocations"], more].concat());
+    let list = || -> Vec<(u64, u8)> {
+        let key = parse_root_id_text(root).unwrap();
+        let one = |v: &Value| match v {
+            Value::Bytes(b) => verify_revocation(b, &key, None).unwrap(),
+            _ => panic!("entry is not bytes"),
+        };
+        let l = decode_sequence(&std::fs::read(&log).unwrap()).unwrap();
+        l.iter()
+            .map(one)
+            .map(|r| (r.seq, r.revocation_id[0]))
+            .collect()
+    };
+    for id in ["a1", "a2"] {
+        assert_eq!(revoke(id).code, 0);
+    }
+    std::fs::remove_file(&log).unwrap();
+    let r = revoke("a3");
+    assert_eq!(r.code, 1);
+    assert!(r.err.contains("--from <node.json>"), "{}", r.err);
+    assert!(!log.exists());
+
+    let r = restore(&["--from", "one/node.json"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(list(), [(1, 0xa1), (2, 0xa2)]);
+    assert_eq!(revoke("a3").code, 0);
+    assert_eq!(list(), [(1, 0xa1), (2, 0xa2), (3, 0xa3)]);
+
+    // begun anew by mistake: the node says so, and what was signed gets a new number
+    std::fs::remove_file(&log).unwrap();
+    assert_eq!(restore(&["--new"]).code, 0);
+    assert_eq!(restore(&["--new"]).code, 1, "never writes over a list");
+    let r = revoke("a4");
+    assert_eq!(r.code, 1);
+    assert!(
+        r.err.contains("the list of this root is incomplete"),
+        "{}",
+        r.err
+    );
+    let r = restore(&["--from", "one/node.json"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(list(), [(1, 0xa1), (2, 0xa2), (3, 0xa3), (4, 0xa4)]);
+    assert!(dir.join("revocation-4.rev").exists(), "{}", r.err);
+    assert_eq!(restore(&["--from", "one/node.json"]).code, 0);
+    assert_eq!(list().len(), 4, "the node has taken it");
+    for wrong in [&[][..], &["--new", "--from", "one/node.json"]] {
+        assert_eq!(restore(wrong).code, 1);
+    }
+}
+
 /// `token revoke --node`: the folder of a node gets the revocations it reads when it starts.
 #[test]
 fn revoke_into_the_folder_of_a_node() {
@@ -337,7 +405,8 @@ fn revoke_into_the_folder_of_a_node() {
         );
         assert_eq!(r.code, 1);
         assert!(r.err.contains("does not trust this root"), "{}", r.err);
-        assert!(!dir.join("root.root.revocations").exists());
+        let log = dir.join("root.root.revocations");
+        assert!(std::fs::read(log).unwrap().is_empty());
 
         let r = cmd(dir, "en", &["token", "revoke", "a.token", "--node", "one"]);
         assert_eq!(r.code, 0, "{}", r.err);

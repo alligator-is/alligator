@@ -38,7 +38,7 @@ impl std::fmt::Display for TokenError {
 
 impl std::error::Error for TokenError {}
 
-enum Field<'a> {
+pub(crate) enum Field<'a> {
     Varint(u64, u64),
     Bytes(u64, &'a [u8]),
     Fixed(u64),
@@ -52,7 +52,7 @@ impl Field<'_> {
     }
 }
 
-fn proto_fields(buf: &[u8]) -> Result<Vec<Field<'_>>, TokenError> {
+pub(crate) fn proto_fields(buf: &[u8]) -> Result<Vec<Field<'_>>, TokenError> {
     let mut out = Vec::new();
     let mut i = 0;
     let varint = |i: &mut usize| -> Result<u64, TokenError> {
@@ -370,7 +370,7 @@ fn variables_in(f: &Field) -> usize {
 /// First symbol of a block; 0–27 are Biscuit's fixed symbols.
 const SYMBOL_OFFSET: u64 = 1024;
 
-fn first_bytes<'a>(fields: &[Field<'a>], no: u64) -> Option<&'a [u8]> {
+pub(crate) fn first_bytes<'a>(fields: &[Field<'a>], no: u64) -> Option<&'a [u8]> {
     fields.iter().find_map(|f| match f {
         Field::Bytes(n, b) if *n == no => Some(*b),
         _ => None,

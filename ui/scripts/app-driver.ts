@@ -58,10 +58,10 @@ process.on("exit", () => app?.kill())
 /** The app's web part keeps its own settings (layout, remembered paths, issued tokens) for the acceptance, not the user's. */
 export const WEB_DATA = join(tmpdir(), "alligator-acceptance-webview")
 
-export async function startApp(webData = WEB_DATA): Promise<void> {
+export async function startApp(webData = WEB_DATA, args: string[] = []): Promise<void> {
 	// WebView2 of an earlier run may hold its folder a moment longer
 	rmSync(webData, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
-	app = spawn(APP, [], {
+	app = spawn(APP, args, {
 		env: {
 			...process.env,
 			// no questions of the system (the script cannot answer them), and no kept connections
@@ -402,6 +402,14 @@ export function restoreScheme(saved: string | undefined): void {
 /** Ends the app started by `startApp`. */
 export function stopApp(): void {
 	app?.kill()
+}
+
+/** The app of this script, also when it has started itself anew (with a link): process and command line. Windows only. */
+export function appProcesses(): Array<{ pid: number, line: string }> {
+	const query = "Get-CimInstance Win32_Process -Filter \"Name='alligator-ui.exe'\" | ForEach-Object { \"$($_.ProcessId)|$($_.ExecutablePath)|$($_.CommandLine)\" }"
+	const out = execFileSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" })
+	return out.split(/\r?\n/).map((l) => l.split("|")).filter((x) => x[1]?.toLowerCase() === APP.toLowerCase())
+		.map((x) => ({ pid: Number(x[0]), line: x.slice(2).join("|") }))
 }
 
 /** Free ports on 127.0.0.1 (nodes get fixed ports: tickets and invitations need them). */

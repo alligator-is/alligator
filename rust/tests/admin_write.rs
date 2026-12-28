@@ -739,12 +739,12 @@ async fn root_scopes() {
     );
     n.task.abort();
     let again = start(&d.0).await;
-    let c9 = dial(
-        &again,
-        &S4,
-        vec![token_for(&ROOT9, &id(&S4).0, r#"right("echo");"#)],
-    )
-    .await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let end = datalog_time(now.as_secs() as i64 + 5 * 86_400);
+    let week = format!(r#"right("echo"); check if time($t), $t < {end};"#);
+    let c9 = dial(&again, &S4, vec![token_for(&ROOT9, &id(&S4).0, &week)]).await;
     assert_eq!(
         code(&c9, "echo", vec![t("y")]).await,
         403,

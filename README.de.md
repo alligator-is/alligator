@@ -1056,3 +1056,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Einladenden jetzt auch im lokalen Netz, wenn beide Knoten mDNS eingeschaltet haben. Ein laufender Knoten machte das schon. Alte und neue Knoten verstehen sich. SPEC 0.198.
 - Alle Netzwerkkarten in Rust (OF8, 2026-12-28): Ein Rust-Knoten merkt jetzt auch, wenn sich nur eine zweite Netzwerkkarte ändert, und nennt im lokalen Netz die
   Adressen aller Karten, wie Go und Node.js. Dafür kam das kleine Paket `if-addrs` dazu. Alte und neue Knoten verstehen sich. SPEC 0.199.
+- Rechte enden sofort (RE, 2026-12-28): Ein laufender Stream hört auf, wenn sein Token abläuft oder widerrufen wird, und ein abgelaufenes Token lässt niemanden mehr zu.
+  Geht die Liste der Widerrufe eines Roots verloren, sagt der Befehl das und holt sie mit `alligator root revocations` aus einem Knoten zurück; vorher hätten die
+  Knoten neue Widerrufe still weggelassen. Alte und neue Knoten verstehen sich. SPEC 0.200.

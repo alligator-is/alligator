@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/hex"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -179,8 +178,6 @@ func withRootKey(root *RootKey, t TokenBundle) TokenBundle {
 	return t
 }
 
-var tokenExpiryPattern = regexp.MustCompile(`time\(\$t\), \$t < (\d{4}-\d\d-\d\dT[\d:]+(?:Z|[+-]\d\d:\d\d))`)
-
 // authorityText is the authority block of a token as text; String shows it first (Code leaves it
 // out). Also from a timer (RenewHeldInvites), so guarded.
 func authorityText(token []byte) (string, error) {
@@ -192,20 +189,6 @@ func authorityText(token []byte) (string, error) {
 		text, _, _ := strings.Cut(tok.String(), "blocks:")
 		return text, nil
 	})
-}
-
-// tokenExpiry is the expiry from the authority block (check if time($t), $t < …).
-func tokenExpiry(token []byte) (time.Time, bool) {
-	text, err := authorityText(token)
-	if err != nil {
-		return time.Time{}, false
-	}
-	m := tokenExpiryPattern.FindStringSubmatch(text)
-	if m == nil {
-		return time.Time{}, false
-	}
-	t, err := time.Parse(time.RFC3339, m[1])
-	return t, err == nil
 }
 
 // RenewHeldInvites renews own tokens of invitations at B (EL17, PLANUNG IR5, IR6): every
