@@ -218,7 +218,7 @@ func TestQUICNotPastAProxy(t *testing.T) {
 // QUIC and the DHT share one port, also when the DHT names none; found over the DHT, called over QUIC.
 func TestQUICAndDHTOnOnePort(t *testing.T) {
 	node := func(seed byte, dht map[string]any) (*RunningNode, int) {
-		port := dhtFreePort(t)
+		port := freePort(t)
 		at := []string{"/ip4/127.0.0.1/tcp/0", fmt.Sprintf("/ip4/127.0.0.1/udp/%d/quic-v1", port)}
 		return findNode(t, seed, map[string]any{"listen": at, "announce": at[1:], "connect": map[string]any{"lookup": false}, "dht": dht},
 			`right("echo");`, RunOptions{DialLoopback: true, DHTTest: DHTTest{Tick: 50 * time.Millisecond}}), port

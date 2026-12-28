@@ -1,11 +1,15 @@
 //! The command over QUIC (SPEC 3.2): `alligator node …` at a node that listens over QUIC alone, the
 //! transport in `node peers`, and accepting an invitation with a stopped node. 127.0.0.1 only.
 
+#[path = "../../rust/tests/ports/mod.rs"]
+mod ports;
+
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use ports::free_port;
 use serde_json::{Value as J, json};
 
 struct Dir(PathBuf);
@@ -70,9 +74,7 @@ fn change(dir: &Path, name: &str, entries: J) {
 /// A node in the folder `n` that listens over QUIC alone: its peer ID and its address.
 fn node(dir: &Path) -> (Running, String, String) {
     let root = ok(dir, &["root", "init"]);
-    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
+    let port = free_port();
     let listen = format!("/ip4/127.0.0.1/udp/{port}/quic-v1");
     let init = ["node", "init", "--app-key", "test", "--root", &root];
     ok(

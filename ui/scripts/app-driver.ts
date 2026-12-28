@@ -9,6 +9,7 @@ import { mkdirSync, openSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { freePort } from "../../js/src/test-port.ts"
 import { TEXTS } from "../src/texts.ts"
 
 export const ui = join(dirname(fileURLToPath(import.meta.url)), "..")
@@ -403,11 +404,9 @@ export function stopApp(): void {
 	app?.kill()
 }
 
-/** Free TCP ports on 127.0.0.1 (nodes get fixed ports: tickets and invitations need them). */
+/** Free ports on 127.0.0.1 (nodes get fixed ports: tickets and invitations need them). */
 export async function freePorts(n: number): Promise<number[]> {
-	const { createServer } = await import("node:net")
-	const servers = await Promise.all(Array.from({ length: n }, () => new Promise<import("node:net").Server>((res) => { const s = createServer(); s.listen(0, "127.0.0.1", () => res(s)) })))
-	const ports = servers.map((s) => (s.address() as { port: number }).port)
-	await Promise.all(servers.map((s) => new Promise((r) => s.close(r))))
+	const ports: number[] = []
+	while (ports.length < n) ports.push(await freePort())
 	return ports
 }

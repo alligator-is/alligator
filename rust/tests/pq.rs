@@ -1,6 +1,9 @@
 //! Profile pq (SPEC 4.1): flows, sizes and vectors from vectors/noise-ik-pq.json.
 
+mod ports;
+
 use alligator::*;
+use ports::free_port;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -239,9 +242,7 @@ async fn mistyped_peer_id() {
     assert_eq!(r.err(), Some(TransportError::StaticKeyHash));
     assert_eq!(s.conns.load(Ordering::SeqCst), 1); // no second attempt
     assert!(cached_static_key(&keys, &typo).is_none());
-    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dead = ln.local_addr().unwrap().to_string();
-    drop(ln);
+    let dead = format!("127.0.0.1:{}", free_port());
     let addrs: Vec<_> = [&s.addr, &dead]
         .iter()
         .map(|a| {

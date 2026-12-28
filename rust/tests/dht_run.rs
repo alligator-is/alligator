@@ -2,6 +2,8 @@
 //! services with their loop, then whole nodes. Same cases as js/src/dht-run.test.ts and
 //! go/dht_run_test.go.
 
+mod ports;
+
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering::SeqCst};
@@ -15,6 +17,7 @@ use alligator::run::{
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use ed25519_dalek::SigningKey;
+use ports::free_port;
 use serde_json::{Value as J, json};
 
 const LOOP: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -690,17 +693,6 @@ struct Node {
 impl Drop for Node {
     fn drop(&mut self) {
         close_node(&self.n);
-    }
-}
-
-/// A port that is free for TCP and for UDP.
-fn free_port() -> u16 {
-    loop {
-        let u = std::net::UdpSocket::bind((LOOP, 0)).unwrap();
-        let port = u.local_addr().unwrap().port();
-        if std::net::TcpListener::bind((LOOP, port)).is_ok() {
-            return port;
-        }
     }
 }
 

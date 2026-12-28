@@ -27,13 +27,13 @@
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { fromHex } from "../js/src/bytes.ts";
 import { createIdentity, peerIdText } from "../js/src/identity.ts";
 import { createRoot, issueToken } from "../js/src/roots.ts";
 import { toHex } from "../js/src/bytes.ts";
+import { freePort } from "../js/src/test-port.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -72,15 +72,6 @@ async function startProvider(lang: Lang, seed: number, extra: string[]): Promise
 	return { child, addr: addr!, peer: peer! };
 }
 
-/** A port on 127.0.0.1 that nobody listens on (bound once, then closed). */
-async function deadPort(): Promise<number> {
-	const s = createServer();
-	await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-	const port = (s.address() as AddressInfo).port;
-	await new Promise<void>((r) => s.close(() => r()));
-	return port;
-}
-
 const runCaller = (lang: Lang, list: string, extra: string[] = []) => runPeer(lang, ["--balance", list, "--calls", "9", ...extra]);
 
 function runPeer(lang: Lang, args: string[]): Promise<{ code: number | null; out: string }> {
@@ -116,7 +107,7 @@ try {
 	for (const lang of langs) providers.push(await startProvider(lang, seeds[lang], ["--work", lang, "--load"]));
 	const busy = await startProvider("go", 0x24, ["--work", "busy", "--work-fail", "429"]);
 	providers.push(busy);
-	const down = { addr: `127.0.0.1:${await deadPort()}`, peer: peerOf(0x25) };
+	const down = { addr: `127.0.0.1:${await freePort()}`, peer: peerOf(0x25) };
 	const list = [...providers, down].map((p) => `${p.addr}=${p.peer}`).join(",");
 	const states = [
 		...providers.slice(0, 3).map((p) => `${p.peer}:ok`),

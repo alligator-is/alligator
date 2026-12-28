@@ -2,6 +2,8 @@
 //! node (mDNS, $lookup, pkarr), the filter of foreign addresses, and local connections outside
 //! the rule of 5.2 (finding of 4c.8).
 
+mod ports;
+
 use alligator::run::{
     MdnsTest, RunOptions, RunningNode, close_node, node_call, node_connect, node_conns, node_dial,
     run_node,
@@ -9,6 +11,7 @@ use alligator::run::{
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use ed25519_dalek::SigningKey;
+use ports::free_port;
 use serde_json::{Value as J, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -122,15 +125,9 @@ fn addr_of(n: &RunningNode) -> Vec<u8> {
     ma(&format!("/ip4/127.0.0.1/tcp/{}", port(n)))
 }
 
-/// A free TCP port on 127.0.0.1 (for `listen` and `announce` with the same port).
-async fn free_port() -> u16 {
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    l.local_addr().unwrap().port()
-}
-
 /// A node whose own record has its loopback address (`announce`).
 async fn announced(name: &str, own: u8, mut json: J, rights: &[&str], opts: RunOptions) -> Node {
-    let at = format!("/ip4/127.0.0.1/tcp/{}", free_port().await);
+    let at = format!("/ip4/127.0.0.1/tcp/{}", free_port());
     json["listen"] = json!([at]);
     json["announce"] = json!([at]);
     node(name, own, json, rights, opts).await

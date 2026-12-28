@@ -17,6 +17,7 @@ import { checkReach, helpersFor, natHelpers, observedAddrs, reachCandidates, rea
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { closeRpc, createService, invokeName, isCallError, remoteManifest, serveRpc, type RpcConn } from "./rpc.ts";
 import { runNode } from "./run.ts";
+import { freePort } from "./test-port.ts";
 import { connectHello } from "./transport.ts";
 
 type T = { after: (f: () => void | Promise<void>) => void };
@@ -124,15 +125,6 @@ test("socketMultiaddr maps IPv4 in IPv6", () => {
 	assert.equal(multiaddrText(socketMultiaddr("::ffff:192.0.2.7", 4001)), "/ip4/192.0.2.7/tcp/4001");
 	assert.equal(multiaddrText(socketMultiaddr("2001:db8::1", 4001)), "/ip6/2001:db8::1/tcp/4001");
 });
-
-async function freePort(): Promise<number> {
-	const { createServer } = await import("node:net");
-	const s = createServer();
-	await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-	const p = (s.address() as AddressInfo).port;
-	await new Promise((r) => s.close(r));
-	return p;
-}
 
 test("reachability by majority (E1–E6)", async (t) => {
 	const heard: Heard = {};

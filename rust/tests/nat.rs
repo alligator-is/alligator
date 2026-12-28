@@ -1,10 +1,13 @@
 //! Reachability help (step 4b.1, PLANUNG N1–N5): `node.nat.observed` and `node.nat.dialback`
 //! for every admitted peer without a right, only the own IP, once per minute.
 
+mod ports;
+
 use alligator::run::{RunOptions, RunningNode, close_node, run_node};
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use ed25519_dalek::SigningKey;
+use ports::free_port;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -258,11 +261,6 @@ fn socket_multiaddr_maps_ipv4_in_ipv6() {
     );
 }
 
-async fn free_port() -> u16 {
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    l.local_addr().unwrap().port()
-}
-
 #[tokio::test]
 async fn reachability_by_majority() {
     let mut nodes = Vec::new();
@@ -282,13 +280,13 @@ async fn reachability_by_majority() {
     let heard = Arc::new(ReachHeard::default());
     let own = listener(&S3, Some(heard.clone())).await;
     let a = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", own.port())).unwrap();
-    let b = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port().await)).unwrap();
+    let b = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port())).unwrap();
     let r = check_reach(&helpers, &observed, &[a.clone(), b.clone()], &heard).await;
     assert_eq!(r.state, REACH_PUBLIC);
     assert_eq!(r.reachable, vec![a.clone()]);
     assert_eq!(r.unreachable, vec![b.clone()]);
 
-    let c = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port().await)).unwrap();
+    let c = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port())).unwrap();
     let r = check_reach(&helpers, &observed, std::slice::from_ref(&c), &heard).await;
     assert_eq!(r.state, REACH_PRIVATE);
     // the same address again within a minute: 429 from every helper, so open (E6)

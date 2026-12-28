@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { freePort } from "../js/src/test-port.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -91,15 +92,6 @@ function stop(n: Node): Promise<void> {
 		});
 		n.child.stdin!.end();
 	});
-}
-
-/** A free port that stays the same for a node: its address is needed before it runs. */
-async function freePort(): Promise<number> {
-	const s = createServer();
-	await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-	const { port } = s.address() as AddressInfo;
-	await new Promise<void>((r) => s.close(() => r()));
-	return port;
 }
 
 /** With a time for the rights as in all tests: at the default of 5 ms a busy machine answers `429` `busy` (SPEC 8.5). */

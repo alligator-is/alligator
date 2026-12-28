@@ -4,7 +4,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -23,6 +22,7 @@ import { nodeFromConfig } from "./node.ts";
 import { createPunch, PUNCH_SYNC_WINDOW_MS, type PunchCtx, sweepPunch } from "./punch.ts";
 import { closeRpc, createService, invokeName, isCallError, serveRpc, streamRecv } from "./rpc.ts";
 import { nodeConnect, runNode } from "./run.ts";
+import { freePort } from "./test-port.ts";
 import { connectHello } from "./transport.ts";
 import { serveWs } from "./websocket.ts";
 
@@ -194,11 +194,8 @@ test("a running node sweeps its own attempts until it closes", async (t) => {
 	let now = Date.now();
 	const n = await runNode(nodeDir(t, { connect: { lookup: false } }), { now: () => now, dialLoopback: true });
 	t.after(() => n.close());
-	const closed = serveNode(createService([]), { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(2) } } });
-	await new Promise<void>((r) => closed.listen(0, "127.0.0.1", r));
-	const { port } = closed.address() as AddressInfo;
+	const port = await freePort();
 	const timers = started.mock.calls.filter((c) => c.arguments[1] === COUNTER_SWEEP_MS);
-	await new Promise((r) => closed.close(r));
 	await assert.rejects(nodeConnect(n, peer(2), { addrs: [parseMultiaddr(`/ip4/127.0.0.1/tcp/${port}`)] }));
 	const removed = t.mock.method(Map.prototype, "delete");
 	const sweep = () => {
@@ -240,11 +237,8 @@ test("a running node sweeps what guests and callers of node.nat.dialback left", 
 	const at = { host: "127.0.0.1", port: Number(n.addresses[0]!.split(":")[1]) };
 	const c = serveRpc(await connectHello(at, { profile: "classic", appKey: "test", seed: seed(3), remote: n.peerId }, { features: 0n, tokenRefs: [] }), undefined, {});
 	t.after(() => closeRpc(c));
-	// one more address than the node itself: nobody listens at the port of a closed listener
-	const closed = serveNode(createService([]), { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(3) } } });
-	await new Promise<void>((r) => closed.listen(0, "127.0.0.1", r));
-	const own = parseMultiaddr(`/ip4/127.0.0.1/tcp/${(closed.address() as AddressInfo).port}`);
-	await new Promise((r) => closed.close(r));
+	// one more address than the node itself: nobody listens at a free port
+	const own = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await freePort()}`);
 	assert.equal(await invokeName(c, "node.nat.dialback", [own]), false);
 	const guest = () => openRelayed(c, peer(9)).then((s) => streamRecv(s)).then(() => 0, (e) => (isCallError(e) ? e.callCode : -1));
 	for (let i = 0; i < GUEST_LIMITS.perMinute; i++) assert.equal(await guest(), 503);

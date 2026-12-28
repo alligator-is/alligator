@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -204,12 +205,7 @@ func TestPQMistypedPeerID(t *testing.T) {
 	if CachedStaticKey(keys, cc.Remote) != nil {
 		t.Error("foreign static key in the cache")
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dead := ln.Addr().String()
-	ln.Close()
+	dead := net.JoinHostPort("127.0.0.1", fmt.Sprint(freePort(t)))
 	var addrs [][]byte
 	for _, a := range []string{s.addr, dead} {
 		_, port, _ := net.SplitHostPort(a)

@@ -577,7 +577,7 @@ func TestMainlineIP(t *testing.T) {
 func mainlineNodeRun(t *testing.T, n byte, extra map[string]any) (*RunningNode, string, string, error) {
 	t.Helper()
 	dir := t.TempDir()
-	at := fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", dhtFreePort(t))
+	at := fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", freePort(t))
 	cfg := map[string]any{"v": 1, "seed": "node.seed", "appKey": "dht-test", "profile": "classic", "listen": []string{at}, "announce": []string{at}, "mdns": false, "local": false,
 		"roots": []string{RootIDText(storesRoot(7))}, "connect": map[string]any{"lookup": false}, "limits": map[string]any{"datalogTimeMs": 1000}, "adminRemote": true}
 	for k, v := range extra {

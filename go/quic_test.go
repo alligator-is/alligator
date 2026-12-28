@@ -284,12 +284,7 @@ func TestQUICGarbageAtThePort(t *testing.T) {
 
 func TestQUICDialWhereNobodyListens(t *testing.T) {
 	a, b := openTestQUIC(t, QUICOptions{Listen: true}), openTestQUIC(t, QUICOptions{Listen: true})
-	free, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	nobody := free.LocalAddr().(*net.UDPAddr)
-	free.Close()
+	nobody := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: freePort(t)}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	cfg := quicTestConfig(ProfileClassic, quicClientSeed, quicPeerID(t, quicServerSeed, ProfileClassic))

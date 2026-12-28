@@ -3,15 +3,14 @@
  * the drivers `dhttest`, and the report. Everything listens only on 127.0.0.1.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createSocket } from "node:dgram";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createIdentity } from "../js/src/identity.ts";
 import { netKey } from "../js/src/mdns.ts";
+import { freePort } from "../js/src/test-port.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "alg-dht-"));
 /** All programs started here. */
@@ -44,19 +43,6 @@ export function build(): void {
 }
 
 export type Node = { child: ChildProcess; peer: string; port: number; path: string; address: string; send: (line: string) => Promise<string> };
-
-/** A port that is free for TCP and for UDP: Windows keeps different ranges of each for itself. */
-async function freePort(): Promise<number> {
-	for (;;) {
-		const u = createSocket("udp4");
-		await new Promise<void>((r) => u.bind(0, "127.0.0.1", r));
-		const { port } = u.address();
-		const s = createServer();
-		const ok = await new Promise<boolean>((r) => s.once("error", () => r(false)).listen(port, "127.0.0.1", () => r(true)));
-		await Promise.all([new Promise<void>((r) => u.close(r)), new Promise<void>((r) => s.close(() => r()))]);
-		if (ok) return port;
-	}
-}
 
 /**
  * Starts a node of this language from a fresh node.json with this `dht`; it publishes its loopback

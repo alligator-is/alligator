@@ -57,12 +57,7 @@ func findNode(t *testing.T, seed byte, entries map[string]any, code string, opts
 // announcedNode is findNode whose own record has its loopback address (announce).
 func announcedNode(t *testing.T, seed byte, entries map[string]any, code string, opts RunOptions) *RunningNode {
 	t.Helper()
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := "/ip4/127.0.0.1/tcp/" + strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
-	ln.Close()
+	at := "/ip4/127.0.0.1/tcp/" + strconv.Itoa(freePort(t))
 	all := map[string]any{"listen": []string{at}, "announce": []string{at}}
 	for k, v := range entries {
 		all[k] = v

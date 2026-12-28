@@ -1,6 +1,8 @@
 //! Nodes over QUIC (SPEC 3.2, 11.4, 12.1): `"listen"`, `"connect"`, the race against TCP, UDP that is
 //! blocked, one port with the DHT, relays, and the end of a node. Same tests as go/quic_node_test.go.
 
+mod ports;
+
 use alligator::run::{
     RunOptions, RunningNode, close_node, node_connect, node_conns, node_dht_lookup, node_dial,
     run_node, stop_node,
@@ -8,6 +10,7 @@ use alligator::run::{
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use ed25519_dalek::SigningKey;
+use ports::free_port;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -282,16 +285,11 @@ async fn an_address_list_with_quic() {
     }
 }
 
-fn free_udp_port() -> u16 {
-    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
-    s.local_addr().unwrap().port()
-}
-
 /// QUIC and the DHT share one port, also when the DHT names none; found over the DHT, called over QUIC.
 #[tokio::test]
 async fn quic_and_the_dht_on_one_port() {
     async fn start(seed: u8, bootstrap: &str) -> (Node, u16) {
-        let port = free_udp_port();
+        let port = free_port();
         let at = format!(r#""/ip4/127.0.0.1/udp/{port}/quic-v1""#);
         let listen = format!(r#""/ip4/127.0.0.1/tcp/0", {at}"#);
         let more = format!(

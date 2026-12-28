@@ -1,11 +1,15 @@
 //! `alligator node dht lookup` and the DHT in `alligator node status` (SPEC 2.4): one server and
 //! one client of the DHT on 127.0.0.1. Also the Mainline DHT there (2.5), with a node of this test.
 
+#[path = "../../rust/tests/ports/mod.rs"]
+mod ports;
+
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use ports::free_port;
 use serde_json::{Value as J, json};
 
 struct Dir(PathBuf);
@@ -77,17 +81,6 @@ fn launch(dir: &Path, name: &str) -> (Running, String) {
         .strip_prefix("node running: ")
         .unwrap_or_else(|| panic!("{line}"));
     (node, peer.trim().to_string())
-}
-
-/// A port that is free for TCP and for UDP.
-fn free_port() -> u16 {
-    loop {
-        let u = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        let port = u.local_addr().unwrap().port();
-        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return port;
-        }
-    }
 }
 
 fn temp_dir() -> Dir {

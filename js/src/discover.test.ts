@@ -22,6 +22,7 @@ import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { invokeName, lookupPeer, serveRpc } from "./rpc.ts";
 import { nodeCall, nodeConnect, nodeConns, nodeDial, runNode, type RunningNode, type RunOptions } from "./run.ts";
 import type { SecureConn } from "./secure.ts";
+import { freePort } from "./test-port.ts";
 import { connectHello } from "./transport.ts";
 
 type T = { after: (f: () => void | Promise<void>) => void };
@@ -51,15 +52,6 @@ async function node(t: T, own: number, json: Record<string, unknown> = {}, right
 
 const portOf = (n: RunningNode) => Number(n.addresses[0]!.split(":")[1]);
 const addrOf = (n: RunningNode) => ma(`/ip4/127.0.0.1/tcp/${portOf(n)}`);
-
-/** A free TCP port on 127.0.0.1 (for `listen` and `announce` with the same port). */
-async function freePort(): Promise<number> {
-	const s = createServer();
-	await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-	const p = (s.address() as { port: number }).port;
-	await new Promise<void>((r) => s.close(() => r()));
-	return p;
-}
 
 /** A node whose own record has its loopback address (`announce`). */
 async function announced(t: T, own: number, json: Record<string, unknown> = {}, rights: string[] = ["echo"], opts: RunOptions = {}): Promise<RunningNode> {

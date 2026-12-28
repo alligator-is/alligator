@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createSocket, type Socket } from "node:dgram";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -29,6 +28,7 @@ import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { nodeCall, nodeConnect, nodeMainlineLookup, nodeMainlineStatus, runNode, type RunningNode } from "./run.ts";
+import { freePort } from "./test-port.ts";
 
 const text = (s: string) => new TextEncoder().encode(s);
 const dict = (o: Record<string, Bencode>) => new Map(Object.entries(o));
@@ -309,15 +309,6 @@ test("where the socket is", () => {
 	];
 	for (const [ips, want] of cases) assert.equal(mainlineIp(ips), want, ips.join());
 });
-
-/** A TCP port on 127.0.0.1 that is free. */
-async function freePort(): Promise<number> {
-	const s = createServer();
-	await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-	const { port } = s.address() as { port: number };
-	await new Promise<void>((r) => s.close(() => r()));
-	return port;
-}
 
 /** A running node on 127.0.0.1 that publishes its address; everybody has the right for "echo". */
 async function node(t: TestContext, n: number, json: Record<string, unknown>): Promise<{ n: RunningNode; at: string; dir: string }> {

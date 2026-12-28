@@ -2,6 +2,7 @@
 //! DH21, DH24). Same cases as js/src/mainline-run.test.ts and go/mainline_run_test.go.
 
 mod mainline_net;
+mod ports;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,16 +15,11 @@ use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use ed25519_dalek::SigningKey;
 use mainline_net::*;
+use ports::free_port;
 use serde_json::{Value as J, json};
 use tokio::net::UdpSocket;
 
 const ROOT: [u8; 32] = [7; 32];
-
-/// A TCP port on 127.0.0.1 that is free.
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind((LOOP, 0)).unwrap();
-    l.local_addr().unwrap().port()
-}
 
 struct Node {
     n: RunningNode,
@@ -196,11 +192,7 @@ async fn with_nothing_but_websocket_on_loopback_the_own_dht_stays_there_too() {
 #[tokio::test]
 async fn the_same_node_starts_again_with_the_same_ports() {
     let net = network(10).await;
-    let free = async || {
-        let s = UdpSocket::bind((LOOP, 0)).await.unwrap();
-        s.local_addr().unwrap().port()
-    };
-    let (port, own, ws) = (free().await, free().await, free_port());
+    let (port, own, ws) = (free_port(), free_port(), free_port());
     let tcp = format!("/ip4/127.0.0.1/tcp/{}", free_port());
     let (dir, _) = files(
         1,

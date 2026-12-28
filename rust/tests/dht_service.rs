@@ -1,6 +1,8 @@
 //! UDP service of the own DHT (SPEC 2.3): limits against vectors/dht-guard.json, then real nodes
 //! on 127.0.0.1. Same cases as js/src/dht-service.test.ts and go/dht_service_test.go.
 
+mod ports;
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -9,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use alligator::run::{RunOptions, RunningNode, run_node, stop_node};
 use alligator::*;
+use ports::free_port;
 use serde_json::{Value as J, json};
 use tokio::net::UdpSocket;
 
@@ -542,18 +545,6 @@ fn addresses_of_the_sockets() {
 /// Can the UDP port be bound? Then nobody has it.
 fn free(port: u16) -> bool {
     std::net::UdpSocket::bind((LOOP, port)).is_ok()
-}
-
-/// A port that is free for TCP and for UDP: the two have different ones, and Windows keeps whole
-/// ranges for itself (`netsh int ipv4 show excludedportrange udp`).
-fn free_port() -> u16 {
-    loop {
-        let u = std::net::UdpSocket::bind((LOOP, 0)).unwrap();
-        let port = u.local_addr().unwrap().port();
-        if std::net::TcpListener::bind((LOOP, port)).is_ok() {
-            return port;
-        }
-    }
 }
 
 struct Dir(PathBuf);

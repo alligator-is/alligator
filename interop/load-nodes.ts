@@ -18,7 +18,8 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { build, cleanUp, computer, createNode, DRIVERS, freePort, langs, measured, memoryOf, multiaddr, option, serve, sleep, start, stop, tmp, whole, type Json, type Lang, type Program } from "./load-world.ts";
+import { build, cleanUp, computer, createNode, DRIVERS, langs, measured, memoryOf, multiaddr, option, serve, sleep, start, stop, tmp, whole, type Json, type Lang, type Program } from "./load-world.ts";
+import { freePort } from "../js/src/test-port.ts";
 
 const only = option("only")?.split(",");
 const seconds = Number(option("seconds") ?? 5);

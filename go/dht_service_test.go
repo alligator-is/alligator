@@ -549,31 +549,10 @@ func TestDHTListenIPs(t *testing.T) {
 	}
 }
 
-// dhtFreePort returns a port that is free for TCP and for UDP: the two have different ones, and
-// Windows keeps whole ranges for itself (netsh int ipv4 show excludedportrange udp).
-func dhtFreePort(t *testing.T) int {
-	t.Helper()
-	for range 5000 { // the blocks have 100 ports, several may follow each other
-		u, err := net.ListenUDP("udp4", &net.UDPAddr{IP: dhtLoopback})
-		if err != nil {
-			t.Fatal(err)
-		}
-		port := int(dhtPortOf(u))
-		l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
-		u.Close()
-		if err == nil {
-			l.Close()
-			return port
-		}
-	}
-	t.Fatal("no free port")
-	return 0
-}
-
 // dhtRun runs a node from a node.json with these settings; it ends with the test.
 func dhtRun(t *testing.T, extra map[string]any) (*RunningNode, error) {
 	t.Helper()
-	cfg := map[string]any{"v": 1, "seed": "node.seed", "appKey": "dht-test", "profile": "classic", "listen": []string{fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", dhtFreePort(t))}, "mdns": false, "local": false}
+	cfg := map[string]any{"v": 1, "seed": "node.seed", "appKey": "dht-test", "profile": "classic", "listen": []string{fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", freePort(t))}, "mdns": false, "local": false}
 	for k, v := range extra {
 		cfg[k] = v
 	}
@@ -669,7 +648,7 @@ func TestDHTOff(t *testing.T) {
 
 func TestDHTPortNotAvailable(t *testing.T) {
 	// TCP and UDP have ports of their own: hold the UDP one, then give the node this TCP port
-	w := dhtNewWire(t, dhtFreePort(t))
+	w := dhtNewWire(t, freePort(t))
 	listen := []string{fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", w.port)}
 	n := dhtRunOK(t, map[string]any{"listen": listen, "dht": map[string]any{"mode": "server"}})
 	if n.DHTPortTaken != int(w.port) || n.DHTPort == int(w.port) {

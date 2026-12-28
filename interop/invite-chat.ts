@@ -11,11 +11,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { freePort } from "../js/src/test-port.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const js = join(root, "js");
@@ -70,22 +70,13 @@ async function quit(c: Chat): Promise<void> {
 	assert.equal(await ended, 0, "exit code");
 }
 
-/** A free port on 127.0.0.1. */
-const free = () =>
-	new Promise<number>((r) => {
-		const s = createServer().listen(0, "127.0.0.1", () => {
-			const { port } = s.address() as { port: number };
-			s.close(() => r(port));
-		});
-	});
-
 const tmp = mkdtempSync(join(tmpdir(), "alligator-invite-chat-"));
 try {
 	const example = join(root, "examples", "invite-chat");
 	for (const f of ["chat.ts", "package.json"]) cpSync(join(example, f), join(tmp, f));
 	mkdirSync(join(tmp, "node_modules"));
 	symlinkSync(js, join(tmp, "node_modules", "alligator"), "junction");
-	const [pa, pb, pc] = [await free(), await free(), await free()];
+	const [pa, pb, pc] = [await freePort(), await freePort(), await freePort()];
 
 	let anna = await chat(tmp, "anna", pa);
 	let ben = await chat(tmp, "ben", pb);

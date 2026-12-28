@@ -511,7 +511,7 @@ func TestDHTInbound(t *testing.T) {
 // published address.
 func dhtTestNode(t *testing.T, seed byte, dht any) (*RunningNode, int) {
 	t.Helper()
-	port := dhtFreePort(t)
+	port := freePort(t)
 	at := []string{fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", port)}
 	return findNode(t, seed, map[string]any{"listen": at, "announce": at, "connect": map[string]any{"lookup": false}, "adminRemote": true, "dht": dht},
 		`right("echo"); right_prefix("admin.");`, RunOptions{DialLoopback: true, DHTTest: DHTTest{Tick: 50 * time.Millisecond}}), port

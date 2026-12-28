@@ -1,10 +1,7 @@
 // The DHT in a running node (SPEC 2.4, 11.1, 12.1, PLANUNG DH15, DH17, DH19, DH20): discovery,
 // node.dht.info, admin.status, admin.dht.lookup and the privacy methods.
 import assert from "node:assert/strict";
-import { createSocket } from "node:dgram";
-import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -18,6 +15,7 @@ import { heldDir, saveHeld } from "./node.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { isCallError } from "./rpc.ts";
 import { nodeCall, nodeConnect, nodeConns, nodeDhtLookup, runNode, type RunningNode, type RunOptions } from "./run.ts";
+import { freePort } from "./test-port.ts";
 
 const seed = (b: number) => new Uint8Array(32).fill(b);
 const root = createRoot(seed(7), "classic");
@@ -34,19 +32,6 @@ async function until(what: string, ok: () => boolean | Promise<boolean>): Promis
 }
 
 /** A port on 127.0.0.1 that is free for UDP and TCP. */
-async function freePort(): Promise<number> {
-	for (;;) {
-		const u = createSocket("udp4");
-		u.bind(0, "127.0.0.1");
-		await once(u, "listening");
-		const { port } = u.address();
-		const s = createServer();
-		const ok = await new Promise<boolean>((r) => s.once("error", () => r(false)).listen(port, "127.0.0.1", () => r(true)));
-		await Promise.all([new Promise<void>((r) => u.close(() => r())), new Promise<void>((r) => s.close(() => r()))]);
-		if (ok) return port;
-	}
-}
-
 type Made = { n: RunningNode; port: number; dir: string };
 
 /** A node on 127.0.0.1 with the same port for TCP and UDP, which is also its published address. */

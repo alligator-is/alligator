@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createSocket, type Socket } from "node:dgram";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -14,6 +13,7 @@ import { createIdentity, type Identity } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { runNode, type RunningNode } from "./run.ts";
+import { freePort } from "./test-port.ts";
 
 const kNet = netKey("dht-test");
 const idOf = (n: number): Identity => createIdentity(new Uint8Array(32).fill(n), "classic");
@@ -324,19 +324,6 @@ test("addresses of the sockets", () => {
  * A port that is free for TCP and for UDP: the two have different ones, and Windows keeps whole
  * ranges for itself (`netsh int ipv4 show excludedportrange udp`).
  */
-async function freePort(): Promise<number> {
-	for (;;) {
-		const u = createSocket("udp4");
-		u.bind(0, "127.0.0.1");
-		await once(u, "listening");
-		const { port } = u.address();
-		const s = createServer();
-		const ok = await new Promise<boolean>((r) => s.once("error", () => r(false)).listen(port, "127.0.0.1", () => r(true)));
-		await Promise.all([new Promise<void>((r) => u.close(() => r())), new Promise<void>((r) => s.close(() => r()))]);
-		if (ok) return port;
-	}
-}
-
 /** Runs a node from a node.json with these settings. */
 async function run(t: TestContext, extra: object): Promise<RunningNode> {
 	const dir = mkdtempSync(join(tmpdir(), "alg-dht-"));

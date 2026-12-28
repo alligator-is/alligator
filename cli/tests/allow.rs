@@ -4,6 +4,8 @@
 //! longer after `deny`: `interop/new.ts`.
 
 mod common;
+#[path = "../../rust/tests/ports/mod.rs"]
+mod ports;
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -25,6 +27,7 @@ use alligator::roots::{parse_root_id_text, root_id_text};
 use alligator::rpc::{Call, ServiceMethod, handler};
 use alligator::run::{RunOptions, RunningNode, close_node, node_call, run_node, stop_node};
 use alligator::ticket::{Ticket, parse_ticket, ticket_text};
+use ports::free_port;
 use serde_json::Value as J;
 
 const PASS: &str = "richtig-lange-passphrase";
@@ -399,8 +402,7 @@ async fn several_instances_of_a_service_stand_under_one_name() {
     let (d, dev) = project();
     ok(&d, "stack", &["new", "network", "prod"]);
     let net = dev.parent().unwrap().join("prod");
-    let free = || TcpListener::bind("127.0.0.1:0").unwrap();
-    let ports = [free(), free()].map(|l| l.local_addr().unwrap().port());
+    let ports = [free_port(), free_port()];
     let at = |i: usize| format!("/ip4/127.0.0.1/tcp/{}", ports[i]);
     let id = |n| peer_id_text(&peer_id(n, true));
     let add = |service: &str, n: u8, more: &[&str]| {

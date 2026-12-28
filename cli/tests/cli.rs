@@ -3,6 +3,8 @@
 //! creates its own nodes; started nodes listen only on 127.0.0.1 without mDNS.
 
 mod common;
+#[path = "../../rust/tests/ports/mod.rs"]
+mod ports;
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -23,6 +25,7 @@ use alligator::revocations::{
 };
 use alligator::roots::parse_root_id_text;
 use alligator::ticket::parse_ticket;
+use ports::free_port;
 use serde_json::Value as J;
 
 const BIN: &str = env!("CARGO_BIN_EXE_alligator");
@@ -2306,12 +2309,7 @@ fn invite_node(dir: &Path, name: &str, profile: &str, app_key: &str, confirm: Op
     let path = dir.join(name).join("node.json");
     let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     j["mdns"] = J::Bool(false);
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let addr = format!("/ip4/127.0.0.1/tcp/{port}");
+    let addr = format!("/ip4/127.0.0.1/tcp/{}", free_port());
     j["listen"] = serde_json::json!([addr]);
     j["announce"] = serde_json::json!([addr]);
     if let Some(c) = confirm {

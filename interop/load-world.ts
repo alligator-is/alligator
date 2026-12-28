@@ -3,9 +3,7 @@
  * languages, folders of nodes with keys and tokens, and what a process holds in memory.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createSocket } from "node:dgram";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -160,15 +158,3 @@ export const computer = () => `${cpus()[0]!.model.trim()}, ${cpus().length} thre
 
 export const whole = (n: number) => Math.round(n).toLocaleString("en-US").replaceAll(",", " ");
 
-/** A port that is free for TCP and for UDP: Windows keeps different ranges of each for itself. */
-export async function freePort(): Promise<number> {
-	for (;;) {
-		const u = createSocket("udp4");
-		await new Promise<void>((r) => u.bind(0, "127.0.0.1", r));
-		const { port } = u.address();
-		const s = createServer();
-		const ok = await new Promise<boolean>((r) => s.once("error", () => r(false)).listen(port, "127.0.0.1", () => r(true)));
-		await Promise.all([new Promise<void>((r) => u.close(r)), new Promise<void>((r) => s.close(() => r()))]);
-		if (ok) return port;
-	}
-}

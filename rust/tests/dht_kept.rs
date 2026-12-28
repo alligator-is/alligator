@@ -1,6 +1,8 @@
 //! The own entry after it has gone out, and contacts that are all gone, on 127.0.0.1 (SPEC 2.4,
 //! PLANUNG KU1, KU2). Same cases as in js/src/dht-run.test.ts and go/dht_kept_test.go.
 
+mod ports;
+
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -8,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use alligator::dht_kept::dht_look_ms;
 use alligator::*;
+use ports::free_port;
 
 const LOOP: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const HOUR: u64 = 3_600_000;
@@ -61,11 +64,6 @@ async fn restart(s: &mut Arc<DhtService>, n: u8, ms: &Arc<AtomicU64>) {
 
 fn stored(s: &Arc<DhtService>) -> usize {
     dht_status(s).stored
-}
-
-fn free_port() -> u16 {
-    let s = std::net::UdpSocket::bind((LOOP, 0)).unwrap();
-    s.local_addr().unwrap().port()
 }
 
 /// A client that publishes at A and B.
