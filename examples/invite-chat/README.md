@@ -1,12 +1,12 @@
-# Chat mit gegenseitiger Einladung
+# Chat with a mutual invitation
 
-Zwei Knoten, die nichts voneinander wissen, werden mit einem einzigen Text zu Kontakten: ohne
-Server, ohne Administrator und ohne gemeinsamen Root (SPEC 2). Jede Seite darf danach bei der
-anderen nur `chat.send` aufrufen, sonst nichts.
+Two nodes that know nothing about each other become contacts with a single text: without a server,
+without an administrator and without a common root (SPEC 2). After that each side may only call
+`chat.send` at the other one, nothing else.
 
-## Starten
+## Start
 
-Die Bibliothek einmal bauen und das Beispiel einrichten:
+Build the library once and set up the example:
 
 ```
 cd js
@@ -16,7 +16,7 @@ cd ../examples/invite-chat
 npm install
 ```
 
-Zwei Terminals in diesem Ordner:
+Two terminals in this folder:
 
 ```
 node chat.ts anna 4101
@@ -26,31 +26,30 @@ node chat.ts anna 4101
 node chat.ts ben 4102
 ```
 
-Der erste Start legt den Ordner an: Schlüssel, `node.json`, `access.datalog`. Dann:
+The first start creates the folder of the node: key, `node.json`, `access.datalog`. Then:
 
-1. Anna tippt `/invite` und schickt Ben den Text (`ali1…`). Er ist ein Geheimnis: Wer ihn zuerst
-   einlöst, wird der Kontakt. Er gilt einmal und 24 Stunden.
-2. Ben tippt `/accept <Text>`. Beide kennen sich jetzt.
-3. Alles andere, was man tippt, geht an alle Kontakte. `/quit` beendet den Knoten.
+1. Anna types `/invite` and sends the text (`ali1…`) to Ben. It is a secret: whoever redeems it first
+   becomes the contact. It works once, for 24 hours.
+2. Ben types `/accept <text>`. Now they know each other.
+3. Everything else you type goes to all contacts. `/quit` stops the node.
 
-Nach einem Neustart reden beide weiter; die Tokens liegen in `held/`, die Kontakte in
-`contacts.json`.
+After a restart both just go on talking: the tokens are in `held/`, the contacts in `contacts.json`.
 
-## Was dahinter steht
+## How it works
 
-- Der Knoten von Anna stellt das Token für Ben selbst aus, mit einem eigenen Einladungs-Root, der
-  nur die Gruppe `chat` vergeben darf (`invite.groups` in `node.json`).
-- Was die Gruppe darf, sagt `access.datalog`: `group_right("chat", "chat.send")`.
-- Die Einladung ist gegenseitig (`mutual`): Ben schickt beim Einlösen ein Token für Anna mit
+- Anna's node issues the token for Ben itself, with an invitation root of its own that may only give out
+  the group `chat` (`invite.groups` in `node.json`).
+- What the group may do is in `access.datalog`: `group_right("chat", "chat.send")`.
+- The invitation is mutual (`mutual`): when Ben redeems it, he sends a token for Anna along
   (`backGroups`).
 
-## Über das Internet
+## Over the internet
 
-Die Knoten lauschen hier nur auf `127.0.0.1`. Für zwei Rechner steht in `node.json` von Anna eine
-Adresse, die Ben erreicht (`listen`, `announce`), oder ein Relay (`"relay": {"use": […]}`, 12.3).
-Über das Relay braucht auch Ben ein Recht dort (`node.relay.connect`); die Einladung bringt es
-nicht mit. Ohne dieses Recht kommt er nur durch, wenn das Relay Gäste zulässt
-(`"relay": {"serve": true, "guests": true}`); eine solche Verbindung endet nach 3 Minuten oder
-256 KiB. Mit echtem NAT und Relay prüft das `node interop/docker-nat.ts invite`.
+Here the nodes listen only on `127.0.0.1`. For two computers, `node.json` of Anna needs an address that
+Ben can reach (`listen`, `announce`), or a relay (`"relay": {"use": […]}`, SPEC 12.3). Over the relay Ben
+needs a right there as well (`node.relay.connect`); the invitation does not bring it. Without this right he
+only gets through if the relay admits guests (`"relay": {"serve": true, "guests": true}`), and such a
+connection ends after 3 minutes or 256 KiB. `node interop/docker-nat.ts invite` checks this with a real NAT
+and a relay.
 
-`node interop/invite-chat.ts` spielt den Ablauf oben mit drei Prozessen durch.
+`node interop/invite-chat.ts` plays through the steps above with three processes.

@@ -1,21 +1,31 @@
-# Beispielkonfiguration eines Knotens
+# Example settings of a node
 
-- `node.json`: Seed-Datei, `appKey`, Profil, Adressen, vertrauenswürdige Roots, Modus und
-  Grenzen (fehlende Grenzen bekommen die Empfehlungen aus SPEC 9.2). Pfade gelten relativ
-  zu `node.json`. Unbekannte Schlüssel sind ein Fehler.
-- `access.datalog`: lokale Gruppenrechte (SPEC 8.4); nur `group_right` und `group_prefix`.
-- `node.seed` fehlt absichtlich: 64 Hex-Zeichen, nie einchecken (`*.seed` steht in der
-  `.gitignore`). Erzeugen z. B. mit
-  `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" > node.seed`
-  oder mit `alligator node init`.
+- `node.json`: file with the seed, `appKey`, profile, addresses, the roots the node trusts, mode and
+  limits. Limits that are missing get the recommended values (SPEC 9.2). Paths are relative to
+  `node.json`. An unknown key is an error.
+- `access.datalog`: what the groups of this node may do (SPEC 8.4). Only `group_right` and
+  `group_prefix` are allowed.
+- `node.seed` is not here on purpose: it is the secret key of the node. The node creates it at its
+  first start. Never put it into Git (`*.seed` is in the `.gitignore`).
 
-Prüfen, ohne zu starten (Exit 2 bei Fehlern, alle Fehler auf einmal):
+To try it, copy the folder and start the node from there:
 
 ```
-node js/src/bin/peer.ts --config examples/node/node.json --check
-go run ./cmd/peer -config ../examples/node/node.json -check        # im Ordner go
-cargo run --bin peer -- --config ../examples/node/node.json --check  # im Ordner rust
+cp -r examples/node my-node
+alligator run my-node/node.json
 ```
 
-Der Root in `roots` ist der Test-Root aus den Vektoren (Seed 32 × 0x07), nicht für den
-Betrieb gedacht.
+The root under `roots` is a test root whose key is public (the test vectors use it). Before you use
+the node for anything, make a root of your own with `alligator root init` and put its ID there.
+
+The libraries can check the settings without starting a node. All errors come at once, and the exit
+code is 2. The seed file must exist, so this works after the first start:
+
+```
+node js/src/bin/peer.ts --config my-node/node.json --check
+cd go && go run ./cmd/peer -config ../my-node/node.json -check
+cargo run -p alligator-is --bin peer -- --config my-node/node.json --check
+```
+
+For a service with methods of its own, start with `alligator new project` instead. The guides are in
+[`docs/en`](../../docs/en/README.md).

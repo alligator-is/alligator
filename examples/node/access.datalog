@@ -1,6 +1,6 @@
-// Lokale Gruppenrechte dieses Knotens (SPEC 8.4, 8.9).
-// Das Token bestätigt nur die Gruppe; welche Methoden sie aufrufen darf, steht hier.
-// Erlaubt sind nur group_right("gruppe", "methode"); und group_prefix("gruppe", "präfix");
+// What the groups of this node may do (SPEC 8.4, 8.9).
+// The token only confirms the group; the methods it may call are listed here.
+// Only group_right("group", "method"); and group_prefix("group", "prefix"); are allowed.
 
 group_prefix("admins", "admin.");
 group_prefix("admins", "contacts.");

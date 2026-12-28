@@ -1,41 +1,42 @@
-# Alligator im Browser
+# Alligator in the browser
 
-Eine statische Seite, die sich mit Ticket und Token über WebSocket an einen Knoten verbindet,
-`$describe` zeigt und Methoden aufruft, auch Streams (SPEC 3.1, PLANUNG WS.8). Die Bibliothek
-ist `js/src/browser.ts`; sie wird ohne Bundler nur durch Entfernen der Typen zu `.js`.
+A static page that connects to a node over WebSocket with a ticket and a token, shows `$describe` and
+calls methods, streams too (SPEC 3.1). The library is `js/src/browser.ts`; it becomes `.js` without a
+bundler, only by removing the types. The same steps with their output are in the guide
+[`docs/en/browser.md`](../../docs/en/browser.md).
 
-## Ablauf
+## Steps
 
-1. Bibliothek erzeugen (im Ordner `js`):
+1. Build the library (in the folder `js`):
 
    ```
+   npm ci
    npm run build
    npm run build:browser -- --out ../examples/browser/lib
    ```
 
-   `npm run build` übersetzt das npm-Paket nach `js/dist/`; das braucht der Service in
-   Schritt 2. `build:browser` legt `lib/alligator/*.js`, die gebrauchten Dateien der
-   `@noble`-Pakete unter `lib/vendor/` und `lib/importmap.json` an. Die Import-Map steht in
-   `index.html` schon inline (Browser laden sie nicht aus einer Datei); `lib/` wird nicht
-   eingecheckt.
+   `npm run build` compiles the npm package to `js/dist/`; the service in step 2 needs it.
+   `build:browser` writes `lib/alligator/*.js`, the files it needs from the `@noble` packages to
+   `lib/vendor/`, and `lib/importmap.json`. The import map is already inline in `index.html` (browsers do
+   not load it from a file); `lib/` does not go into Git.
 
-2. Knoten in einem eigenen Ordner außerhalb des Repositorys anlegen, nie im Ordner der Seite
-   (sonst liefert der Webserver `node.seed` und den Root mit aus). `/pfad/zu/alligator` ist der
-   Ordner des Repositorys:
+2. Create the node in a folder of its own outside the repository, never in the folder of the page
+   (otherwise the web server also serves `node.seed` and the root). `/path/to/alligator` is the folder of
+   the repository:
 
    ```
-   alligator new service web-node --lang ts --lib /pfad/zu/alligator --app-key my-net
-   cp /pfad/zu/alligator/examples/browser/methods.ts web-node/
+   alligator new service web-node --lang ts --lib /path/to/alligator --app-key my-net
+   cp /path/to/alligator/examples/browser/methods.ts web-node/
    cd web-node
    alligator root init --file my-net.root
    ```
 
-   `my-net` steht in der Seite schon als App-Key. Der Befehl warnt, dass man ihn erraten kann; zum
-   Ausprobieren auf dem eigenen Rechner genügt er.
+   `my-net` is the app key already filled in on the page. The command warns that it can be guessed; to try
+   things on your own computer it is enough.
 
-   In `node/node.json` den Root eintragen (die ID, die `root init` gezeigt hat), eine
-   WebSocket-Adresse dazu und den Origin der Seite; ohne ihn lehnt der Knoten jeden Browser ab
-   (leer = kein Browser, 11.4):
+   In `node/node.json`, enter the root (the ID that `root init` has printed), add a WebSocket address and
+   the origin of the page. Without the origin the node refuses every browser (empty = no browser,
+   SPEC 11.4):
 
    ```json
    "roots": ["bq…"],
@@ -43,55 +44,51 @@ ist `js/src/browser.ts`; sie wird ohne Bundler nur durch Entfernen der Typen zu 
    "ws": { "origins": ["http://localhost:8080"] }
    ```
 
-   Starten mit den Beispielmethoden `echo` und `count` (Source mit einem Item alle 100 ms):
+   Start it with the example methods `echo` and `count` (a source with one item every 100 ms):
 
    ```
    alligator run
    ```
 
-3. Seite ausliefern, z. B. `python -m http.server 8080 --bind 127.0.0.1` in diesem Ordner, und
-   genau `http://localhost:8080/` öffnen (`http://127.0.0.1:8080/` ist ein anderer Origin und
-   wird abgelehnt). Die Seite zeigt ihre Peer-ID.
+3. Serve the page, e.g. with `python -m http.server 8080 --bind 127.0.0.1` in this folder, and open
+   exactly `http://localhost:8080/` (`http://127.0.0.1:8080/` is another origin and is refused). The page
+   shows its peer ID.
 
-4. Ticket und Token erzeugen (im Ordner `web-node`) und in die Seite kopieren:
+4. Create a ticket and a token (in the folder `web-node`) and paste them into the page:
 
    ```
    alligator ticket create node/node.json --addr /ip4/127.0.0.1/tcp/4101/ws
-   alligator token issue <peer-id der Seite> --right echo --right count --expires 1d --file my-net.root
+   alligator token issue <peer ID of the page> --right echo --right count --expires 1d --file my-net.root
    ```
 
-   Danach „Connect“, Methode wählen, Argumente als JSON-Liste (z. B. `[20]` für `count`),
-   „Call“; „Cancel“ beendet einen laufenden Stream (der Knoten antwortet mit 499). Nicht neu
-   laden: Die Wegwerf-Identität ändert sich dann, und das Token passt nicht mehr.
+   Then press "Connect", choose a method, enter the arguments as a JSON list (e.g. `[20]` for `count`) and
+   press "Call". "Cancel" ends a running stream (the node answers with 499). Do not reload the page: its
+   throwaway identity would change, and the token would no longer fit.
 
-## Identität (WS20)
+## Identity
 
-Standard ist eine **Wegwerf-Identität**: Der Seed entsteht mit `crypto.getRandomValues` und
-liegt nur im Speicher; nach dem Neuladen ist es eine andere Peer-ID, das Token passt dann
-nicht mehr. Mit „wiederkehrend“ liegt der Seed in IndexedDB, verschlüsselt mit einem nicht
-exportierbaren AES-GCM-Schlüssel aus WebCrypto (`storedIdentity`, `forgetIdentity`). Die
-Seite hält nie einen Root-Schlüssel; Tokens kommen von außen (von Hand, von einem Backend der
-App oder später über eine Einladung). Empfohlen sind kurze Gültigkeit und nur die Rechte der
-App.
+The default is a **throwaway identity**: the seed comes from `crypto.getRandomValues` and is only in
+memory. After a reload it is another peer ID, and the token no longer fits. With "keep" the seed is in
+IndexedDB, encrypted with an AES-GCM key from WebCrypto that cannot be exported (`storedIdentity`,
+`forgetIdentity`). The page never holds a root key; tokens come from outside (by hand, from a backend of the
+app or with an invitation). Give them a short life and only the rights the app needs.
 
-## Mixed Content und `https://`
+## Mixed content and `https://`
 
-Eine Seite über `https://` darf kein `ws://` öffnen; der Browser blockiert das als Mixed
-Content. Die Bibliothek überspringt deshalb von `https://`-Seiten alle `/ws`-Adressen außer zu
-Loopback (`127.0.0.0/8`, `::1`, `localhost`) und wählt nur `/tls/ws` (WS19). Für eine Seite
-über `https://` braucht der Knoten also `/tls/ws` mit einem Zertifikat, dem der Browser
-vertraut, oder einen Reverse Proxy mit TLS davor (`ws.trustedProxies`, SPEC 3.1). Adressen
-ohne WebSocket (TCP, lokaler Transport) überspringt der Browser immer.
+A page on `https://` must not open `ws://`; the browser blocks it as mixed content. From such pages the
+library therefore skips all `/ws` addresses except those to loopback (`127.0.0.0/8`, `::1`, `localhost`) and
+dials only `/tls/ws`. So for a page on `https://` the node needs `/tls/ws` with a certificate the browser
+trusts, or a reverse proxy with TLS in front of it (`ws.trustedProxies`, SPEC 3.1). Addresses without
+WebSocket (TCP, local transport) are always skipped in the browser.
 
-## Ziele im LAN (Chrome „Local Network Access“)
+## Nodes in the local network (Chrome "Local Network Access")
 
-Chrome fragt nach, bevor eine Seite aus dem Internet eine private Adresse (LAN, Loopback)
-öffnet, und blockiert sie ohne Zustimmung. Knoten im LAN erreicht ein Browser daher am
-einfachsten über eine Seite, die selbst im LAN liegt (`http://` mit der LAN-Adresse), oder über
-den Reverse Proxy mit einem öffentlichen Namen (F7). Eine Seite über `http://localhost` darf
-Knoten auf `127.0.0.1` ohne Nachfrage wählen.
+Chrome asks before a page from the internet opens a private address (local network, loopback), and blocks it
+without consent. The easiest way to a node in the local network is therefore a page that is served there as
+well (`http://` with the local address), or the reverse proxy with a public name. A page on
+`http://localhost` may dial nodes on `127.0.0.1` without a question.
 
-## Eigene Seiten
+## Your own pages
 
 ```js
 import { connectBrowser, invokeName, throwawayIdentity } from "./lib/alligator/browser.js";
@@ -99,6 +96,6 @@ const conn = await connectBrowser({ appKey: "my-net", ticket: "alg1…", tokens:
 console.log(await invokeName(conn, "echo", ["hello"]));
 ```
 
-Über ein Relay geht es, wenn das Ticket eine Adresse wie
-`/dns/relay.example/tcp/443/tls/ws/alg-relay/<relay>` enthält; das Token braucht dann auch
-`node.relay.connect` (12.3).
+It also works over a relay if the ticket holds an address like
+`/dns/relay.example/tcp/443/tls/ws/alg-relay/<relay>`; then the token needs `node.relay.connect` as well
+(SPEC 12.3).
