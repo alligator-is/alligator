@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.205)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.206)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3569,6 +3569,11 @@ scope   = [prefixes: [* name], groups: [* name], maxDays: uint]
   höchstens 10 000 Einträge je Partner, damit eine fremde Liste ihn nicht füllt; weitere weist er mit `full` ab.
 - **Was ein Partner nie ist**: ein Root aus `roots`. Er zählt nicht für das Weitergeben des Netzschlüssels durch einen Admin (2.6),
   stellt keine Vollmacht aus und gehört zu keiner Liste in `trustGroupsFrom` (12.5), die ihn nicht nennt.
+- **Werkzeug** (seit 0.206, PLANUNG DK17): `alligator partner allow` stellt sie aus, Standard 90 Tage und `maxDays` 30, und schreibt
+  sie in Textform (11.2) in eine Datei für den Partner. Er nennt die Datei beim Ausstellen (`alligator token issue --mandate`). Ein Werkzeug
+  SOLL dabei ablehnen, was kein Knoten zulassen würde: ein Recht außerhalb des Bereichs, einen Ablauf nach `maxDays` oder eine fremde
+  Vollmacht. Es SOLL 30 Tage vor dem Ende an eine neue erinnern. `alligator partner revoke` widerruft **alle** Vollmachten des
+  Partners, die noch gelten; sonst bliebe eine vergessene gültig. Dafür führt es eine Liste (11.3).
 - **Datenschutz**: Wer die Vollmacht sieht, sieht den Bereich. Namen von Personen gehören nicht hinein.
 - **Ältere Knoten** kennen den Root des Partners nicht und lehnen seine Tokens ab wie bisher; ein Bündel mit Vollmachten können sie
   nicht lesen.
@@ -4384,6 +4389,15 @@ Kleinschreibung egal). Das Array ist dasselbe, das `$token` liefert (8.11).
 - Für einen QR-Code ist beides zu groß. Dafür genügt `token-bytes`; Siegel und Schlüssel
   holt sich der Empfänger beim Aussteller oder bei einem Peer mit `$token`.
 
+Eine Vollmacht (8.13) geht in derselben Art an den Partner (seit 0.206, `vectors/mandate.json`):
+
+```
+mandate-text = "alm1" ‖ base32(CBOR [mandate: bstr, ? issuer-pq-key: bstr])
+```
+
+Im Profil `pq` SOLL der Schlüssel des Ausstellers dabei sein: Der Partner gibt beides unverändert mit jedem Token weiter. Der Text ist
+nicht geheim. Ein Leser prüft daran nur die Form; ob die Vollmacht gilt, prüft er danach wie in 8.13.
+
 ### 11.3 Schlüsseldatei des Roots
 
 Ein Root hat wie ein Knoten einen 32-Byte-Seed. Daraus werden der Ed25519-Schlüssel und
@@ -4425,6 +4439,9 @@ geheim     = [? seed: bstr .size 32, ? mldsa-xi: bstr .size 32]
   das neueste seines Paars und nicht widerrufen:
   `{"v": 1, "pairs": [{"caller", "service", ? "peers", "tokens": [{"expires": unix-s,
   "revocationId": hex}]}]}`, je Paar das älteste Token zuerst. `peers` ist ein Text oder bei mehreren Instanzen eine Liste, wie in 11.4.
+- **Vollmachten für Partner** (seit 0.206): Daneben liegt `<datei>.mandates`, eine CBOR-Folge der ausgestellten Vollmachten (8.13), die
+  älteste zuerst. So kann das Werkzeug alle eines Partners widerrufen. Was zu Ende ist, fällt beim nächsten Schreiben heraus. Die Datei
+  ist nicht geheim, gehört aber zur Sicherung des Roots. Fehlt sie, genügt zum Widerrufen die Datei mit der Vollmacht, für jede einzeln.
 - Liegt der Ed25519-Teil auf einem YubiKey, fehlt `seed`, und die Datei enthält nur
   `mldsa-xi`. YubiKeys können kein ML-DSA.
 - Roots SOLLEN auf einem Rechner ohne Netz signieren. Tokens, Siegel und Widerrufe
@@ -7559,8 +7576,8 @@ Noch offen:
   Schritten für den Speicher (Ergebnisse nach 8.8, Antworten auf `since`, Löschen
   nach `until`).
 - Vollmacht (`vectors/mandate.json`, erstellt; seit 0.203): 49 Fälle in beiden Profilen (5 gültig, 44 ungültig: Form, Bereich,
-  Zeiten, Codierung, `external_aad`, fremde Schlüssel), je mit dem Ergebnis vor der Prüfung der Signaturen (8.13), und wann
-  eine Vollmacht gilt.
+  Zeiten, Codierung, `external_aad`, fremde Schlüssel), je mit dem Ergebnis vor der Prüfung der Signaturen (8.13), wann
+  eine Vollmacht gilt, und seit 0.206 die Textform `alm1…` (11.2, 12 Fälle).
 - Vollmacht im Knoten (`vectors/partner.json`, erstellt; seit 0.204): 16 Formen des Bündels und 14 Abläufe aus Vorlegen, Aufrufen,
   Gruppen, Zulassung und Widerrufen, in beiden Profilen, mit der Zeit jedes Schritts (8.7, 8.8, 8.13).
 - Konfiguration (`vectors/config.json`, erstellt): 24 Fälle für `node.json` mit
@@ -7891,6 +7908,7 @@ schema = {"t" => "str" / "bytes" / "int" / "uint" / "float" / "bool" / "null" / 
 
 ; Verwaltung (Abschnitt 11)
 token-text = tstr                         ; "alt1" ‖ base32(cbor token-result)
+mandate-text = tstr                       ; "alm1" ‖ base32(cbor [mandate: bstr, ? issuer-pq-key: bstr .size 1952]) (11.2, seit 0.206)
 root-file = {"v" => 1, "kdf" => ["argon2id", bstr .size 16, uint, uint, uint],
               "nonce" => bstr .size 24, "ct" => bstr}
 

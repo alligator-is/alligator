@@ -169,7 +169,47 @@ export const CLI_GUIDES: CliGuide[] = [
 				output: lines("revocation 1 signed (3540 bytes, valid until 2027-01-26T11:55:15Z): anna.rev", "a32bf3…", "revocation added"),
 			},
 		],
-		related: ["ticket", "invite", "allow"],
+		related: ["ticket", "invite", "allow", "partner"],
+		more: "examples/first-node/",
+	},
+	{
+		id: "partner",
+		steps: [
+			{
+				code: [{ terminal: 2, text: "alligator root init --file partner.root" }],
+				output: lines("root created (profile pq): …/partner.root", "bqkamaaj…"),
+			},
+			{
+				code: [{ terminal: 1, text: "alligator partner allow bqkamaaj… --prefix shop. --days 90 --file my-net.root" }],
+				output: lines(
+					"mandate for bqkamaaj…",
+					"  methods: shop.",
+					"  valid until 2027-03-29T15:26:59Z, each token of the partner for at most 30 days",
+					"  written: partner-2027-03-29.mandate",
+				),
+			},
+			{
+				code: [{ terminal: 2, text: "alligator token issue <peer-id> --prefix shop. --mandate partner-2027-03-29.mandate --file partner.root --out anna.token" }],
+				output: lines("token for bqgamaao…, valid until 2027-01-28T15:27:00Z, 313 bytes + seal", "written: anna.token"),
+			},
+			{
+				code: [{ terminal: 3, text: "alligator node call shop.list --peer alg1… --token anna.token --app-key-file app.key" }],
+				output: '["apples","pears"]',
+			},
+			{
+				code: [{ terminal: 1, text: "alligator partner ls --file my-net.root" }],
+				output: lines("bqkamaaj…", "  methods: shop.", "  valid until 2027-03-29T15:26:59Z"),
+			},
+			{
+				code: [{ terminal: 1, text: lines("alligator partner revoke bqkamaaj… --file my-net.root", "alligator node revocations put revocation-1.rev") }],
+				output: lines(
+					"revocation 1 signed (3540 bytes, valid until 2027-03-29T15:26:59Z): revocation-1.rev",
+					"bqkamaaj… may no longer issue anything (mandates revoked: 1). Its tokens end as soon as a node knows the revocation",
+					"revocation added",
+				),
+			},
+		],
+		related: ["token", "ticket"],
 		more: "examples/first-node/",
 	},
 	{

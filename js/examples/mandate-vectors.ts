@@ -7,9 +7,9 @@
 import { writeFileSync } from "node:fs";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { toHex } from "../src/bytes.ts";
+import { base32Encode, toHex } from "../src/bytes.ts";
 import { decodeValue, encodeValue, type Value } from "../src/cbor.ts";
-import { type Mandate, mandateHolds, readMandate, signMandate, verifyMandate } from "../src/mandate.ts";
+import { type Mandate, mandateHolds, mandateText, parseMandateText, readMandate, signMandate, verifyMandate } from "../src/mandate.ts";
 import { createRoot, type Root, signRootCose } from "../src/roots.ts";
 
 const out = process.argv[2] ?? "../spec/vectors/mandate.json";
@@ -136,6 +136,34 @@ const outCases = cases.map((c) => {
 	return { name: c.name, entry: toHex(c.entry), issuerPqKey: c.issuerPqKey ? toHex(c.issuerPqKey) : null, form: readMandate(c.entry) !== undefined, valid: c.valid, ...(got ? { mandate: got } : {}) };
 });
 
+// text form (11.2): only its structure counts, so any bytes will do for the invalid ones
+const texts: { name: string; text: string; mandate?: string; issuerPqKey?: string | null }[] = [];
+const text = (name: string, text: string, valid: boolean) => {
+	let got: ReturnType<typeof parseMandateText> | undefined;
+	try {
+		got = parseMandateText(text);
+	} catch {
+		got = undefined;
+	}
+	if (!!got !== valid) throw new Error(`text "${name}": expected ${valid ? "valid" : "invalid"}`);
+	texts.push({ name, text, ...(got ? { mandate: toHex(got.mandate), issuerPqKey: got.issuerPqKey ? toHex(got.issuerPqKey) : null } : {}) });
+};
+const [ofClassic, ofPq] = [mandateText({ mandate: cases[0]!.entry }), mandateText({ mandate: signMandate(pq, grantPq, det), issuerPqKey: pqKey })];
+const bytes = new Uint8Array([1, 2]);
+const written = (v: Value, more: number[] = []) => "alm1" + base32Encode(new Uint8Array([...encodeValue(v), ...more]));
+text("classic", ofClassic, true);
+text("pq with the key of the issuer", ofPq, true);
+text("capital letters and whitespace", ` ${ofClassic.toUpperCase()}\r\n`, true);
+text("prefix of a token", "alt1" + ofClassic.slice(4), false);
+text("without prefix", ofClassic.slice(4), false);
+text("empty list", written([]), false);
+text("3 elements", written([bytes, bytes, bytes]), false);
+text("text instead of bytes", written(["a"]), false);
+text("no list", written(bytes), false);
+text("bytes behind it", written([bytes], [0]), false);
+text("a character that is not base32", written([bytes]) + "1", false);
+text("only the prefix", "alm1", false);
+
 const m = readMandate(cases[0]!.entry)!.mandate;
 const holds = [FROM - 301, FROM - 300, FROM, UNTIL - 1, UNTIL, UNTIL + 1].map((now) => ({ now, holds: mandateHolds(m, now) }));
 
@@ -144,6 +172,7 @@ const doc = {
 	seeds: { issuer: toHex(classic.seed), partner: toHex(partners.classic.seed) },
 	cases: outCases,
 	holds,
+	texts,
 };
 writeFileSync(out, `${JSON.stringify(doc, null, "\t")}\n`);
-console.log(`${out}: ${cases.length} cases, ${cases.filter((c) => c.valid).length} valid`);
+console.log(`${out}: ${cases.length} cases, ${cases.filter((c) => c.valid).length} valid, ${texts.length} texts`);

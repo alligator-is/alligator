@@ -654,6 +654,10 @@ const STORES: &[(&str, &str)] = &[
     ("file invite_records", "invites/<id>: invites"),
     ("file invites", "invites/root.seed: the node itself"),
     ("file key_todo", "renewals.todo: renewals"),
+    (
+        "file mandate_log",
+        "mandates for partners (root IDs) next to a root key, not in the folder of a node",
+    ),
     ("file node", "held/: the own tokens; <ref>.from: from"),
     ("file renewals_file", "renewals.key: renewals"),
     (

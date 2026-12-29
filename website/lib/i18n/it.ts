@@ -203,6 +203,19 @@ export const it: Dict = {
 				],
 				tip: "Un token vale al massimo 90 giorni; per prolungarlo ne emetti uno nuovo. `--group` dà i diritti di un gruppo invece di singoli metodi, e `token attenuate` crea una copia ristretta senza la chiave root.",
 			},
+			partner: {
+				title: "Lasciare che un partner emetta i propri token",
+				intro: "Un’altra azienda deve dare accesso alle proprie persone, ma solo a ciò che permetti. Per questo il tuo root firma un mandato. I tuoi nodi non hanno bisogno di nuove voci.",
+				steps: [
+					"Il partner crea il proprio root e ti manda l’ID del root. Non è segreto. Se ne ha già uno, basta il suo ID.",
+					"Da te: emetti il mandato, qui per i metodi che iniziano con `shop.` e per 90 giorni. Dai il file al partner.",
+					"Dal partner: emetti un token per il peer ID di una persona e indica il mandato. Senza `--expires` vale finché il mandato lo permette.",
+					"Da quella persona: chiama il nodo. Conosce solo il tuo root e accetta il token grazie al mandato. Serve anche l’app key della tua rete.",
+					"Da te: guarda chi ha un mandato e fino a quando. 30 giorni prima della fine c’è scritto che è ora di uno nuovo.",
+					"Togli tutto al partner: revoca tutti i suoi mandati e dai la revoca a un nodo in esecuzione. Così finiscono tutti i token del partner.",
+				],
+				tip: "Un partner non riceve mai l’amministrazione (`admin.`) né tutti i metodi, e non può passare il mandato ad altri. Ogni suo token finisce dopo al massimo 30 giorni, anche se un nodo non viene a sapere di una revoca. I propri token li revoca con `token revoke`.",
+			},
 			ticket: {
 				title: "Condividere l’indirizzo di un nodo con un ticket",
 				intro: "Un ticket dice chi è un nodo e dove raggiungerlo, come testo o codice QR. Non contiene segreti né diritti.",

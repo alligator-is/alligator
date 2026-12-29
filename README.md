@@ -37,6 +37,7 @@ To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
   - per method (`right`) or per prefix (`right_prefix`);
   - through groups in `access.datalog`, with an optional scope per root;
   - for a limited time, and revoked again.
+  - to a partner, who then issues tokens for its own people within that scope (`alligator partner`).
 
   In profile `pq`, tokens and revocations also carry an ML-DSA-65 seal.
 - **Management:** `admin.*` methods over the network or a local pipe/socket. Through them you

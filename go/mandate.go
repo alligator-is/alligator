@@ -181,3 +181,41 @@ func SignMandate(r *RootKey, m Mandate) ([]byte, error) {
 func MandateHolds(m Mandate, now int64) bool {
 	return now >= 0 && m.From <= uint64(now)+MandateClockS && uint64(now) < m.Until
 }
+
+// ErrMandateText: invalid text form of a mandate.
+var ErrMandateText = errors.New("alligator: invalid text form of the mandate")
+
+// MandateText is the text form of a mandate, as the partner gets it (11.2): "alm1" + base32(CBOR
+// [mandate, ? issuer-pq-key]).
+func MandateText(b BundleMandate) string {
+	v := []any{b.Mandate}
+	if len(b.IssuerPQKey) > 0 {
+		v = append(v, b.IssuerPQKey)
+	}
+	raw, _ := EncodeValue(v)
+	return "alm1" + strings.ToLower(b32.EncodeToString(raw))
+}
+
+// ParseMandateText reads the text form; case-insensitive. Only the structure is checked, not the mandate.
+func ParseMandateText(s string) (BundleMandate, error) {
+	l := lowerText(trimText(s))
+	if !strings.HasPrefix(l, "alm1") {
+		return BundleMandate{}, ErrMandateText
+	}
+	raw, err := b32.DecodeString(strings.ToUpper(l[4:]))
+	if err != nil || "alm1"+strings.ToLower(b32.EncodeToString(raw)) != l {
+		return BundleMandate{}, ErrMandateText
+	}
+	v, err := DecodeValue(raw)
+	list, ok := v.([]any)
+	if err != nil || !ok || len(list) < 1 || len(list) > 2 {
+		return BundleMandate{}, ErrMandateText
+	}
+	var parts [2][]byte
+	for i, x := range list {
+		if parts[i], ok = x.([]byte); !ok {
+			return BundleMandate{}, ErrMandateText
+		}
+	}
+	return BundleMandate{parts[0], parts[1]}, nil
+}

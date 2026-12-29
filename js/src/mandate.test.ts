@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { isAlligatorError } from "./errors.ts";
-import { type Mandate, MAX_MANDATE_SIZE, mandateHolds, readMandate, signMandate, verifyMandate } from "./mandate.ts";
+import { type Mandate, MAX_MANDATE_SIZE, mandateHolds, mandateText, parseMandateText, readMandate, signMandate, verifyMandate } from "./mandate.ts";
 import { createRoot } from "./roots.ts";
 
 type Shown = { issuer: string; partner: string; scope: Mandate["scope"]; from: number; until: number; nonce: string; id: string };
@@ -11,6 +11,7 @@ type V = {
 	seeds: { issuer: string; partner: string };
 	cases: { name: string; entry: string; issuerPqKey: string | null; form: boolean; valid: boolean; mandate?: Shown }[];
 	holds: { now: number; holds: boolean }[];
+	texts: { name: string; text: string; mandate?: string; issuerPqKey?: string | null }[];
 };
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/mandate.json", import.meta.url), "utf8")) as V;
 const shown = (r: { mandate: Mandate; id: Uint8Array }): Shown => {
@@ -55,4 +56,16 @@ test("mandate: nothing is signed that no node accepts, and nothing large is read
 		assert.throws(() => signMandate(root, g), (e) => isAlligatorError(e, "mandate"));
 	}
 	assert.equal(readMandate(new Uint8Array(MAX_MANDATE_SIZE + 1)), undefined);
+});
+
+test("mandate: text form (11.2)", () => {
+	for (const c of v.texts) {
+		if (c.mandate === undefined) {
+			assert.throws(() => parseMandateText(c.text), (e) => isAlligatorError(e, "mandate-text") || isAlligatorError(e, "cbor"), c.name);
+			continue;
+		}
+		const b = parseMandateText(c.text);
+		assert.deepEqual([toHex(b.mandate), b.issuerPqKey ? toHex(b.issuerPqKey) : null], [c.mandate, c.issuerPqKey], c.name);
+		assert.equal(mandateText(b), c.text.trim().toLowerCase(), c.name);
+	}
 });

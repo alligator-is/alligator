@@ -201,6 +201,19 @@ export const en = {
 				],
 				tip: "A token lasts at most 90 days; issue a new one to extend it. `--group` gives the rights of a group instead of single methods, and `token attenuate` makes a restricted copy without the root key.",
 			},
+			partner: {
+				title: "Let a partner issue its own tokens",
+				intro: "Another company should give its own people access, but only to what you allow. For that your root signs a mandate. Your nodes need no new entry.",
+				steps: [
+					"The partner creates its own root and sends you the root ID. It is not secret. If there is one already, its ID is enough.",
+					"On your side: issue the mandate, here for methods that begin with `shop.` and for 90 days. Give the file to the partner.",
+					"At the partner: issue a token for the peer ID of a person and name the mandate. Without `--expires` it lasts as long as the mandate allows.",
+					"At that person: call the node. It knows only your root and takes the token because of the mandate. The person also needs the appKey of your network.",
+					"On your side: see who has a mandate and until when. 30 days before the end it says there that it is time for a new one.",
+					"Take everything back from the partner: revoke all its mandates and give the revocation to a running node. This ends all tokens of the partner.",
+				],
+				tip: "A partner never gets the administration (`admin.`) and never all methods, and it cannot pass the mandate on. Each of its tokens ends after at most 30 days, even if a node does not hear of a revocation. The partner revokes its own tokens with `token revoke`.",
+			},
 			ticket: {
 				title: "Share a node's address with a ticket",
 				intro: "A ticket says who a node is and where it can be reached, as text or QR code. It holds no secret and no rights.",

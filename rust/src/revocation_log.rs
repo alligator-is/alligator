@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use crate::cbor::{Value, decode_sequence, encode_value};
 use crate::issue::{IssueError, Root, err, sign_revocation};
 use crate::node::write_private;
-use crate::revocations::{Revocation, stored_revocations, verify_revocation};
+use crate::revocations::{
+    Revocation, cose_parts, parse_revocation_payload, stored_revocations, verify_revocation,
+};
 
 fn log_err(e: impl ToString) -> IssueError {
     err("log", e.to_string())
@@ -49,6 +51,22 @@ fn read_log(root: &Root, file: &Path) -> Result<Option<Vec<Entry>>, IssueError> 
         out.push((checked(root, &b)?, b));
     }
     Ok(Some(out))
+}
+
+/// The revocation IDs in the list of a root file, to show what is revoked; empty without a file. The signatures
+/// are not checked here: [`revoke_logged`] does that before it signs, a node before it takes them.
+pub(crate) fn revoked_ids(root_file: &Path) -> Result<Vec<Vec<u8>>, IssueError> {
+    let raw = match std::fs::read(revocation_log_path(root_file)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        r => r.map_err(log_err)?,
+    };
+    let id = |v: Value| {
+        let Value::Bytes(b) = v else { return None };
+        Some(parse_revocation_payload(&cose_parts(&b)?.1)?.revocation_id)
+    };
+    (decode_sequence(&raw).ok())
+        .and_then(|l| l.into_iter().map(id).collect())
+        .ok_or_else(|| err("log", "revocation log unreadable"))
 }
 
 fn checked(root: &Root, entry: &[u8]) -> Result<Revocation, IssueError> {

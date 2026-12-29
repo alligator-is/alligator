@@ -110,3 +110,166 @@ fn sign_mandates() {
     }
     assert!(read_mandate(&vec![0; MAX_MANDATE_SIZE + 1]).is_none());
 }
+
+#[test]
+fn mandate_texts() {
+    let v = vectors();
+    for c in v["texts"].as_array().unwrap() {
+        let text = c["text"].as_str().unwrap();
+        let got = parse_mandate_text(text);
+        assert_eq!(got.is_some(), c["mandate"].is_string(), "{}", c["name"]);
+        let Some(b) = got else { continue };
+        assert_eq!(b.mandate, unhex(&c["mandate"]), "{}", c["name"]);
+        let key = c["issuerPqKey"].as_str().map(|k| hex::decode(k).unwrap());
+        assert_eq!(b.issuer_pq_key, key, "{}", c["name"]);
+        assert_eq!(mandate_text(&b), text.trim().to_lowercase());
+    }
+}
+
+/// The list next to the root file (11.3): what has ended goes out, and a partner loses all of them.
+#[test]
+fn list_of_mandates() {
+    use alligator::issue::*;
+    let dir = std::env::temp_dir().join(format!("al-mandates-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("root.root");
+    let root = create_root(&[7; 32], Profile::Classic).unwrap();
+    let partner = |seed: u8| create_root(&[seed; 32], Profile::Classic).unwrap().root_id;
+    create_revocation_log(&file).unwrap();
+    assert!(read_mandate_log(&root.root_id, &file).unwrap().is_empty());
+    let sign = |seed: u8, from: u64, until: u64, now: i64| {
+        let grant = MandateGrant {
+            partner: partner(seed),
+            scope: RootScope {
+                prefixes: vec!["shop.".into()],
+                groups: Vec::new(),
+                max_days: Some(30),
+            },
+            from,
+            until,
+        };
+        sign_mandate_logged(&root, &file, &grant, now).unwrap().0
+    };
+    let old = sign(8, 1000, 2000, 1000);
+    let [a, b, c] = [
+        sign(8, 1500, 5000, 1500),
+        sign(8, 1500, 6000, 1500),
+        sign(9, 1500, 6000, 1500),
+    ];
+    let ids = |l: Vec<(Mandate, Vec<u8>)>| l.into_iter().map(|(m, _)| m.id).collect::<Vec<_>>();
+    let list = || ids(read_mandate_log(&root.root_id, &file).unwrap());
+    assert_eq!(list(), [old.id, a.id, b.id, c.id]);
+    // at 2000 the first one has ended
+    let done = revoke_partner(&root, &file, &partner(8), None, 2000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        done.iter().map(|r| (r.seq, r.until)).collect::<Vec<_>>(),
+        [(1, 5000), (2, 6000)]
+    );
+    assert_eq!(
+        revoke_partner(&root, &file, &partner(8), None, 2000),
+        Ok(Some(vec![]))
+    );
+    assert_eq!(
+        revoke_partner(&root, &file, &partner(10), None, 2000),
+        Ok(None)
+    );
+    let d = sign(9, 2000, 7000, 2000);
+    assert_eq!(list(), [a.id, b.id, c.id, d.id]);
+    // of another root, or damaged: an error instead of an empty list
+    assert!(read_mandate_log(&partner(8), &file).is_err());
+    std::fs::write(mandate_log_path(&file), [0x44, 1]).unwrap();
+    assert!(read_mandate_log(&root.root_id, &file).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Where the mandates of a root stand, and what a token with them may ask for (PLANUNG DK11, DK29).
+#[test]
+fn states_and_limits_for_tools() {
+    use alligator::issue::MandateState as S;
+    use alligator::issue::*;
+    const DAY: i64 = 86_400;
+    let dir = std::env::temp_dir().join(format!("alligator-mandate-states-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("r.root");
+    let root = create_root(&[7; 32], Profile::Classic).unwrap();
+    let partner = |n: u8| create_root(&[n; 32], Profile::Classic).unwrap().root_id;
+    let now = 1_800_000_000;
+    let sign = |p: u8, from: i64, until: i64, max_days: u16| {
+        let g = MandateGrant {
+            partner: partner(p),
+            scope: RootScope {
+                prefixes: vec!["shop.".into()],
+                groups: vec!["org:partner".into()],
+                max_days: Some(max_days),
+            },
+            from: from as u64,
+            until: until as u64,
+        };
+        sign_mandate_logged(&root, &file, &g, from).unwrap().0
+    };
+    let old = sign(1, now, now + 40 * DAY, 30);
+    let other = sign(2, now, now + 40 * DAY, 7);
+    let states = |at: i64| -> Vec<S> {
+        let l = issued_mandates(&root.root_id, &file, at).unwrap();
+        l.into_iter().map(|(_, s)| s).collect()
+    };
+    assert_eq!(states(now), [S::Holds, S::Holds]);
+    assert_eq!(states(now - DAY), [S::Later, S::Later]);
+    let late = now + 20 * DAY;
+    assert_eq!(states(late), [S::Renew, S::Renew]);
+    // a newer one for the first partner: nothing to do there
+    let new = sign(1, late, late + 90 * DAY, 30);
+    assert_eq!(states(late), [S::Holds, S::Renew, S::Holds]);
+    assert_eq!(states(now + 41 * DAY), [S::Over, S::Over, S::Holds]);
+    // revoked: the older one of the partner has to be renewed again
+    create_revocation_log(&file).unwrap();
+    revoke_logged(&root, &file, &new.id, new.until).unwrap();
+    assert_eq!(states(late), [S::Renew, S::Renew, S::Revoked]);
+
+    assert_eq!(longest_token(&[], now), None);
+    assert_eq!(
+        longest_token(std::slice::from_ref(&other), now),
+        Some(7 * DAY)
+    );
+    assert_eq!(
+        longest_token(&[other.clone(), old.clone()], now),
+        Some(30 * DAY)
+    );
+    assert_eq!(
+        longest_token(std::slice::from_ref(&old), late),
+        Some(20 * DAY)
+    );
+
+    let outside = |rights: &[&str], prefixes: &[&str], groups: &[&str]| {
+        let own = |l: &[&str]| l.iter().map(ToString::to_string).collect();
+        let g = Grant {
+            rights: own(rights),
+            prefixes: own(prefixes),
+            groups: own(groups),
+            ..Default::default()
+        };
+        outside_mandates(&g, std::slice::from_ref(&old)).map(str::to_string)
+    };
+    assert_eq!(
+        outside(
+            &["shop.list"],
+            &["shop.", "shop.read.", "sh"],
+            &["org:partner"]
+        ),
+        None
+    );
+    assert_eq!(
+        outside(&["shop.list", "chat.read"], &[], &[]).as_deref(),
+        Some("chat.read")
+    );
+    assert_eq!(outside(&["shop"], &[], &[]).as_deref(), Some("shop"));
+    assert_eq!(outside(&[], &["chat."], &[]).as_deref(), Some("chat."));
+    assert_eq!(outside(&[], &[], &["org:own"]).as_deref(), Some("org:own"));
+    assert_eq!(
+        outside(&["admin.status"], &[], &[]).as_deref(),
+        Some("admin.status")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

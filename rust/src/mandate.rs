@@ -2,11 +2,14 @@
 //! count within a scope and until a day. Here its form, issuing and checking; same behaviour as
 //! js/src/mandate.ts and go/mandate.go (vectors/mandate.json).
 
+use crate::authorizer::BundleMandate;
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::config::{MAX_SCOPE_ENTRIES, RootScope, is_name};
+use crate::identity::{base32_decode, base32_encode};
 use crate::issue::{IssueError, Root, err, sign_root_cose};
 use crate::revocations::{cose_parts, verify_root_cose};
 use crate::roots::{parse_root_id, root_id_profile};
+use crate::text::{lower_text, trim_text};
 use sha2::{Digest, Sha512};
 
 const MANDATE_AAD: &[u8] = b"alligator/2 mandate";
@@ -174,4 +177,36 @@ pub fn sign_mandate(root: &Root, g: &MandateGrant) -> Result<Vec<u8>, IssueError
 /// Whether a mandate holds at this time (Unix seconds), revocations apart.
 pub fn mandate_holds(m: &Mandate, now: i64) -> bool {
     u64::try_from(now).is_ok_and(|now| m.from <= now + MANDATE_CLOCK_S && now < m.until)
+}
+
+const TEXT_PREFIX: &str = "alm1";
+
+/// Text form of a mandate, as the partner gets it (11.2): `alm1` + base32(CBOR `[mandate, ? issuer-pq-key]`).
+pub fn mandate_text(b: &BundleMandate) -> String {
+    let parts = [Some(&b.mandate), b.issuer_pq_key.as_ref()];
+    let v = parts.into_iter().flatten().cloned().map(Value::Bytes);
+    let raw = encode_value(&Value::Array(v.collect())).unwrap_or_default();
+    format!("{TEXT_PREFIX}{}", base32_encode(&raw))
+}
+
+/// Reads the text form; case-insensitive. Only the structure is checked, not the mandate.
+pub fn parse_mandate_text(s: &str) -> Option<BundleMandate> {
+    let l = lower_text(trim_text(s));
+    let raw = base32_decode(l.strip_prefix(TEXT_PREFIX)?)?;
+    let Value::Array(v) = decode_value(&raw).ok()? else {
+        return None;
+    };
+    let mut parts = v.into_iter().map(|x| match x {
+        Value::Bytes(b) => Some(b),
+        _ => None,
+    });
+    let mandate = parts.next()??;
+    let issuer_pq_key = match parts.next() {
+        None => None,
+        Some(k) => Some(k?),
+    };
+    (parts.next().is_none()).then_some(BundleMandate {
+        mandate,
+        issuer_pq_key,
+    })
 }

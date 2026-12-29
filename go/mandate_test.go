@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +34,12 @@ type mandateVectors struct {
 		Now   int64 `json:"now"`
 		Holds bool  `json:"holds"`
 	} `json:"holds"`
+	Texts []struct {
+		Name        string `json:"name"`
+		Text        string `json:"text"`
+		Mandate     string `json:"mandate"`
+		IssuerPQKey string `json:"issuerPqKey"`
+	} `json:"texts"`
 }
 
 func readMandateVectors(t *testing.T) mandateVectors {
@@ -122,5 +129,23 @@ func TestSignMandate(t *testing.T) {
 	}
 	if _, ok := ReadMandate(make([]byte, MaxMandateSize+1)); ok {
 		t.Error("too large and read")
+	}
+}
+
+func TestMandateText(t *testing.T) {
+	for _, c := range readMandateVectors(t).Texts {
+		b, err := ParseMandateText(c.Text)
+		if (err == nil) != (c.Mandate != "") {
+			t.Errorf("%s: %v", c.Name, err)
+		}
+		if err != nil || c.Mandate == "" {
+			continue
+		}
+		if !bytes.Equal(b.Mandate, unhexT(t, c.Mandate)) || !bytes.Equal(b.IssuerPQKey, unhexOrNil(t, c.IssuerPQKey)) {
+			t.Errorf("%s: other bytes", c.Name)
+		}
+		if got := MandateText(b); got != strings.ToLower(strings.TrimSpace(c.Text)) {
+			t.Errorf("%s: %s", c.Name, got)
+		}
 	}
 }

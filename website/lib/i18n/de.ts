@@ -201,6 +201,19 @@ export const de: Dict = {
 				],
 				tip: "Ein Token gilt höchstens 90 Tage; zum Verlängern stellst du ein neues aus. `--group` gibt die Rechte einer Gruppe statt einzelner Methoden, und `token attenuate` erzeugt eine eingeschränkte Kopie ohne Root-Schlüssel.",
 			},
+			partner: {
+				title: "Einen Partner eigene Tokens ausstellen lassen",
+				intro: "Eine andere Firma soll ihren Leuten selbst Zugang geben, aber nur zu dem, was du erlaubst. Dafür unterschreibt dein Root eine Vollmacht. Deine Knoten brauchen keinen neuen Eintrag.",
+				steps: [
+					"Der Partner legt seinen eigenen Root an und schickt dir die Root-ID. Sie ist nicht geheim. Hat er schon einen, genügt dessen ID.",
+					"Bei dir: die Vollmacht ausstellen, hier für Methoden mit `shop.` am Anfang und 90 Tage lang. Die Datei bekommt der Partner.",
+					"Beim Partner: ein Token für die Peer-ID einer Person ausstellen und dabei die Vollmacht nennen. Ohne `--expires` gilt es so lange, wie die Vollmacht es zulässt.",
+					"Bei der Person: den Knoten aufrufen. Er kennt nur deinen Root und nimmt das Token wegen der Vollmacht an. Den appKey deines Netzes braucht sie auch.",
+					"Bei dir: nachsehen, wer eine Vollmacht hat und bis wann. 30 Tage vor dem Ende steht dort, dass es Zeit für eine neue ist.",
+					"Dem Partner alles wieder nehmen: alle seine Vollmachten widerrufen und den Widerruf einem laufenden Knoten geben. Damit enden alle Tokens des Partners.",
+				],
+				tip: "Ein Partner bekommt nie die Verwaltung (`admin.`) und nie alle Methoden, und er kann die Vollmacht nicht weitergeben. Jedes seiner Tokens endet nach höchstens 30 Tagen, auch wenn ein Knoten einen Widerruf nicht erfährt. Seine eigenen Tokens widerruft er mit `token revoke`.",
+			},
 			ticket: {
 				title: "Adresse eines Knotens mit einem Ticket teilen",
 				intro: "Ein Ticket sagt, wer ein Knoten ist und wo er erreichbar ist, als Text oder QR-Code. Es enthält kein Geheimnis und keine Rechte.",

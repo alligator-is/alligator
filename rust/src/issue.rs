@@ -577,6 +577,11 @@ pub fn sign_root_cose(root: &Root, payload: Vec<u8>, aad: &[u8]) -> Result<Vec<u
 // ---------------------------------------------------------------------------
 // The list of revocations next to the root file (11.3), shared by the command and the app
 
+pub use crate::mandate_log::{
+    MandateState, RENEW_MANDATE_DAYS, RevokedMandate, issued_mandates, longest_token,
+    mandate_log_path, mandate_over, mandate_state, outside_mandates, read_mandate_log,
+    revoke_partner, sign_mandate_logged,
+};
 pub use crate::revocation_log::{
     Restored, create_revocation_log, restore_revocation_log, revocation_log_path, revoke_logged,
 };

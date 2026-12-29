@@ -188,6 +188,7 @@ fn command(group: &str, cmd: &str) -> Option<Command> {
         ("ticket", "create") => Some(ticket_create),
         ("ticket", "show") => Some(ticket_show),
         ("root" | "token", _) => root_command(group, cmd),
+        ("partner", c) => crate::partner::partner_command(c),
         ("invite", c) => invite_command(c),
         ("release", c) => crate::release::release_command(c),
         ("privacy", "report") => Some(crate::privacy_report::report_cmd),

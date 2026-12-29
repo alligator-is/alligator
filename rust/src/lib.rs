@@ -101,6 +101,7 @@ pub mod mainline_node;
 pub mod mainline_run;
 pub mod mainline_service;
 pub mod mandate;
+mod mandate_log;
 pub mod manifest;
 pub mod mdns;
 pub mod message;

@@ -30,6 +30,7 @@ mod node_key;
 mod node_stream;
 mod node_target;
 mod pairs;
+mod partner;
 mod passphrase;
 mod privacy_report;
 mod privacy_texts;

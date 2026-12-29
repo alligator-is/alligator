@@ -203,6 +203,19 @@ export const fr: Dict = {
 				],
 				tip: "Un jeton vaut au plus 90 jours ; pour le prolonger, émettez-en un nouveau. `--group` donne les droits d’un groupe plutôt que des méthodes isolées, et `token attenuate` crée une copie restreinte sans la clé root.",
 			},
+			partner: {
+				title: "Laisser un partenaire émettre ses propres jetons",
+				intro: "Une autre entreprise doit donner accès à ses propres collaborateurs, mais seulement à ce que vous permettez. Pour cela, votre root signe un mandat. Vos nœuds n’ont besoin d’aucune nouvelle entrée.",
+				steps: [
+					"Le partenaire crée son propre root et vous envoie l’ID du root. Il n’est pas secret. S’il en a déjà un, son ID suffit.",
+					"De votre côté : émettez le mandat, ici pour les méthodes qui commencent par `shop.` et pour 90 jours. Donnez le fichier au partenaire.",
+					"Chez le partenaire : émettez un jeton pour l’ID de pair d’une personne en indiquant le mandat. Sans `--expires`, il vaut aussi longtemps que le mandat le permet.",
+					"Chez cette personne : appelez le nœud. Il ne connaît que votre root et accepte le jeton grâce au mandat. Il faut aussi la clé d’application de votre réseau.",
+					"De votre côté : regardez qui a un mandat et jusqu’à quand. 30 jours avant la fin, il y est indiqué qu’il est temps d’en émettre un nouveau.",
+					"Retirez tout au partenaire : révoquez tous ses mandats et donnez la révocation à un nœud en marche. Tous les jetons du partenaire prennent fin.",
+				],
+				tip: "Un partenaire n’obtient jamais l’administration (`admin.`) ni toutes les méthodes, et il ne peut pas transmettre le mandat. Chacun de ses jetons prend fin après 30 jours au plus, même si un nœud n’apprend pas une révocation. Il révoque ses propres jetons avec `token revoke`.",
+			},
 			ticket: {
 				title: "Partager l’adresse d’un nœud avec un ticket",
 				intro: "Un ticket dit qui est un nœud et où le joindre, en texte ou en code QR. Il ne contient aucun secret et aucun droit.",

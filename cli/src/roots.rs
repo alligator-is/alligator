@@ -9,8 +9,8 @@ use alligator::identity::Profile;
 use alligator::issue::{
     DEFAULT_KDF, Grant, IssueError, MAX_TOKEN_DAYS, Restriction, Root, attenuate_token,
     create_revocation_log, create_root, decrypt_root_file, encrypt_root_file, grant_code,
-    inspect_token, issue_code, restore_revocation_log, revocation_log_path, revoke_logged,
-    token_expiry,
+    inspect_token, issue_code, longest_token, outside_mandates, restore_revocation_log,
+    revocation_log_path, revoke_logged, token_expiry,
 };
 use alligator::peers::is_peer_name;
 use alligator::roots::{
@@ -23,6 +23,7 @@ use crate::allow_log::read_signed;
 use crate::args::{Args, flag, many, one, parse_expiry};
 use crate::deny::{RootKey, store};
 use crate::i18n::{Fail, R, fail, msg, text};
+use crate::partner::{bundle_lines, mandates_arg};
 use crate::ticket::profile_name;
 use crate::time::iso_s;
 use crate::{Io, from_hex, p, to_hex, write_new};
@@ -49,7 +50,7 @@ pub(crate) fn log_fail(e: IssueError, root_file: &Path) -> Fail {
     }
 }
 
-fn root_path(a: &Args, io: &Io) -> R<std::path::PathBuf> {
+pub(crate) fn root_path(a: &Args, io: &Io) -> R<std::path::PathBuf> {
     Ok(io.path(&one(a, "file")?.unwrap_or(DEFAULT_ROOT_FILE.into())))
 }
 
@@ -225,7 +226,8 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
         return Err(fail("holderMissing", p!()));
     };
     let holder = crate::node_target::peer_arg(peer, io)?.id;
-    let expires = expires_arg(a, io.now_ms())?;
+    let now = io.now_ms();
+    let mut expires = expires_arg(a, now)?;
     let mut grant = Grant {
         holder: holder.0.clone(),
         rights: many(a, "right"),
@@ -235,8 +237,23 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
     };
     let only = forward_only(&mut grant, &many(a, "forward"))?;
     let (root, _) = open_root(a, io)?;
+    let (known, mandates): (Vec<_>, Vec<_>) = mandates_arg(a, io, &root)?.into_iter().unzip();
+    if let Some(secs) = longest_token(&known, now / 1000) {
+        if let Some(name) = outside_mandates(&grant, &known) {
+            return Err(fail("mandateOutside", p!("name" => name)));
+        }
+        let end = (now / 1000 + secs) * 1000;
+        if one(a, "expires")?.is_none() {
+            expires = expires.min(end);
+        } else if expires > end {
+            let until = fmt_date(io, Some(end / 1000));
+            return Err(fail("mandateMaxDays", p!("until" => until)));
+        }
+        grant.expires = Some(expires / 1000);
+    }
     let code = grant_code(&grant).map_err(iss)? + &only;
-    let t = issue_code(&root, &code).map_err(iss)?;
+    let mut t = issue_code(&root, &code).map_err(iss)?;
+    t.mandates = mandates;
     let seal = if t.seal.is_some() {
         msg(io.lang, "plusSeal", &p!())
     } else {
@@ -326,6 +343,12 @@ fn token_show(a: &Args, io: &mut Io) -> R<()> {
             io.out(&format!("  {}", line.trim()));
         }
     }
+    for lines in bundle_lines(&t.mandates, io) {
+        io.out(&msg(io.lang, "tokenMandate", &p!()));
+        for line in lines {
+            io.out(&format!("  {line}"));
+        }
+    }
     Ok(())
 }
 
@@ -388,28 +411,40 @@ fn token_revoke(a: &Args, io: &mut Io) -> R<()> {
         Err(e) if e.code == "already-revoked" => return Err(fail("alreadyRevoked", p!())),
         Err(e) => return Err(log_fail(e, &path)),
     };
-    let until_text = if until == 0 {
-        msg(io.lang, "forever", &p!())
-    } else {
-        fmt_date(io, Some(until as i64))
-    };
     if out.is_some() || nodes.is_empty() {
-        let out = out.unwrap_or(format!("revocation-{seq}.rev"));
-        std::fs::write(io.path(&out), &entry).map_err(text)?;
-        io.err(&msg(
-            io.lang,
-            "revoked",
-            &p!("seq" => seq, "bytes" => entry.len(), "until" => until_text, "path" => out),
-        ));
+        write_revocation(io, out, seq, &entry, until)?;
     }
     store_in_nodes(io, &root, &path, &nodes)?;
     io.out(&to_hex(&revocation_id));
     Ok(())
 }
 
+/// Writes a signed revocation into a file, for `node revocations put`.
+pub(crate) fn write_revocation(
+    io: &mut Io,
+    out: Option<String>,
+    seq: u64,
+    entry: &[u8],
+    until: u64,
+) -> R<()> {
+    let until = if until == 0 {
+        msg(io.lang, "forever", &p!())
+    } else {
+        fmt_date(io, Some(until as i64))
+    };
+    let out = out.unwrap_or(format!("revocation-{seq}.rev"));
+    std::fs::write(io.path(&out), entry).map_err(text)?;
+    io.err(&msg(
+        io.lang,
+        "revoked",
+        &p!("seq" => seq, "bytes" => entry.len(), "until" => until, "path" => out),
+    ));
+    Ok(())
+}
+
 /// The folders of `--node node.json|folder`, each a node that trusts this root: otherwise the
 /// revocation would count nowhere. Checked before anything is signed.
-fn node_folders(a: &Args, io: &Io, root_id: &[u8]) -> R<Vec<PathBuf>> {
+pub(crate) fn node_folders(a: &Args, io: &Io, root_id: &[u8]) -> R<Vec<PathBuf>> {
     let id = root_id_text(root_id);
     let mut dirs = Vec::new();
     for node in many(a, "node") {
@@ -432,7 +467,7 @@ fn node_folders(a: &Args, io: &Io, root_id: &[u8]) -> R<Vec<PathBuf>> {
 }
 
 /// Writes all revocations of this root into `revocations/` of the nodes, as `deny` does.
-fn store_in_nodes(io: &mut Io, root: &Root, path: &Path, dirs: &[PathBuf]) -> R<()> {
+pub(crate) fn store_in_nodes(io: &mut Io, root: &Root, path: &Path, dirs: &[PathBuf]) -> R<()> {
     let key = RootKey {
         id: root.root_id.clone(),
         pq: root.mldsa.as_ref().map(|m| m.public_key.clone()),

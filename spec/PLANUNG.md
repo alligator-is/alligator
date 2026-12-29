@@ -135,14 +135,18 @@ Eintrag in `node.json`; es genügt, dass er dem eigenen Root vertraut.
 | DK26 | Vollmacht verlängert (gefunden beim Bau) | Die Referenz eines Tokens geht nur über das Token, nicht über die Vollmacht. Ein Knoten mit der alten im Speicher hätte die neue darum nie geholt. Zählt für ein gespeichertes Token keine mehr, fragt er den Peer noch einmal. Ein Token ohne Vollmacht belegt keinen Platz und darf mit einer neuen wiederkommen. |
 | DK27 | Eine fremde Liste füllt keinen Knoten | Der Partner bestimmt, wie viel in seiner Liste steht. Höchstens 10 000 Einträge je Partner, weitere bekommen `full` und kommen wieder, wenn Platz ist. |
 | DK28 | Höchstdauer | Für `maxDays` zählt nur noch der Ablauf im Authority-Block, also was der Root unterschrieben hat, auch für Roots in `roots` (MD1). Ein Block des Inhabers könnte aus einem langen Token jeden Tag ein neues kurzes machen, und bei einer Vollmacht ist `maxDays` die einzige Grenze, falls der Widerruf des Partners einen Knoten nicht erreicht. Die zweite Auswertung entfällt. |
+| DK29 | Was der Befehl ablehnt (c) | Nicht erst der Knoten, schon `token issue --mandate` lehnt ab, was nie zählen würde: ein Recht oder eine Gruppe außerhalb des Bereichs, einen Ablauf nach `maxDays`, eine Vollmacht für einen anderen Root oder eine, die nicht mehr gilt. Ohne `--expires` endet das Token, wann die Vollmacht es verlangt. Bei Präfixen, die Methoden des Knotens selbst umfassen (`node.`, etwa die Port-Weiterleitung), warnt `partner allow`. |
+| DK30 | Liste neben dem Root (c) | `<root>.mandates`, eine CBOR-Folge der Vollmachten. Geht sie verloren, genügt die Datei des Partners zum Widerrufen; anders als bei den Widerrufen (RE5) hängt keine Nummer daran. |
+| DK31 | Offen | `allow`, `deny` und Einladungen kennen Vollmachten noch nicht: Ein Partner stellt seine Tokens mit `token issue` aus. Erst bauen, wenn es jemand braucht. |
 
 Ablauf: Der Partner schickt seine Root-ID. `alligator partner allow <root-id> --group org:partner --prefix shop. --days 90` schreibt die Vollmacht in eine Datei, die er bekommt. Er stellt
-Tokens aus wie immer und nennt dabei die Datei. `alligator partner revoke <datei>` beendet alles.
+Tokens mit `token issue --mandate <datei>` aus. `alligator partner revoke <root-id|datei>` beendet alles.
 
 **Warum keine Kette im Token:** Go kann sie nicht lesen, `holder` bräuchte neue Regeln, das Siegel (8.11) müsste jedes Glied decken, und Rechte aus fremden Blöcken sind die Art von Fehler, die ZB1
 war. Die Vollmacht nutzt den Bereich, den Widerruf und das Siegel, die es schon gibt.
 
-**Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript, **fertig** (2026-12-29, SPEC 8.13, 0.203: `js/src/mandate.ts`, `go/mandate.go`, `rust/src/mandate.rs`); (b) Vorlegen, Speichern und Widerruf im Knoten, **fertig** (2026-12-29, SPEC 0.204: `js/src/authorizer-partner.ts`, `go/authorizer_partner.go`, `rust/src/authorizer_partner.rs`, `vectors/partner.json`, `interop/partner.ts` über alle drei Sprachen); (c) Befehl und Anleitung; (d) Anzeige in der App; (e) eine eigene Prüfung des Ganzen,
+**Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript, **fertig** (2026-12-29, SPEC 8.13, 0.203: `js/src/mandate.ts`, `go/mandate.go`, `rust/src/mandate.rs`); (b) Vorlegen, Speichern und Widerruf im Knoten, **fertig** (2026-12-29, SPEC 0.204: `js/src/authorizer-partner.ts`, `go/authorizer_partner.go`, `rust/src/authorizer_partner.rs`, `vectors/partner.json`, `interop/partner.ts` über alle drei Sprachen); (c) Befehl und Anleitung, **fertig** (2026-12-29, SPEC 0.206: `cli/src/partner.rs`, `rust/src/mandate_log.rs`, Textform `alm1…` in allen drei Sprachen,
+Anleitung „Einen Partner eigene Tokens ausstellen lassen“); (d) Anzeige in der App; (e) eine eigene Prüfung des Ganzen,
 bevor es mit der nächsten Alpha hinausgeht (entschieden vom Nutzer, 2026-12-29); Funde daraus zuerst beheben.
 
 ### MV1 Methoden umbenennen und weiterentwickeln (offen, 2026-12-22)

@@ -5,11 +5,12 @@
  */
 import { sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "@noble/hashes/utils.js";
-import { equalBytes } from "./bytes.ts";
+import { base32Decode, base32Encode, equalBytes, lowerText, trimText } from "./bytes.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { MAX_SCOPE_ENTRIES } from "./config.ts";
 import { alligatorError } from "./errors.ts";
 import { cosePayload, NAME_PATTERN, parseRootId, type Root, rootIdProfile, signRootCose, verifyRootCose } from "./roots.ts";
+import type { BundleMandate } from "./token.ts";
 
 const MANDATE_AAD = new TextEncoder().encode("alligator/2 mandate");
 const VERSION = 1;
@@ -116,4 +117,21 @@ export function signMandate(root: Root, g: MandateGrant, opts: { deterministic?:
 /** Whether a mandate holds at this time (Unix seconds), revocations apart. */
 export function mandateHolds(m: Mandate, now: number): boolean {
 	return m.from <= now + MANDATE_CLOCK_S && now < m.until;
+}
+
+const TEXT_PREFIX = "alm1";
+
+/** Text form of a mandate, as the partner gets it (11.2): `"alm1" ‖ base32(CBOR [mandate, ? issuer-pq-key])`. */
+export function mandateText(b: BundleMandate): string {
+	return TEXT_PREFIX + base32Encode(encodeValue(b.issuerPqKey ? [b.mandate, b.issuerPqKey] : [b.mandate]));
+}
+
+/** Reads the text form (case-insensitive, surrounding whitespace allowed). Only the structure is checked, not the mandate. */
+export function parseMandateText(s: string): BundleMandate {
+	const l = lowerText(trimText(s));
+	const raw = l.startsWith(TEXT_PREFIX) ? base32Decode(l.slice(TEXT_PREFIX.length)) : undefined;
+	const v = raw && decodeValue(raw);
+	if (!Array.isArray(v) || v.length < 1 || v.length > 2 || !v.every((x) => x instanceof Uint8Array)) throw alligatorError("mandate-text", "invalid text form of mandate");
+	const [mandate, issuerPqKey] = v as Uint8Array[];
+	return { mandate: mandate!, ...(issuerPqKey ? { issuerPqKey } : {}) };
 }

@@ -70,6 +70,8 @@ const OPTIONS: &[&str] = &[
     "out",
     "peer",
     "max-days",
+    "days",
+    "mandate",
     "pq-key",
     "prefix",
     "profile",
