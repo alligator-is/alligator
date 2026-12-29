@@ -275,3 +275,38 @@ func TestFastItemsInTheBudget(t *testing.T) {
 		t.Errorf("%d items without room", len(second.items))
 	}
 }
+
+// The end of the input never overtakes an item that is just going out: for the other side the item would be an
+// error, and the call would end with 400.
+func TestFastEndComesLast(t *testing.T) {
+	var got chan any
+	node := func(t *testing.T) (n *fastNode) {
+		n, got = queueNode(t)
+		return n
+	}
+	overAllWaysWith(t, node, func(t *testing.T, n *fastNode, c, _ *RPCConn) {
+		close(n.hold)
+		go func() {
+			for range got {
+			}
+		}()
+		for range 1000 {
+			s, err := OpenStreamName(quicContext(t), c, "take", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "no queue", knowsQueue(c, 32))
+			for i := range uint64(200) {
+				if err := StreamSend(quicContext(t), s, i); err != nil {
+					t.Fatal(i, err)
+				}
+			}
+			if err := StreamCloseSend(s); err != nil {
+				t.Fatal(err)
+			}
+			if r, err := StreamResult(quicContext(t), s); r != "end" || err != nil {
+				t.Fatal(r, err)
+			}
+		}
+	})
+}

@@ -170,10 +170,10 @@ func flushFast(s *Stream) <-chan struct{} {
 		}
 		item := takeOwn(c, e)
 		r := stepEntry(c, e, CallEvent{Type: EvSendItem, Value: item.value})
-		c.mu.Unlock()
 		for _, f := range r.Send {
-			sendEncoded(c, e.lane, f, item.frame, true)
+			queueEncoded(c, e.lane, f, item.frame, true)
 		}
+		c.mu.Unlock()
 	}
 }
 

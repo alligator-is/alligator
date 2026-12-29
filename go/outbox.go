@@ -57,36 +57,43 @@ func send(c *RPCConn, l *lane, f Frame) {
 // sendEncoded is send for a frame that is encoded already. step: it comes from the step of a call and
 // counts in c.unsent until now.
 func sendEncoded(c *RPCConn, l *lane, f Frame, b []byte, step bool) {
-	last := l.stream != nil && !ownID(c, f.ID) && (f.Type == FrameDone || f.Type == FrameError)
 	c.mu.Lock()
+	queued := queueEncoded(c, l, f, b, step)
+	c.mu.Unlock()
+	if queued && lastFrame(c, l, f) {
+		endLane(l)
+	}
+}
+
+// lastFrame: nothing follows the answer of a call that has its own stream.
+func lastFrame(c *RPCConn, l *lane, f Frame) bool {
+	return l.stream != nil && !ownID(c, f.ID) && (f.Type == FrameDone || f.Type == FrameError)
+}
+
+// queueEncoded is sendEncoded while c.mu is locked, for an ITEM: right after its step, so that the end of its
+// direction cannot come before it. false: nothing goes out there anymore.
+func queueEncoded(c *RPCConn, l *lane, f Frame, b []byte, step bool) bool {
 	if step {
 		c.unsent--
 	}
 	if l.stream != nil && l.answered {
-		// nothing follows the answer: a handler may still send an ITEM while the other side cancels
-		c.mu.Unlock()
-		return
+		// a handler may still send an ITEM while the other side cancels
+		return false
 	}
-	l.answered = last // before it goes out: the caller may end its side at once
+	l.answered = lastFrame(c, l, f) // before it goes out: the caller may end its side at once
 	if f.Type != FramePad {
 		c.settled = f.Type == FrameNotify && f.Method == MethodGoaway && quietOutbox(&c.outbox)
 	}
 	c.greeted = c.greeted || l == c.lane
-	queued := queue(c, l, b)
-	if queued {
-		c.last = time.Now()
+	if !queue(c, l, b) {
+		return false
 	}
-	c.mu.Unlock()
-	if !queued {
-		return
-	}
+	c.last = time.Now()
 	select {
 	case l.wake <- struct{}{}:
 	default:
 	}
-	if last {
-		endLane(l)
-	}
+	return true
 }
 
 // queue adds an encoded frame to a lane; false: nothing goes out there anymore.

@@ -117,10 +117,10 @@ func StreamSend(ctx context.Context, s *Stream, v any) error {
 			r := stepEntry(s.c, s.e, CallEvent{Type: EvSendItem, Value: v})
 			switch r.Local {
 			case nil:
-				s.c.mu.Unlock()
 				if len(r.Send) == 1 {
-					sendEncoded(s.c, s.e.lane, r.Send[0], b, true)
+					queueEncoded(s.c, s.e.lane, r.Send[0], b, true)
 				}
+				s.c.mu.Unlock()
 				return nil
 			case ErrInvalid:
 				err := endErr(s)
