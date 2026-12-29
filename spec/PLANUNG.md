@@ -1550,6 +1550,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   10 von 10 Läufen mit 6.6 und 7.3, in beiden Richtungen, alle nach rund 198 s.
   TypeScript braucht es nicht, es locht nie vom lauschenden Port aus. Der Test wartet wieder höchstens 240 s und prüft auch A Rust mit B Go; je ein Test in Go und Rust unter Linux. Ist B ein älterer Knoten,
   bleibt es bei 6 bis 7 min oder, wenn der dritte Versuch zu früh kommt, bei 30 min.
+  Nach dem Push war der Netzwechsel auf GitHub grün (beide Richtungen, 198 s), die zwei neuen Tests aber rot: Ihr Paketfilter braucht dort Sonderrechte, lokal liefen sie als root. Sie nehmen jetzt
+  `IP_MINTTL`, das jeder Benutzer setzen darf.
 - **CI33 Derselbe Lauf, „keep sym: A rust hält B ts“ (2026-12-28, behoben):** A fand B 20 s lang nicht und wäre auch danach noch lange ohne Verbindung geblieben. Was zum
   Log passt: A fragte das Relay nach B, kaum dass B dort verbunden war. Da hatte B noch keine Reservierung, sein Record war also leer. Das Relay speicherte ihn und antwortete
   auf jede weitere Frage damit, bis er nach einer Stunde ablief. Dasselbe galt für jeden verbundenen Peer, dessen Adressen sich ändern. Jetzt fragt der Knoten einen verbundenen Peer

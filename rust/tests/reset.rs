@@ -3,6 +3,8 @@
 #![cfg(target_os = "linux")]
 
 use alligator::*;
+use std::ffi::{c_int, c_void};
+use std::os::fd::AsRawFd;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -36,6 +38,36 @@ fn socket_state(local: u16, remote: u16) -> Option<String> {
     })
 }
 
+/// Drops everything that arrives at the socket, as if its computer had left the net: packets begin
+/// with a TTL of 64, and it takes only those with 255. A packet filter would need special rights on a
+/// new Linux.
+fn deafen(tcp: &TcpStream) {
+    // without an extra crate (the C library is part of the system)
+    unsafe extern "C" {
+        fn setsockopt(
+            fd: c_int,
+            level: c_int,
+            name: c_int,
+            value: *const c_void,
+            len: u32,
+        ) -> c_int;
+    }
+    const IPPROTO_IP: c_int = 0;
+    const IP_MINTTL: c_int = 21;
+    let hops: c_int = 255;
+    // SAFETY: the system reads one `c_int`
+    let r = unsafe {
+        setsockopt(
+            tcp.as_raw_fd(),
+            IPPROTO_IP,
+            IP_MINTTL,
+            (&raw const hops).cast(),
+            size_of::<c_int>() as u32,
+        )
+    };
+    assert_eq!(r, 0, "{}", std::io::Error::last_os_error());
+}
+
 /// A connection that gives way to a newer one of the same peer (5.2); `gone`: everything that arrives
 /// at the other side is dropped, as if its computer had left the net.
 async fn replaced(gone: bool) {
@@ -57,11 +89,7 @@ async fn replaced(gone: bool) {
     let ((mut sc, port), dialed) = tokio::join!(accept, connect_hello(addr, &other, &hello));
     let s = serve_rpc(dialed.unwrap(), None, RpcConfig::default());
     if gone {
-        const BPF_RET: u16 = 6; // with 0: nothing of the packet is kept
-        let tcp = (*sc.stream).as_any().downcast_ref::<TcpStream>().unwrap();
-        socket2::SockRef::from(tcp)
-            .attach_filter(&[socket2::SockFilter::new(BPF_RET, 0, 0, 0)])
-            .unwrap();
+        deafen((*sc.stream).as_any().downcast_ref().unwrap());
     }
     goaway_rpc(&s, GOAWAY_DUPLICATE, DEFAULT_DRAIN_GRACE, None);
     tokio::time::timeout(Duration::from_secs(15), rpc_done(&s))

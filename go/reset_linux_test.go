@@ -17,17 +17,18 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// deafen drops everything that arrives at the socket, as if its computer had left the net.
+// deafen drops everything that arrives at the socket, as if its computer had left the net: packets
+// begin with a TTL of 64, and it takes only those with 255. A packet filter would need special rights
+// on a new Linux.
 func deafen(t *testing.T, c net.Conn) {
 	t.Helper()
 	raw, err := c.(*net.TCPConn).SyscallConn()
 	if err != nil {
 		t.Fatal(err)
 	}
-	drop := unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K}
 	var serr error
 	err = raw.Control(func(fd uintptr) {
-		serr = unix.SetsockoptSockFprog(int(fd), unix.SOL_SOCKET, unix.SO_ATTACH_FILTER, &unix.SockFprog{Len: 1, Filter: &drop})
+		serr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_MINTTL, 255)
 	})
 	if err != nil || serr != nil {
 		t.Fatal(err, serr)
