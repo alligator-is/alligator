@@ -120,8 +120,10 @@ func NewService(methods []ServiceMethod) (*Service, error) {
 				return nil, fmt.Errorf("%w: method %s: schema delivery: kind", ErrManifest, m.Name)
 			}
 		}
-		if _, ok := m.Describe["queue"]; ok && m.Kind == KindNotify { // it is for the items of a stream
-			return nil, fmt.Errorf("%w: method %s: schema queue: kind", ErrManifest, m.Name)
+		for _, k := range []string{"queue", "ordered"} { // they are for the items of a stream
+			if _, ok := m.Describe[k]; ok && m.Kind == KindNotify {
+				return nil, fmt.Errorf("%w: method %s: schema %s: kind", ErrManifest, m.Name, k)
+			}
 		}
 		ms = append(ms, Method{Name: m.Name, ID: m.ID, Kind: m.Kind})
 		s.handlers[m.ID] = m

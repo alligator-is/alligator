@@ -161,7 +161,7 @@ pub async fn stream_recv(s: &Stream) -> Result<Option<Value>, CallError> {
             }
             let item = match d.items.pop_front() {
                 Some(v) => {
-                    let n = d.sizes.pop_front().unwrap_or(0);
+                    let n = d.about.pop_front().map_or(0, |x| x.size);
                     release_bytes(&s.c, &mut d, n);
                     Some(v)
                 }

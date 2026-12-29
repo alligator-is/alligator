@@ -27,7 +27,7 @@ pub struct SchemaError {
     pub reason: &'static str,
 }
 
-fn get<'a>(s: &'a Value, k: &str) -> Option<&'a Value> {
+pub(crate) fn get<'a>(s: &'a Value, k: &str) -> Option<&'a Value> {
     match s {
         Value::Map(m) => m
             .iter()
@@ -515,6 +515,14 @@ pub fn describe_fault(d: &Value) -> Option<String> {
         }
         if get(d, "delivery").is_none() {
             return Some("queue: delivery".into());
+        }
+    }
+    if let Some(v) = get(d, "ordered") {
+        if !matches!(v, Value::Bool(_)) {
+            return Some("ordered: value".into());
+        }
+        if get(d, "delivery").is_none() {
+            return Some("ordered: delivery".into());
         }
     }
     for k in ["desc", "usage"] {

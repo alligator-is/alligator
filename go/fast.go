@@ -35,6 +35,7 @@ type fastState struct {
 	told      bool                  // own $fast sent
 	peer      map[uint64]bool       // from $fast of the other side; nil = none came
 	queues    map[uint64]int        // from there, too: "queue" of its methods
+	unordered map[uint64]bool       // and those with "ordered": false
 	bytes     int                   // own items that wait, of all calls
 	calls     map[uint64]*callEntry // open calls by the number of their stream (QUIC)
 	sending   bool                  // sendDatagrams runs
@@ -87,12 +88,12 @@ func onFast(c *RPCConn, args []any) {
 	if c.fast.peer != nil {
 		return
 	}
-	c.fast.peer, c.fast.queues = map[uint64]bool{}, map[uint64]int{}
+	c.fast.peer, c.fast.queues, c.fast.unordered = map[uint64]bool{}, map[uint64]int{}, map[uint64]bool{}
 	for _, a := range args[:min(len(args), maxFastMethods)] {
 		if id, ok := a.(uint64); ok {
 			c.fast.peer[id] = true
-		} else if id, n, ok := queuePair(a); ok {
-			c.fast.queues[id] = n
+		} else if id, queue, ordered, ok := fastEntry(a); ok {
+			c.fast.queues[id], c.fast.unordered[id] = queue, !ordered
 		}
 	}
 }
@@ -346,20 +347,18 @@ func receiveDatagram(c *RPCConn, n uint64, pt []byte) bool {
 // takeFast hands an item from a datagram to its call; c.mu is locked. Returns what to send after
 // unlocking.
 func takeFast(c *RPCConn, e *callEntry, n uint64, f Frame) []Frame {
-	if !MayReceiveItem(e.st) || (e.callee && !e.fast) || (e.viaDatagram && n <= e.lastDatagram) {
+	late := e.viaDatagram && n <= e.lastDatagram
+	if !MayReceiveItem(e.st) || (e.callee && !e.fast) || (late && fastOrdered(c, e)) {
 		return nil
 	}
-	e.viaDatagram, e.lastDatagram = true, n // items that still come over the stream are older
+	e.viaDatagram, e.lastDatagram = true, max(e.lastDatagram, n) // items that still come over the stream are older
 	if answer, bad := refuseInput(c, e, f); bad {
 		return answer
 	}
-	size := ValueSize(f.Value)
-	for len(e.items) > 0 && (len(e.items) >= max(maxFastItems, fastQueue(c, e)) || c.buffered+size > c.cfg.MaxBufferedBytes) {
-		releaseBytes(c, e, e.sizes[0])
-		e.items[0] = nil
-		e.items, e.sizes = e.items[1:], e.sizes[1:]
+	if !makeRoom(c, e, n+1, ValueSize(f.Value)) {
+		return nil
 	}
-	addItem(c, e, f.Value)
+	addItem(c, e, f.Value, n+1)
 	close(e.changed)
 	e.changed = make(chan struct{})
 	return nil

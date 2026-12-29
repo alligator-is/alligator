@@ -1,7 +1,7 @@
 package main
 
 // Fast data (SPEC 5.7) in the test peer. Methods and flow as in js/src/bin/fast.ts (the table of
-// methods 20–24 is there).
+// methods 20–25 is there).
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -16,15 +18,28 @@ import (
 )
 
 const (
-	lastFast = 100
-	pieces   = 24 // more than the 16 credits at the start
+	lastFast  = 100
+	pieces    = 24 // more than the 16 credits at the start
+	lastScrap = 500
 )
 
 var lastMark, marks atomic.Uint64
 
 func fastMethods() []alligator.ServiceMethod {
 	fast := map[string]any{"delivery": "fast"}
-	queued := map[string]any{"delivery": "fast", "queue": uint64(32)}
+	queued := map[string]any{"delivery": "fast", "queue": 32}
+	unordered := map[string]any{"delivery": "fast", "queue": 32, "ordered": false}
+	back := func(_ context.Context, _ alligator.Request, in iter.Seq2[any, error], out func(any) error) (any, error) {
+		for v, err := range in {
+			if err != nil {
+				return nil, err
+			}
+			if err := out(v); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	}
 	return []alligator.ServiceMethod{
 		{Name: "places", ID: 20, Kind: alligator.KindOutput, Describe: fast, Stream: func(ctx context.Context, _ alligator.Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
 			for i := uint64(0); ctx.Err() == nil; i++ {
@@ -56,17 +71,8 @@ func fastMethods() []alligator.ServiceMethod {
 		{Name: "marks", ID: 23, Handler: func(context.Context, alligator.Request) (any, error) {
 			return []any{lastMark.Load(), marks.Load()}, nil
 		}},
-		{Name: "pieces", ID: 24, Kind: alligator.KindDuplex, Describe: queued, Stream: func(_ context.Context, _ alligator.Request, in iter.Seq2[any, error], out func(any) error) (any, error) {
-			for v, err := range in {
-				if err != nil {
-					return nil, err
-				}
-				if err := out(v); err != nil {
-					return nil, err
-				}
-			}
-			return nil, nil
-		}},
+		{Name: "pieces", ID: 24, Kind: alligator.KindDuplex, Describe: queued, Stream: back},
+		{Name: "scraps", ID: 25, Kind: alligator.KindDuplex, Describe: unordered, Stream: back},
 	}
 }
 
@@ -176,7 +182,61 @@ func fastClient(ctx context.Context, c *alligator.RPCConn) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("pieces: %w", err)
 	}
-	return fmt.Sprintf("datagrams=%t missing=%d pieces=%d", alligator.HasDatagrams(c), missing, whole), nil
+	late, err := fastScraps(ctx, c)
+	if err != nil {
+		return "", fmt.Errorf("scraps: %w", err)
+	}
+	return fmt.Sprintf("datagrams=%t missing=%d pieces=%d late=%d", alligator.HasDatagrams(c), missing, whole, late), nil
+}
+
+// fastScraps sends eight items at a time until number 500 is back, and says how many came after a later one.
+// Each is a text of 1000 bytes: small ones would share a packet, and then none overtakes another.
+func fastScraps(ctx context.Context, c *alligator.RPCConn) (int, error) {
+	d, err := alligator.Duplex(ctx, c, "scraps")
+	if err != nil {
+		return 0, err
+	}
+	through := make(chan struct{})
+	sending := make(chan error, 1)
+	go func() {
+		for n := uint64(0); ; {
+			for range 8 {
+				if err := alligator.StreamSend(ctx, d, fmt.Sprintf("%-1000d", n)); err != nil {
+					sending <- err
+					return
+				}
+				n++
+			}
+			select {
+			case <-through:
+				sending <- alligator.StreamCloseSend(d)
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	seen := map[uint64]bool{}
+	last, late := uint64(0), 0
+	for {
+		v, err := alligator.StreamRecv(ctx, d)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		text, _ := v.(string)
+		n, bad := strconv.ParseUint(strings.TrimSpace(text), 10, 64)
+		if err = errors.Join(err, bad); err != nil || seen[n] {
+			return 0, fmt.Errorf("%d again, %w", n, err)
+		}
+		seen[n] = true
+		if n < last {
+			late++
+		}
+		if last < lastScrap && n >= lastScrap {
+			close(through)
+		}
+		last = max(last, n)
+	}
+	return late, <-sending
 }
 
 // fastPieces sends bursts until the last item of one is back, and says how many of that burst came. The first

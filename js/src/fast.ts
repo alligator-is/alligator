@@ -7,7 +7,7 @@
 import { isUint, type Value } from "./cbor.ts";
 import { maySendItem } from "./callstate.ts";
 import { alligatorError } from "./errors.ts";
-import { dropOwn, isQueuePair, keepOwn, takeOwn } from "./fast-queue.ts";
+import { dropOwn, isFastEntry, keepOwn, takeOwn } from "./fast-queue.ts";
 import { METHOD } from "./manifest.ts";
 import { roomToSend, SEND_HIGH, sendEncoded, sendFrame } from "./outbox.ts";
 import type { RpcConn } from "./rpc.ts";
@@ -41,7 +41,7 @@ export function onFast(c: { peerFast?: Set<number>; peerQueues?: Map<number, num
 	if (c.peerFast) return;
 	const said = args.slice(0, MAX_FAST_METHODS);
 	c.peerFast = new Set(said.filter(isUint));
-	c.peerQueues = new Map(said.filter(isQueuePair));
+	c.peerQueues = new Map(said.filter(isFastEntry).map(([id, queue]) => [id, queue]));
 }
 
 /** Do the own items of this call go fast? */

@@ -89,7 +89,8 @@ export function createService(methods: ServiceMethod[]): Service {
 		const bad = m.describe === undefined ? undefined : describeFault(m.describe);
 		if (bad) throw alligatorError("manifest", `method ${m.name}: schema ${bad}`);
 		if (isFast(m) && kind === KIND.call) throw alligatorError("manifest", `method ${m.name}: schema delivery: kind`); // its answer has to arrive (5.7)
-		if (kind === KIND.notify && m.describe?.["queue"] !== undefined) throw alligatorError("manifest", `method ${m.name}: schema queue: kind`); // it is for the items of a stream
+		const forItems = ["queue", "ordered"].find((k) => m.describe?.[k] !== undefined); // they are for the items of a stream
+		if (kind === KIND.notify && forItems) throw alligatorError("manifest", `method ${m.name}: schema ${forItems}: kind`);
 	}
 	const manifestBytes = encodeManifest(methods.map((m) => ({ name: m.name, id: m.id, kind: m.kind ?? KIND.call })));
 	const describe: { [name: string]: Value } = {};

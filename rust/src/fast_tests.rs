@@ -379,7 +379,10 @@ struct Raw {
 }
 
 async fn raw() -> Raw {
-    let p = probe();
+    raw_with(probe()).await
+}
+
+async fn raw_with(p: Probe) -> Raw {
     let (mut c, s, _open) = pair(Way::Quic, &p.svc).await;
     let peer = serve(s, Some(p.svc.clone()));
     send(&mut c, &encode_frames(&[Frame::Pad(vec![])]).unwrap())
@@ -703,5 +706,7 @@ async fn the_keys_go_with_the_connection() {
     }
 }
 
+#[path = "fast_order_tests.rs"]
+mod order;
 #[path = "fast_queue_ways_tests.rs"]
 mod queue;

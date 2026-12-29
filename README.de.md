@@ -1069,3 +1069,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   der Handler, der sie verarbeiten soll, stand sekundenlang still. Jetzt gibt das Lesen nach 16 Datagrammen ab. Go war nicht betroffen, TypeScript hat keine Datagramme.
 - Go: Das Ende eines Streams überholt kein Item mehr (2026-12-29). Ging ohne Datagramme gerade noch ein schnelles Item hinaus, während die Anwendung den Stream schloss, kam
   selten erst das Ende und dann das Item an, und der Aufruf endete mit 400. Jetzt stellt Go das Item im selben Schritt in die Reihe, in dem es zählt, wie Rust.
+- Überholte Items annehmen (FQ5, 2026-12-29): Über QUIC können sich schnelle Items überholen, und der Empfänger warf ein überholtes weg. Mit `"ordered": false` in der
+  Beschreibung der Methode kommt es trotzdem an, zum Beispiel ein Stück eines Bildes. Braucht das Programm die Reihenfolge, nummeriert es die Items selbst. Ohne die
+  Angabe ändert sich nichts. Alte und neue Knoten verstehen sich. SPEC 0.202.

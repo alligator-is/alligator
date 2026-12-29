@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.201)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.202)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2137,8 +2137,8 @@ Fehlt die Angabe, ist alles zuverlässig wie bisher.
 - **Was schnell ist:** die `ITEM`s ihrer Streams, in beide Richtungen, und bei kind 4 ihre `NOTIFY`s. `CALL`, `DONE`,
   `ERROR` und Ergebnisse bleiben immer zuverlässig. Bei kind 0 ist die Angabe ein Fehler beim Anlegen des Dienstes.
 - **Was die Anwendung erwarten darf:** Schnelle Items und `NOTIFY`s können fehlen, auch die letzten vor dem Ende
-  eines Aufrufs. Items kommen nie doppelt und nie in falscher Reihenfolge, `NOTIFY`s nie doppelt. Was ankommen
-  MUSS, gehört ins Ergebnis oder in eine Methode ohne diese Angabe.
+  eines Aufrufs. Items kommen nie doppelt und nie in falscher Reihenfolge (außer mit `"ordered": false`, unten), `NOTIFY`s nie
+  doppelt. Was ankommen MUSS, gehört ins Ergebnis oder in eine Methode ohne diese Angabe.
 - **Größe:** Der Frame eines schnellen Items oder `NOTIFY` hat höchstens 1024 Byte, gleich über welchen Transport. Ein
   größerer ist beim Senden ein lokaler Fehler; er wird nie aufgeteilt.
 - **Kurze Schübe** (seit 0.201, PLANUNG FQ1): Kommen mehrere Items auf einmal, die zusammengehören, z. B. die Stücke eines Bildes,
@@ -2147,12 +2147,19 @@ Fehlt die Angabe, ist alles zuverlässig wie bisher.
   ist sie ein Fehler beim Anlegen des Dienstes. Sie ist eine Obergrenze, kein Versprechen: Ein älterer Knoten hält weniger,
   und wo der Speicher der Verbindung knapp wird, darf jede Seite weniger halten (unten). Items können darum weiterhin fehlen;
   ob ein Schub vollständig ist, prüft die Anwendung. Je größer n, desto älter darf sein, was ankommt.
-- **Der Aufrufer erfährt es** über `$fast` (7.1): die IDs aller Methoden mit dieser Angabe, die eine Eingabe
-  haben oder kind 4, und danach für jeden Stream mit einer `queue` über 1 ein Paar `[methode, queue]` (seit 0.201). Hat er keine
-  Eingabe, steht nur das Paar da, und nur bei einer `queue` über 16. Der Knoten sendet das `NOTIFY` einmal je Verbindung,
-  sobald der Peer zum ersten Mal eine der genannten Methoden aufrufen durfte (8.5). Verbindungen, die keine brauchen, kosten so
-  kein Byte. Bis es da ist, sendet der Aufrufer zuverlässig; danach gilt es auch für Aufrufe, die schon laufen. Für die Items
-  des Aufgerufenen braucht es nichts, er kennt seine Methoden.
+- **Ohne Reihenfolge** (seit 0.202, PLANUNG FQ5): In Datagrammen können sich Items überholen. Zählt nur das neueste, ist ein
+  überholtes wertlos, und der Empfänger verwirft es. Gehören mehrere zusammen, fehlte dann eines, obwohl es angekommen ist. Mit
+  `"ordered": false` in der Beschreibung eines Streams gibt der Empfänger auch überholte Items weiter, in der Reihenfolge der
+  Ankunft und in beide Richtungen. Fehlt die Angabe oder ist sie `true`, gilt die Reihenfolge. Bei kind 0 und 4 ist sie ein Fehler
+  beim Anlegen des Dienstes. Eine Nummer liefert die Bibliothek nicht mit: Wer die Reihenfolge braucht, nummeriert seine Items.
+- **Der Aufrufer erfährt es** über `$fast` (7.1): die IDs aller Methoden mit `delivery`, die eine Eingabe haben oder kind 4.
+  Danach folgt für jeden Stream, von dem er mehr wissen muss, ein Eintrag `[methode, queue, ? ordered]`: bei einer `queue` über 1
+  (seit 0.201; ohne Eingabe erst über 16, denn so viele hält er ohnehin), und wenn er überholte Items bekommen soll, mit
+  `ordered` = `false` (seit 0.202, nur bei kind 2 und 3; für die Eingabe genügt es, dass der Aufgerufene es weiß). Der Knoten
+  sendet das `NOTIFY` einmal je Verbindung, sobald der Peer zum ersten Mal eine der genannten Methoden aufrufen durfte (8.5).
+  Verbindungen, die keine brauchen, kosten so kein Byte. Bis es da ist, sendet der Aufrufer zuverlässig und verwirft Überholtes;
+  danach gilt es auch für Aufrufe, die schon laufen. Für die Items des Aufgerufenen braucht es sonst nichts, er kennt seine
+  Methoden.
 
 **Über QUIC** gehen sie in Datagrammen (RFC 9221), wenn die Gegenseite welche annimmt (3.2):
 
@@ -2168,7 +2175,8 @@ datagram     = uint64be(n) ‖ ChaCha20-Poly1305(datagram-key, nonce = 4 Null-By
   nicht in einem späteren Aufruf.
 - **Doppelte:** Der Empfänger MUSS sich merken, welche der letzten 1024 Zähler er schon hatte. Einen davon und alles
   Ältere verwirft er. Dass QUIC selbst nichts doppelt abgibt, genügt nicht, denn sein TLS weist niemanden aus (5.5).
-- **Reihenfolge:** Ein Item mit kleinerem Zähler als das letzte desselben Aufrufs verwirft er.
+- **Reihenfolge:** Ein Item mit kleinerem Zähler als das letzte desselben Aufrufs verwirft er. Mit `"ordered": false` gibt er es
+  weiter, solange die Richtung offen ist (seit 0.202).
 - **Fehler:** Ein Datagramm, das sich nicht entschlüsseln lässt, verwirft er. Stimmt sein Inhalt nicht (Frame, Form), ist
   das ein Verbindungsfehler (5.1).
 - **Still verworfen** wird ein Item für einen Aufruf, den es nicht, noch nicht oder nicht mehr gibt, dessen Richtung zu ist
@@ -2177,11 +2185,14 @@ datagram     = uint64be(n) ‖ ChaCha20-Poly1305(datagram-key, nonce = 4 Null-By
   desselben Aufrufs; mit einer `queue` warten so viele, darüber verfällt das älteste. Der Aufruf behält dabei seinen Platz in der
   Reihe. Von `NOTIFY`s warten höchstens 32, darüber verfällt das älteste. Holt die Anwendung beim Empfänger
   nichts ab, behält er die neuesten 16 Items je Aufruf, bei einer größeren `queue` so viele. So wächst die Verzögerung nicht.
+  Die neuesten sind die mit den größten Zählern, nicht die zuletzt angekommenen; was über den Stream kam, ist älter. Ist ein
+  ankommendes Item selbst das älteste, verfällt es (seit 0.202).
 - **Speicher** (seit 0.201, PLANUNG FQ2): Beim Sender warten je Verbindung zusammen höchstens 1 MiB schneller Items, beim
   Empfänger gilt das Byte-Budget (6.5) auch für Items aus Datagrammen. Passt ein neues nicht mehr hinein, verfallen die
   ältesten desselben Aufrufs; das neueste eines Aufrufs bleibt immer.
 - **Wechsel:** Hat der Sender für einen Aufruf ein Datagramm benutzt, sendet er dessen Items nur noch so. Ein `ITEM`, das
-  danach noch auf dem Stream ankommt, ist älter und wird verworfen.
+  danach noch auf dem Stream ankommt, ist älter und wird verworfen; mit `"ordered": false` gibt der Empfänger auch das weiter
+  (seit 0.202).
 
 **Ohne Datagramme** (TCP, WebSocket, lokaler Transport, über ein Relay oder zu einer Gegenseite, die keine annimmt) gehen
 sie wie alle anderen über die Verbindung, mit Credits. Nur wartet der Sender nicht: Hat er keinen Credit oder keinen
@@ -2596,7 +2607,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` seit 0.85) | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
 | 2^20 | `$goaway`   | 4    | `[? reason: uint, ? calls: uint]` (6.6) | – (keine Antwort)                | immer (seit 0.111) |
-| 2^20 + 1 | `$fast` | 4    | `[* methode: uint, * [methode: uint, queue: 1..256]]` (5.7; Paare seit 0.201) | – (keine Antwort)                | immer (seit 0.187) |
+| 2^20 + 1 | `$fast` | 4    | `[* methode: uint, * [methode: uint, queue: 1..256, ? ordered: bool, * any]]` (5.7; Einträge mit `queue` seit 0.201, `ordered` seit 0.202) | – (keine Antwort)                | immer (seit 0.187) |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
 ² Auch vor der Zulassung, mit eigenen Bremsen (9.2).
@@ -2638,9 +2649,11 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   Zulassung und ohne Prüfung der Rechte. Ein zweites auf derselben Verbindung übergeht er. Als
   `CALL` gibt die ID wie jede ohne Methode dieser Art `ERROR 404`.
 - `$fast` (seit 0.187, 5.7) gilt für die Verbindung, auf der es kommt. Ein zweites übergeht der Knoten, ebenso Einträge, die
-  weder eine ID noch ein gültiges Paar sind, und alles nach dem 1024. Eintrag; IDs und Paare zählen dabei zusammen. Ein Paar
-  allein macht eine Methode nicht schnell, das tut nur ihre ID. Ältere Knoten kennen `$fast` nicht und verwerfen es still; sie
-  senden weiter zuverlässig. Knoten von 0.187 bis 0.200 übergehen die Paare; bei ihnen wartet ein Item.
+  weder eine ID noch von der Form `[methode, queue, ? ordered]` sind, und alles nach dem 1024. Eintrag; beide Arten zählen dabei
+  zusammen. Was in einem Eintrag nach `ordered` steht, übergeht er; so kann später etwas dazukommen. Ein Eintrag mit `queue`
+  macht eine Methode nicht schnell, das tut nur ihre ID. Ältere Knoten kennen `$fast` nicht und verwerfen es still; sie
+  senden weiter zuverlässig. Knoten von 0.187 bis 0.200 übergehen die Einträge mit `queue`; bei ihnen wartet ein Item, und
+  Überholtes verwerfen sie. Entwurf 0.201, der nie veröffentlicht war, übergeht nur die mit `ordered`.
 - `$describe` liefert die Beschreibungen, die nicht ins Manifest gehören (Abschnitt 7),
   z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern. Mit einer Sprache
   kommen `desc` und `usage` in dieser Sprache, soweit es sie gibt (7.2, seit 0.146).
@@ -2684,6 +2697,7 @@ description = {? "desc": tstr, ? "usage": tstr,
                 ? "needs": needs,   ; must, should, important (12.5)
                 ? "delivery": "fast", ; nur der neueste Wert zählt (5.7), nicht bei kind 0; seit 0.187
                 ? "queue": 1..256,    ; so viele Items dürfen warten (5.7), nur mit delivery und bei kind 1 bis 3; seit 0.201
+                ? "ordered": bool,    ; false: auch überholte Items (5.7), nur mit delivery und bei kind 1 bis 3; seit 0.202
                 ? "timeoutS": 0..86400} ; Höchstdauer in s, 0 = nie (4)
 ```
 
@@ -2782,7 +2796,8 @@ sprache = tstr .size (1..35)          ; BCP 47: "de", "de-CH", "zh-Hant"
   `[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*` und höchstens 35 Byte, und keiner kommt doppelt vor, wenn groß
   und klein nicht zählt (sonst `key`). Ihre Werte sind Texte (sonst `value`). Die Sprache steht im
   Pfad: `desc.de: value`. In der Beschreibung prüft die Bibliothek erst `timeoutS`, dann `delivery` (nur der Text `fast`, sonst `delivery: value`; seit 0.187), dann `queue` (eine Ganzzahl von 1 bis 256,
-  sonst `queue: range`; ohne `delivery` `queue: delivery`; seit 0.201), dann `desc` und
+  sonst `queue: range`; ohne `delivery` `queue: delivery`; seit 0.201), dann `ordered` (ein Bool, sonst `ordered: value`; ohne `delivery`
+  `ordered: delivery`; seit 0.202), dann `desc` und
   `usage`, dann die Schemas.
 - **Datenschutz**: Die Sprache sagt etwas über den Menschen, der fragt (13.1). Ein Programm DARF sie nur
   senden, wenn ein Mensch die Beschreibungen ansieht (App, `alligator node methods`). Der Verteiler (12.5)
@@ -7767,8 +7782,8 @@ goaway-args    = [? reason: uint, ? calls: uint]
                                            ; $goaway (6.6), NOTIFY an 2^20; 0 Ende, 1 Leerlauf, 2 doppelt,
                                            ; 3 Grenze, 4 direkt; fehlend oder unbekannt wie 0; seit 0.111
                                            ; calls: gesendete CALLs ohne $ping, nur über QUIC (5.6), seit 0.160
-fast-args      = [* method: uint, * [method: uint, queue: 1..256]]
-                                           ; $fast (5.7), NOTIFY an 2^20 + 1; seit 0.187, Paare seit 0.201
+fast-args      = [* method: uint, * [method: uint, queue: 1..256, ? ordered: bool, * any]]
+                                           ; $fast (5.7), NOTIFY an 2^20 + 1; seit 0.187, queue seit 0.201, ordered seit 0.202
 describe-args   = [? language: tstr .size (0..35)]   ; seit 0.146; leer = Standardtext (7.2)
 describe-result = {* tstr => description}            ; hier ist jeder Text ein tstr, nie eine Map
 description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
@@ -7777,7 +7792,8 @@ description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
                    ? "needs" => needs,
                    ? "timeoutS" => 0..86400,
                    ? "delivery" => "fast",                  ; 5.7, seit 0.187, nicht bei kind 0
-                   ? "queue" => 1..256}                     ; 5.7, seit 0.201, nur mit delivery, kind 1 bis 3
+                   ? "queue" => 1..256,                     ; 5.7, seit 0.201, nur mit delivery, kind 1 bis 3
+                   ? "ordered" => bool}                     ; 5.7, seit 0.202, nur mit delivery, kind 1 bis 3
 needs       = {? "must" => requirement, ? "should" => requirement, ? "important" => [* resource]}
             / {? "cpu" => 0..100, ? "ram" => uint, ? "net" => uint}      ; Form aus 0.8 = "should"
 requirement = {? "cpu" => {? "cores" => uint, ? "score" => uint, ? "free" => 0..100},

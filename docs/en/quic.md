@@ -292,24 +292,24 @@ positions  source fast  where the players are
 
 ### 7. Several items that belong together
 
-Sometimes several items belong together, for example the pieces of a picture. Then the newest one is not enough. `queue` says how many items of a call may wait in each direction at most, from 1 to 256; without it, it is one. If more come, the oldest is dropped. This is an upper limit, not a promise: items can still be missing, and if memory gets short, fewer wait. Number the pieces, then the receiver can tell whether all are there. When the stream ends, whatever still waits is dropped; leave it open until everything has arrived. Do not make `queue` larger than needed, because the more items wait, the older they are when they arrive. `queue` exists from the version after `2.0.0-alpha.3` on; older nodes ignore it.
+Sometimes several items belong together, for example the pieces of a picture. Then the newest one is not enough. `queue` says how many items of a call may wait in each direction at most, from 1 to 256; without it, it is one. If more come, the oldest is dropped. Over QUIC items can overtake each other on the way. One that was overtaken is normally dropped; with `ordered: false` it still arrives, but after the later ones. So number the pieces, because Alligator does not supply a number: then you can sort them and tell whether all are there. Items can still be missing, and if memory gets short, fewer than `queue` wait. When the stream ends, whatever still waits is dropped; leave it open until everything has arrived. Do not make `queue` larger than needed, because the more items wait, the older they are when they arrive. Both exist from the version after `2.0.0-alpha.3` on; older nodes ignore them.
 
 `main.rs`:
 
 ```rust
-describe: Some(json_to_value(&json!({ "desc": "a picture in pieces", "delivery": "fast", "queue": 32 }))),
+describe: Some(json_to_value(&json!({ "desc": "a picture in pieces", "delivery": "fast", "queue": 32, "ordered": false }))),
 ```
 
 `main.go`:
 
 ```go
-Describe: map[string]any{"desc": "a picture in pieces", "delivery": "fast", "queue": 32},
+Describe: map[string]any{"desc": "a picture in pieces", "delivery": "fast", "queue": 32, "ordered": false},
 ```
 
 `methods.ts`:
 
 ```ts
-describe: { desc: "a picture in pieces", delivery: "fast", queue: 32 },
+describe: { desc: "a picture in pieces", delivery: "fast", queue: 32, ordered: false },
 ```
 
 Terminal 2:
@@ -321,7 +321,7 @@ alligator node methods --own
 Output:
 
 ```text
-picture  source fast queue 32  a picture in pieces
+picture  source fast queue 32 unordered  a picture in pieces
 ```
 
 ## Test it

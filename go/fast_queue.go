@@ -1,8 +1,10 @@
 package alligator
 
-// The own items of fast streams that wait for the way out (SPEC 5.7): one per call, or as many as "queue" in
-// the description of the method says. Then the oldest goes. Same behaviour as js/src/fast-queue.ts and
-// rust/src/fast_queue.rs.
+import "slices"
+
+// "queue" and "ordered" of fast streams (SPEC 5.7). So many own items of a call wait for the way out, without
+// "queue" one; then the oldest goes. The other side keeps as many, and with "ordered": false also those that
+// were overtaken. Same behaviour as js/src/fast-queue.ts and rust/src/fast_queue.rs.
 
 const (
 	// MaxFastQueue is the largest "queue" in the description of a method.
@@ -25,20 +27,28 @@ func queueOf(m ServiceMethod) int {
 	return 1
 }
 
-// queuePair reads an entry [method, queue] of $fast.
-func queuePair(v any) (id uint64, n int, ok bool) {
-	pair, _ := v.([]any)
-	if len(pair) != 2 {
-		return 0, 0, false
+// orderedOf is "ordered" in a description; without it items that were overtaken are dropped.
+func orderedOf(m ServiceMethod) bool { return m.Describe["ordered"] != false }
+
+// fastEntry reads an entry [method, queue, ? ordered] of $fast; what a later draft adds behind that is ignored.
+func fastEntry(v any) (id uint64, queue int, ordered, ok bool) {
+	a, _ := v.([]any)
+	if len(a) < 2 {
+		return 0, 0, false, false
 	}
-	id, isID := pair[0].(uint64)
-	q, isInt := pair[1].(uint64)
-	return id, int(min(q, MaxFastQueue)), isID && isInt && q >= 1 && q <= MaxFastQueue
+	id, isID := a[0].(uint64)
+	q, isInt := a[1].(uint64)
+	ordered, isBool := true, true
+	if len(a) > 2 {
+		ordered, isBool = a[2].(bool)
+	}
+	return id, int(min(q, MaxFastQueue)), ordered, isID && isInt && isBool && q >= 1 && q <= MaxFastQueue
 }
 
-// fastArgs is what $fast says of these methods: the IDs of those that take fast data, then the queues.
+// fastArgs is what $fast says of these methods: the IDs of those that take fast data, then queue and order
+// of those of which the caller has to know more.
 func fastArgs(methods []ServiceMethod) []any {
-	var ids, queues []any
+	var ids, more []any
 	for _, m := range methods {
 		if !isFast(m) {
 			continue
@@ -46,18 +56,23 @@ func fastArgs(methods []ServiceMethod) []any {
 		if m.Kind != KindOutput {
 			ids = append(ids, m.ID)
 		}
-		if n := queueOf(m); n > 1 && tellsFast(m) {
-			queues = append(queues, []any{m.ID, uint64(n)})
+		entry := []any{m.ID, uint64(queueOf(m))}
+		late := !orderedOf(m) && m.Kind != KindInput // the caller gets items
+		if late {
+			entry = append(entry, false)
+		}
+		if late || queueOf(m) > 1 && tellsFast(m) {
+			more = append(more, entry)
 		}
 	}
-	args := append(ids, queues...)
+	args := append(ids, more...)
 	return args[:min(len(args), maxFastMethods)]
 }
 
-// tellsFast: does a caller of this fast method need $fast? For what it sends, and to keep more items than
-// it does anyway.
+// tellsFast: does a caller of this fast method need $fast? For what it sends, to keep more items than it does
+// anyway, and to take those that were overtaken.
 func tellsFast(m ServiceMethod) bool {
-	return m.Kind != KindOutput || queueOf(m) > maxFastItems
+	return m.Kind != KindOutput || queueOf(m) > maxFastItems || !orderedOf(m)
 }
 
 // fastQueue is the queue of the method of a call, at both of its ends; c.mu is locked.
@@ -66,6 +81,40 @@ func fastQueue(c *RPCConn, e *callEntry) int {
 		return e.queue
 	}
 	return max(c.fast.queues[e.method], 1)
+}
+
+// fastOrdered: does the other side of a call drop what was overtaken? At both of its ends; c.mu is locked.
+func fastOrdered(c *RPCConn, e *callEntry) bool {
+	if e.callee {
+		return !e.unordered
+	}
+	return !c.fast.unordered[e.method]
+}
+
+// makeRoom drops the oldest items of a call that nobody has picked up until one of this size and with this
+// rank has room (0: from the stream, otherwise the counter of its datagram + 1). false: it is itself the
+// oldest, and there is none. The newest always has. c.mu is locked.
+func makeRoom(c *RPCConn, e *callEntry, rank uint64, size int) bool {
+	for len(e.items) > 0 && (len(e.items) >= max(maxFastItems, fastQueue(c, e)) || c.buffered+size > c.cfg.MaxBufferedBytes) {
+		oldest := 0
+		for i, x := range e.about {
+			if x.rank < e.about[oldest].rank {
+				oldest = i
+			}
+		}
+		if e.about[oldest].rank > rank {
+			return false
+		}
+		releaseBytes(c, e, e.about[oldest].size)
+		e.items = slices.Delete(e.items, oldest, oldest+1)
+		e.about = slices.Delete(e.about, oldest, oldest+1)
+	}
+	return true
+}
+
+// lateItem: an item on the stream after one from a datagram is older. Does it still come in? c.mu is locked.
+func lateItem(c *RPCConn, e *callEntry, v any) bool {
+	return !fastOrdered(c, e) && (!MayReceiveItem(e.st) || makeRoom(c, e, 0, ValueSize(v)))
 }
 
 // keepOwn puts an own item behind those of its call that wait; c.mu is locked.

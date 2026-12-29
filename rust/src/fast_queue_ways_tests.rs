@@ -61,7 +61,7 @@ fn queued() -> Queued {
 }
 
 fn knows_queue(c: &RpcConn, method: u64) -> bool {
-    c.fast.lock().unwrap().queues.contains_key(&method)
+    c.fast.lock().unwrap().rules.contains_key(&method)
 }
 
 /// The newest few items wait, not only one.

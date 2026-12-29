@@ -1,5 +1,5 @@
 //! Fast data (SPEC 5.7) in the test peer. Methods and flow as in js/src/bin/fast.ts (the table of
-//! methods 20–24 is there).
+//! methods 20–25 is there).
 
 use alligator::*;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
@@ -8,6 +8,7 @@ use std::time::Duration;
 const LAST: i128 = 100;
 /// more than the 16 credits at the start
 const BURST: i128 = 24;
+const LAST_SCRAP: i128 = 500;
 const MS: Duration = Duration::from_millis(1);
 
 static LAST_MARK: AtomicU64 = AtomicU64::new(0);
@@ -25,6 +26,27 @@ fn m(name: &str, id: u64, fast: bool, handler: Handler) -> ServiceMethod {
         id,
         describe: fast.then_some(()).map(delivery),
         handler,
+    }
+}
+
+/// Returns every item; up to 32 may wait.
+fn back(name: &str, id: u64, more: &[(&str, Value)]) -> ServiceMethod {
+    let queued = [
+        ("delivery", Value::Text("fast".into())),
+        ("queue", Value::Int(32)),
+    ];
+    let describe = queued.iter().chain(more);
+    let describe = describe.map(|(k, v)| (Value::Text((*k).into()), v.clone()));
+    ServiceMethod {
+        name: name.into(),
+        id,
+        describe: Some(Value::Map(describe.collect())),
+        handler: stream_handler(KIND_DUPLEX, |_c: Call, i: Input, o: Output| async move {
+            while let Some(v) = input_next(&i).await? {
+                output_send(&o, v).await?;
+            }
+            Ok(Value::Null)
+        }),
     }
 }
 
@@ -81,20 +103,8 @@ pub fn methods() -> Vec<ServiceMethod> {
                 Ok(Value::Array(vec![of(&LAST_MARK), of(&MARKS)]))
             }),
         ),
-        ServiceMethod {
-            name: "pieces".into(),
-            id: 24,
-            describe: Some(Value::Map(vec![
-                (Value::Text("delivery".into()), Value::Text("fast".into())),
-                (Value::Text("queue".into()), Value::Int(32)),
-            ])),
-            handler: stream_handler(KIND_DUPLEX, |_c: Call, i: Input, o: Output| async move {
-                while let Some(v) = input_next(&i).await? {
-                    output_send(&o, v).await?;
-                }
-                Ok(Value::Null)
-            }),
-        },
+        back("pieces", 24, &[]),
+        back("scraps", 25, &[("ordered", Value::Bool(false))]),
     ]
 }
 
@@ -181,9 +191,10 @@ async fn flow(c: &RpcConn) -> Result<String, String> {
         }
     }
     let whole = pieces(c).await?;
+    let late = scraps(c).await?;
     let datagrams = has_datagrams(c);
     Ok(format!(
-        "datagrams={datagrams} missing={missing} pieces={whole}"
+        "datagrams={datagrams} missing={missing} pieces={whole} late={late}"
     ))
 }
 
@@ -225,4 +236,42 @@ async fn pieces(c: &RpcConn) -> Result<u64, String> {
     };
     tokio::try_join!(send, read)?;
     Ok(whole.into_inner())
+}
+
+/// Sends eight items at a time until number 500 is back, and says how many came after a later one. Each is a
+/// text of 1000 bytes: small ones would share a packet, and then none overtakes another.
+async fn scraps(c: &RpcConn) -> Result<usize, String> {
+    let d = duplex(c, "scraps", vec![]).await.map_err(e("scraps"))?;
+    let through = std::sync::atomic::AtomicBool::new(false);
+    let send = async {
+        let mut n = 0;
+        while !through.load(SeqCst) {
+            for _ in 0..8 {
+                stream_send(&d, Value::Text(format!("{n:<1000}")))
+                    .await
+                    .map_err(e("scraps send"))?;
+                n += 1;
+            }
+            tokio::time::sleep(MS).await;
+        }
+        stream_close_send(&d).map_err(e("scraps end"))
+    };
+    let read = async {
+        let mut seen = std::collections::HashSet::new();
+        let (mut last, mut late) = (-1, 0);
+        while let Some(v) = stream_recv(&d).await.map_err(e("scraps"))? {
+            let n: i128 = match &v {
+                Value::Text(t) => t.trim().parse().map_err(|e| format!("scraps: {e}"))?,
+                _ => return Err(format!("scraps: {v:?}")),
+            };
+            if !seen.insert(n) {
+                return Err(format!("scraps: {n} again"));
+            }
+            late += usize::from(n < last);
+            last = last.max(n);
+            through.fetch_or(last >= LAST_SCRAP, SeqCst);
+        }
+        Ok(late)
+    };
+    Ok(tokio::try_join!(send, read)?.1)
 }

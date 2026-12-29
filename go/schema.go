@@ -629,6 +629,14 @@ func DescribeFault(d any) string {
 			return "queue: delivery"
 		}
 	}
+	if v, ok := schemaGet(d, "ordered"); ok {
+		if _, isBool := v.(bool); !isBool {
+			return "ordered: value"
+		}
+		if _, ok := schemaGet(d, "delivery"); !ok {
+			return "ordered: delivery"
+		}
+	}
 	for _, k := range []string{"desc", "usage"} {
 		if text, ok := schemaGet(d, k); ok {
 			if f := textFault(text, nil); f != nil {

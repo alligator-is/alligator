@@ -129,6 +129,25 @@ test("what $fast says of queues", () => {
 	assert.equal(typeof many[999], "number", "the IDs come first");
 });
 
+test("ordered in a description", () => {
+	const create = (describe: { [key: string]: Value }) => () => createService([{ name: "a", id: 8, kind: KIND.duplex, describe, stream: () => null }]);
+	for (const ordered of [true, false]) {
+		create({ delivery: "fast", ordered })();
+		assert.throws(() => createService([{ name: "a", id: 8, kind: KIND.notify, describe: { delivery: "fast", ordered }, handler: () => null }]), /schema ordered: kind$/);
+	}
+	assert.throws(create({ delivery: "fast", ordered: 0 }), /schema ordered: value$/);
+	assert.throws(create({ ordered: false }), /schema ordered: delivery$/);
+});
+
+test("what $fast says of the order", () => {
+	const m = (id: number, kind: number, queue: number, ordered: boolean): ServiceMethod => ({ name: `m${id}`, id, kind, describe: { delivery: "fast", queue, ordered } });
+	const args = fastArgs([m(8, KIND.output, 1, false), m(9, KIND.duplex, 32, false), m(10, KIND.input, 32, false), m(11, KIND.input, 1, false), m(12, KIND.output, 32, true), m(13, KIND.output, 8, true)]);
+	assert.deepEqual(args, [9, 10, 11, [8, 1, false], [9, 32, false], [10, 32], [12, 32]]);
+	const c: { peerQueues?: Map<number, number> } = {};
+	onFast(c, [...args, [14, 8, true], [15, 8, false, "from a later draft"], [16, 8, "no"], [17, 0, false]]);
+	assert.deepEqual([...c.peerQueues!], [[8, 1], [9, 32], [10, 32], [12, 32], [14, 8], [15, 8]]);
+});
+
 test("the queues of a connection share their bytes, and the newest item always waits (FQ2)", () => {
 	const c: { fastBytes?: number } = {};
 	const entry = (): Parameters<typeof keepOwn>[1] => ({ callee: true, method: 8, queue: MAX_FAST_QUEUE });

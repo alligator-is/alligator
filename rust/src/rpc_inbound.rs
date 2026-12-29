@@ -4,7 +4,7 @@ use crate::callstate::{CallEvent, call_active, new_call_state};
 use crate::cbor::Value;
 use crate::describe_text::{describe_lang, descriptions_in};
 use crate::fast::{Own, on_fast, tell_fast};
-use crate::fast_queue::tells_fast;
+use crate::fast_queue::{late_item, tells_fast};
 use crate::frames::{Frame, decode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
 use crate::lanes::{LaneRef, break_off, end_soon, on_lane, own_lanes, wait_for_room};
@@ -134,8 +134,8 @@ fn handle_frame(c: &RpcConn, l: &LaneRef, f: Frame) -> bool {
     };
     match found {
         Ok((Some(e), f)) if Arc::ptr_eq(&e.lane, l) => {
-            if matches!(f, Frame::Item { .. }) && e.data.lock().unwrap().last_datagram.is_some() {
-                return true; // older than what came in a datagram (5.7)
+            if matches!(&f, Frame::Item { value, .. } if !late_item(c, &e, value)) {
+                return true;
             }
             let (ev, message) = frame_event(&e, f);
             let failed = matches!(ev, CallEvent::Fail(_));
@@ -200,14 +200,14 @@ pub(crate) fn new_entry(
         callee,
         method,
         fast: own.is_some_and(|s| s.fast.contains(&method)),
-        queue: own
-            .and_then(|s| s.queues.get(&method).copied())
-            .unwrap_or(1),
+        rule: own
+            .and_then(|s| s.rules.get(&method).copied())
+            .unwrap_or_default(),
         input: own.and_then(|s| s.inputs.get(&method).cloned()),
         data: Mutex::new(EntryData {
             st: new_call_state(callee, kind, id),
             items: VecDeque::new(),
-            sizes: VecDeque::new(),
+            about: VecDeque::new(),
             held: 0,
             result: None,
             in_done: false,
@@ -468,7 +468,7 @@ pub(crate) fn handle_call(
         }
     }
     drop(st);
-    if e.fast && tells_fast(kind, e.queue) {
+    if e.fast && tells_fast(kind, e.rule) {
         tell_fast(c);
     }
     for (r, message) in steps {

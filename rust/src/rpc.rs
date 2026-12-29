@@ -7,6 +7,7 @@ use crate::authorizer::{TokenBundle, token_ref};
 use crate::callstate::{AppEvent, CallEvent, CallPhase, CallState, CallStep, step_call};
 use crate::cbor::Value;
 use crate::fast::{FastState, Own, read_datagrams};
+use crate::fast_queue::Rule;
 use crate::frames::Frame;
 use crate::hello::Hello;
 use crate::identity::PeerId;
@@ -206,8 +207,8 @@ pub(crate) struct EntryData {
     pub(crate) st: CallState,
     /// received ITEMs; at most as many as credits have been granted
     pub(crate) items: VecDeque<Value>,
-    /// estimated size of each ITEM in `items`
-    pub(crate) sizes: VecDeque<usize>,
+    /// about each ITEM in `items`
+    pub(crate) about: VecDeque<ItemInfo>,
     /// bytes that still count in the connection's budget
     pub(crate) held: usize,
     /// caller: result or error for the application
@@ -248,8 +249,8 @@ pub(crate) struct Entry {
     pub(crate) method: u64,
     /// callee: an own method for fast data (5.7)
     pub(crate) fast: bool,
-    /// callee: how many of its fast items may wait
-    pub(crate) queue: usize,
+    /// callee: how its fast items may wait and arrive
+    pub(crate) rule: Rule,
     /// callee: schema of the items of the input stream (`input`, 7.2)
     pub(crate) input: Option<Value>,
     pub(crate) data: Mutex<EntryData>,
@@ -755,7 +756,7 @@ pub(crate) fn step_locked(
         free_slot(c, st, e, &mut d, was);
     }
     match &r.app {
-        Some(AppEvent::Item(v)) => add_item(c, &mut d, v.clone()),
+        Some(AppEvent::Item(v)) => add_item(c, &mut d, v.clone(), 0),
         Some(AppEvent::Result(v)) => d.result = Some(Ok(v.clone().unwrap_or(Value::Null))),
         Some(AppEvent::Error(code)) => {
             d.result = Some(Err(CallError {
@@ -793,11 +794,17 @@ pub(crate) fn step_locked(
     r
 }
 
+/// The estimated size of a received item, and its rank (`make_room`): which are the newest.
+pub(crate) struct ItemInfo {
+    pub(crate) size: usize,
+    pub(crate) rank: u64,
+}
+
 /// Keeps a received item for the application.
-pub(crate) fn add_item(c: &RpcConn, d: &mut EntryData, v: Value) {
+pub(crate) fn add_item(c: &RpcConn, d: &mut EntryData, v: Value, rank: u64) {
     let n = value_size(&v);
     d.items.push_back(v);
-    d.sizes.push_back(n);
+    d.about.push_back(ItemInfo { size: n, rank });
     d.held += n;
     c.buffered.fetch_add(n, Ordering::SeqCst);
 }

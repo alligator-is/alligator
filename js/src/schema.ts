@@ -346,6 +346,11 @@ export function describeFault(d: Value): string | undefined {
 		if (!isInt(queue) || queue < 1 || queue > MAX_FAST_QUEUE) return "queue: range";
 		if (delivery === undefined) return "queue: delivery";
 	}
+	const ordered = get(d, "ordered");
+	if (ordered !== undefined) {
+		if (typeof ordered !== "boolean") return "ordered: value";
+		if (delivery === undefined) return "ordered: delivery";
+	}
 	for (const k of ["desc", "usage"]) {
 		const text = get(d, k);
 		const f = text === undefined ? undefined : textFault(text, []);

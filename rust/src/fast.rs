@@ -7,9 +7,9 @@ use crate::bundle::pad_message;
 use crate::callstate::{CallEvent, may_receive_item, may_send_item};
 use crate::cbor::Value;
 use crate::datagram::{DatagramOpener, datagram_frame, open_datagram};
-use crate::fast_queue::{MAX_FAST_ITEMS, fast_queue, keep, queue_pair, take};
+use crate::fast_queue::{MAX_FAST_ITEMS, Rule, fast_entry, fast_rule, keep, make_room, take};
 use crate::frames::Frame;
-use crate::goaway::{release_bytes, value_size};
+use crate::goaway::value_size;
 use crate::lanes::break_off;
 use crate::manifest::METHOD_FAST;
 use crate::outbox::{
@@ -17,8 +17,8 @@ use crate::outbox::{
 };
 use crate::quic_datagram::{QuicDatagrams, queue_datagram, recv_datagram};
 use crate::rpc::{
-    CODE_BAD_REQUEST, EntryData, EntryRef, RpcConn, add_item, mark_received, rpc_done,
-    step_encoded, step_entry,
+    CODE_BAD_REQUEST, EntryRef, RpcConn, add_item, mark_received, rpc_done, step_encoded,
+    step_entry,
 };
 use crate::rpc_inbound::{abort_handler, handle_notify, input_fault};
 use crate::rpc_outbound::wait_live;
@@ -26,7 +26,6 @@ use crate::rpc_service::{CallError, call_error};
 use crate::stream::{Stream, end_error};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 /// The only value of `delivery` in the description of a method (SPEC 7.2).
@@ -43,8 +42,8 @@ pub(crate) struct FastState {
     pub(crate) told: bool,
     /// from `$fast` of the other side; `None`: none came
     pub(crate) peer: Option<HashSet<u64>>,
-    /// from there, too: `queue` of its methods
-    pub(crate) queues: HashMap<u64, usize>,
+    /// from there, too: `queue` and `ordered` of its methods
+    pub(crate) rules: HashMap<u64, Rule>,
     /// own items that wait, of all calls, where there are no datagrams
     pub(crate) bytes: usize,
     /// open calls by the number of their stream (QUIC)
@@ -103,7 +102,7 @@ pub(crate) fn on_fast(st: &mut FastState, args: &[Value]) {
         _ => None,
     });
     st.peer = Some(ids.collect());
-    st.queues = args.iter().filter_map(queue_pair).collect();
+    st.rules = args.iter().filter_map(fast_entry).collect();
 }
 
 pub(crate) fn peer_takes_fast(c: &RpcConn, method: u64) -> bool {
@@ -128,7 +127,7 @@ pub(crate) fn send_fast(s: &Stream, value: Value, b: Vec<u8>) -> Result<(), Call
     if b.len() > MAX_FAST_FRAME {
         return Err(too_large());
     }
-    let queue = fast_queue(&s.c, &s.e);
+    let queue = fast_rule(&s.c, &s.e).queue;
     let mut d = s.e.data.lock().unwrap();
     if !may_send_item(&d.st) {
         return Err(end_error(&s.e, &d));
@@ -270,26 +269,20 @@ fn receive_datagram(c: &RpcConn, n: u64, pt: &[u8]) -> bool {
 
 /// Hands an item from a datagram to its call.
 pub(crate) fn take_fast(c: &RpcConn, e: &EntryRef, n: u64, value: Value) {
-    let room = MAX_FAST_ITEMS.max(fast_queue(c, e));
+    let rule = fast_rule(c, e);
     let bad = {
         let mut d = e.data.lock().unwrap();
-        let old = d.last_datagram.is_some_and(|last| n <= last);
-        if !may_receive_item(&d.st) || (e.callee && !e.fast) || old {
+        let late = d.last_datagram.is_some_and(|last| n <= last);
+        if !may_receive_item(&d.st) || (e.callee && !e.fast) || (late && rule.ordered) {
             return;
         }
-        d.last_datagram = Some(n); // items that still come over the stream are older
+        d.last_datagram = d.last_datagram.max(Some(n)); // items that still come over the stream are older
         let bad = input_fault(e, &value);
         if bad.is_none() {
-            let n = value_size(&value);
-            let full = |d: &EntryData| {
-                d.items.len() >= room || c.buffered.load(Ordering::SeqCst) + n > c.max_buffered
-            };
-            while !d.items.is_empty() && full(&d) {
-                d.items.pop_front();
-                let size = d.sizes.pop_front().unwrap_or(0);
-                release_bytes(c, &mut d, size);
+            if !make_room(c, &mut d, rule, n + 1, value_size(&value)) {
+                return;
             }
-            add_item(c, &mut d, value);
+            add_item(c, &mut d, value, n + 1);
         }
         bad
     };

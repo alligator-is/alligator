@@ -9,9 +9,11 @@
  * | 22 | mark   | notify, fast | remembers its argument |
  * | 23 | marks  | call         | [last argument of mark, how many came] |
  * | 24 | pieces | duplex, fast, queue 32 | returns every item |
+ * | 25 | scraps | the same, ordered: false | returns every item |
  *
  * The client reads or sends until number 100 is through. What arrives grows; some may be missing. To `pieces` it
- * sends bursts of 24, more than the 16 credits at the start, and says how many of one came back.
+ * sends bursts of 24, more than the 16 credits at the start, and says how many of one came back. From `scraps`
+ * they may come back in any order, but none twice; it says how many were overtaken.
  */
 import { call, duplex, notify, source } from "../api.ts";
 import { KIND } from "../manifest.ts";
@@ -22,8 +24,13 @@ const marks = [0, 0];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LAST = 100;
 const PIECES = 24;
+const LAST_SCRAP = 500;
 
 export function fastMethods(): ServiceMethod[] {
+	const back: ServiceMethod["stream"] = async (_c, input, out) => {
+		for await (const v of input) await out(v);
+		return null;
+	};
 	return [
 		{
 			name: "places",
@@ -54,16 +61,8 @@ export function fastMethods(): ServiceMethod[] {
 		},
 		{ name: "mark", id: 22, kind: KIND.notify, describe, handler: (c) => ((marks[0] = c.args[0] as number), marks[1]!++, null) },
 		{ name: "marks", id: 23, handler: () => [...marks] },
-		{
-			name: "pieces",
-			id: 24,
-			kind: KIND.duplex,
-			describe: { ...describe, queue: 32 },
-			stream: async (_c, input, out) => {
-				for await (const v of input) await out(v);
-				return null;
-			},
-		},
+		{ name: "pieces", id: 24, kind: KIND.duplex, describe: { ...describe, queue: 32 }, stream: back },
+		{ name: "scraps", id: 25, kind: KIND.duplex, describe: { ...describe, queue: 32, ordered: false }, stream: back },
 	];
 }
 
@@ -111,7 +110,7 @@ export async function fastClient(c: RpcConn): Promise<string> {
 		await notify(c, "mark", [k++]);
 		await sleep(1);
 	}
-	return `datagrams=${hasDatagrams(c)} missing=${missing} pieces=${await pieces(c)}`;
+	return `datagrams=${hasDatagrams(c)} missing=${missing} pieces=${await pieces(c)} late=${await scraps(c)}`;
 }
 
 /**
@@ -141,4 +140,29 @@ async function pieces(c: RpcConn): Promise<number> {
 	}
 	await sending;
 	return whole;
+}
+
+/**
+ * Sends eight items at a time until number 500 is back, and says how many came after a later one. Each is a text
+ * of 1000 bytes: small ones would share a packet, and then none overtakes another.
+ */
+async function scraps(c: RpcConn): Promise<number> {
+	const d = duplex(c, "scraps");
+	const seen = new Set<number>();
+	let [last, late] = [-1, 0];
+	const end = Date.now() + 20_000;
+	const sending = (async () => {
+		for (let n = 0; last < LAST_SCRAP && Date.now() < end; await sleep(1)) for (let i = 0; i < 8; i++) await d.send(String(n++).padEnd(1000));
+		await d.close();
+	})();
+	for await (const item of d) {
+		const v = typeof item === "string" ? Number(item) : NaN;
+		if (!(v >= 0) || seen.has(v)) throw new Error(`scraps: ${v} again`);
+		seen.add(v);
+		if (v < last) late++;
+		last = Math.max(last, v);
+	}
+	await sending;
+	if (last < LAST_SCRAP) throw new Error(`scraps: only up to ${last}`);
+	return late;
 }

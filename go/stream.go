@@ -174,8 +174,8 @@ func StreamRecv(ctx context.Context, s *Stream) (any, error) {
 			v := s.e.items[0]
 			s.e.items[0] = nil
 			s.e.items = s.e.items[1:]
-			releaseBytes(s.c, s.e, s.e.sizes[0])
-			s.e.sizes = s.e.sizes[1:]
+			releaseBytes(s.c, s.e, s.e.about[0].size)
+			s.e.about = s.e.about[1:]
 			var r CallStep
 			if !s.e.viaDatagram { // there are no credits for them
 				r = stepEntry(s.c, s.e, CallEvent{Type: EvConsumed})

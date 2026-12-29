@@ -123,7 +123,7 @@ type callEntry struct {
 	callee  bool   // immutable
 	st      CallState
 	items   []any              // received ITEMs; at most as many as credits were granted
-	sizes   []int              // estimated size of each ITEM in items
+	about   []itemInfo         // about each ITEM in items
 	held    int                // bytes that still count in the connection's budget
 	final   *callResult        // caller: result or error for the application
 	inDone  bool               // callee: input ended with DONE
@@ -150,6 +150,7 @@ type callEntry struct {
 	fast         bool
 	method       uint64
 	queue        int        // callee: how many of its items may wait
+	unordered    bool       // callee: those that were overtaken still come in
 	own          []fastItem // the own items that wait for the way out (fast_queue.go)
 	turns        int        // how often the call is in fastState.waiting
 	flushing     bool       // without datagrams: somebody sends own
@@ -515,7 +516,7 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 	}
 	switch r.App.Type {
 	case AppItem:
-		addItem(c, e, r.App.Value)
+		addItem(c, e, r.App.Value, 0)
 	case AppResult:
 		e.final = &callResult{value: r.App.Value}
 	case AppError:
@@ -547,11 +548,17 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 	return r
 }
 
+// itemInfo is the estimated size of a received item, and its rank (makeRoom): which are the newest.
+type itemInfo struct {
+	size int
+	rank uint64
+}
+
 // addItem keeps a received item for the application; c.mu is locked.
-func addItem(c *RPCConn, e *callEntry, v any) {
+func addItem(c *RPCConn, e *callEntry, v any, rank uint64) {
 	n := ValueSize(v)
 	e.items = append(e.items, v)
-	e.sizes = append(e.sizes, n)
+	e.about = append(e.about, itemInfo{n, rank})
 	e.held += n
 	c.buffered += n
 }

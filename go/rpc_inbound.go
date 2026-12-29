@@ -135,8 +135,8 @@ func handleFrame(c *RPCConn, l *lane, f Frame) bool {
 // applyFrame applies ITEM, DONE, ERROR or CREDIT to a call (c.mu is locked) and returns what
 // to send after unlocking.
 func applyFrame(c *RPCConn, e *callEntry, f Frame) []Frame {
-	if f.Type == FrameItem && e.viaDatagram {
-		return nil // older than what came in a datagram (5.7)
+	if f.Type == FrameItem && e.viaDatagram && !lateItem(c, e, f.Value) {
+		return nil
 	}
 	var ev CallEvent
 	switch f.Type {
@@ -300,7 +300,7 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &callEntry{id: f.ID, lane: l, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"], quiet: m.Quiet, load: CountsAsLoad(m.Name), fast: isFast(m), queue: queueOf(m)}
+	e := &callEntry{id: f.ID, lane: l, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"], quiet: m.Quiet, load: CountsAsLoad(m.Name), fast: isFast(m), queue: queueOf(m), unordered: !orderedOf(m)}
 	if !c.cfg.SkipOutputCheck {
 		e.item, e.result = m.Describe["item"], m.Describe["result"]
 	}

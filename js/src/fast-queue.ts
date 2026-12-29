@@ -1,7 +1,8 @@
 /**
- * The own items of fast streams that wait for the way out (SPEC 5.7): one per call, or as many as `queue` in
- * the description of the method says. Then the oldest goes. Same behaviour as go/fast_queue.go and
- * rust/src/fast_queue.rs.
+ * `queue` and `ordered` of fast streams (SPEC 5.7). So many own items of a call wait for the way out, without
+ * `queue` one; then the oldest goes. With `ordered: false` those that were overtaken still come in; here nothing
+ * overtakes anything, because this library has no datagrams, but the other side has to learn it. Same behaviour
+ * as go/fast_queue.go and rust/src/fast_queue.rs.
  */
 import { isUint, type Value } from "./cbor.ts";
 import { isFast, MAX_FAST_METHODS } from "./fast.ts";
@@ -21,18 +22,22 @@ export type OwnItem = { value: Value; frame: Uint8Array };
 /** `queue` in a description; without it only the newest item counts. */
 export const queueOf = (m: { describe?: { [key: string]: Value } }): number => (m.describe?.["queue"] as number | undefined) ?? 1;
 
-/** Is it an entry `[method, queue]` of `$fast`? */
-export const isQueuePair = (v: Value): v is [number, number] => Array.isArray(v) && v.length === 2 && isUint(v[0]) && isUint(v[1]) && v[1] >= 1 && v[1] <= MAX_FAST_QUEUE;
+/** `ordered` in a description; without it items that were overtaken are dropped. */
+export const orderedOf = (m: { describe?: { [key: string]: Value } }): boolean => m.describe?.["ordered"] !== false;
 
-/** Does a caller of this fast method need `$fast`? For what it sends, and to keep more items than it does anyway. */
-export const tellsFast = (m: ServiceMethod): boolean => m.kind !== KIND.output || queueOf(m) > MAX_FAST_ITEMS;
+/** Is it an entry `[method, queue, ? ordered]` of `$fast`? What a later draft adds behind that is ignored. */
+export const isFastEntry = (v: Value): v is [number, number, ...Value[]] => Array.isArray(v) && isUint(v[0]) && isUint(v[1]) && v[1] >= 1 && v[1] <= MAX_FAST_QUEUE && (v.length < 3 || typeof v[2] === "boolean");
 
-/** What `$fast` says of these methods: the IDs of those that take fast data, then the queues. */
+/** Does a caller of this fast method need `$fast`? For what it sends, to keep more items than it does anyway, and to take those that were overtaken. */
+export const tellsFast = (m: ServiceMethod): boolean => m.kind !== KIND.output || queueOf(m) > MAX_FAST_ITEMS || !orderedOf(m);
+
+/** What `$fast` says of these methods: the IDs of those that take fast data, then queue and order of those of which the caller has to know more. */
 export function fastArgs(methods: ServiceMethod[]): Value[] {
 	const fast = methods.filter(isFast);
 	const ids = fast.filter((m) => m.kind !== KIND.output).map((m) => m.id);
-	const queues = fast.filter((m) => queueOf(m) > 1 && tellsFast(m)).map((m) => [m.id, queueOf(m)]);
-	return [...ids, ...queues].slice(0, MAX_FAST_METHODS);
+	const late = (m: ServiceMethod): boolean => !orderedOf(m) && m.kind !== KIND.input; // the caller gets items
+	const more = fast.filter((m) => late(m) || (queueOf(m) > 1 && tellsFast(m)));
+	return [...ids, ...more.map((m) => [m.id, queueOf(m), ...(late(m) ? [false] : [])])].slice(0, MAX_FAST_METHODS);
 }
 
 type Queues = Pick<RpcConn, "peerQueues" | "fastBytes">;

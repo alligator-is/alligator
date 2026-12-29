@@ -6,6 +6,7 @@ use crate::fast::{FastState, MAX_FAST_FRAME, on_fast};
 use crate::rpc_service::{ServiceMethod, create_service, handler, notify_handler, stream_handler};
 use crate::schema::json_value;
 use serde_json::json;
+use std::collections::HashMap;
 
 fn method(id: u64, kind: u8, describe: serde_json::Value) -> ServiceMethod {
     let handler = match kind {
@@ -34,7 +35,7 @@ fn queue_in_a_description() {
     for n in [1, 256] {
         assert_eq!(fault(2, queued(n)), "");
     }
-    for n in [json!(0), json!(257), json!(-1), json!(1.5), json!("8")] {
+    for n in [json!(0), json!(257), json!(-1), json!(true), json!("8")] {
         let e = fault(2, queued(n.clone()));
         assert!(e.ends_with("schema queue: range"), "{n}: {e}");
     }
@@ -66,12 +67,72 @@ fn what_fast_says_of_queues() {
     let strange = json!(["x", [14, 0], [15, 257], ["a", 8], [16], [17, 8, 8]]);
     on_fast(&mut st, &[said, args(strange)].concat());
     assert_eq!(st.peer, Some([9, 11, 12].into()));
-    assert_eq!(st.queues, [(8, 256), (9, 2)].into());
+    let queues = st.rules.into_iter().map(|(id, rule)| (id, rule.queue));
+    assert_eq!(queues.collect::<HashMap<_, _>>(), [(8, 256), (9, 2)].into());
 
     let many: Vec<_> = (8..1008).map(|id| method(id, 3, queued(8))).collect();
     let said = fast_args(&many);
     assert_eq!(said.len(), MAX_FAST_METHODS);
     assert!(matches!(said[999], Value::Int(_)), "the IDs come first");
+}
+
+#[test]
+fn ordered_in_a_description() {
+    let fault = |kind, d| {
+        let e = create_service(vec![method(8, kind, d)]).err();
+        e.map(|e| e.to_string()).unwrap_or_default()
+    };
+    for ordered in [true, false] {
+        let d = json!({"delivery": "fast", "ordered": ordered});
+        assert_eq!(fault(3, d.clone()), "");
+        assert!(fault(KIND_NOTIFY, d).ends_with("schema ordered: kind"));
+    }
+    let e = fault(3, json!({"delivery": "fast", "ordered": 0}));
+    assert!(e.ends_with("schema ordered: value"), "{e}");
+    let e = fault(3, json!({"ordered": false}));
+    assert!(e.ends_with("schema ordered: delivery"), "{e}");
+}
+
+#[test]
+fn what_fast_says_of_the_order() {
+    let m = |id, kind, queue, ordered: bool| {
+        let d = json!({"delivery": "fast", "queue": queue, "ordered": ordered});
+        method(id, kind, d)
+    };
+    let methods = [
+        m(8, 2, 1, false),
+        m(9, 3, 32, false),
+        m(10, 1, 32, false),
+        m(11, 1, 1, false),
+        m(12, 2, 32, true),
+        m(13, 2, 8, true),
+    ];
+    let args = |v: serde_json::Value| match json_value(&v) {
+        Value::Array(a) => a,
+        v => panic!("{v:?}"),
+    };
+    let said = fast_args(&methods);
+    let want = json!([9, 10, 11, [8, 1, false], [9, 32, false], [10, 32], [12, 32]]);
+    assert_eq!(said, args(want));
+
+    let mut st = FastState::default();
+    let more = json!([
+        [14, 8, true],
+        [15, 8, false, "from a later draft"],
+        [16, 8, "no"],
+        [17, 0, false]
+    ]);
+    on_fast(&mut st, &[said, args(more)].concat());
+    let rule = |queue, ordered| Rule { queue, ordered };
+    let want = [
+        (8, rule(1, false)),
+        (9, rule(32, false)),
+        (10, rule(32, true)),
+        (12, rule(32, true)),
+        (14, rule(8, true)),
+        (15, rule(8, false)),
+    ];
+    assert_eq!(st.rules, want.into());
 }
 
 /// All calls of a connection together: the newest item of each always waits (FQ2).

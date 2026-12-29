@@ -4,7 +4,7 @@
 use crate::authorizer::TokenBundle;
 use crate::cbor::Value;
 use crate::fast::is_fast;
-use crate::fast_queue::{fast_args, queue_in};
+use crate::fast_queue::{Rule, fast_args, rule_in};
 use crate::identity::PeerId;
 use crate::manifest::{
     KIND_CALL, KIND_DUPLEX, KIND_INPUT, KIND_NOTIFY, Method, decode_manifest, encode_manifest,
@@ -209,8 +209,8 @@ pub struct Service {
     pub fast: HashSet<u64>,
     /// Those of them that take fast data, for `$fast`.
     pub(crate) fast_args: Vec<Value>,
-    /// `queue` of those that have one.
-    pub(crate) queues: HashMap<u64, usize>,
+    /// How their items may wait and arrive.
+    pub(crate) rules: HashMap<u64, Rule>,
 }
 
 /// Methods whose open calls hold the connection without being a sign of life: no `$ping`
@@ -235,7 +235,7 @@ pub fn create_service_with(
     guests: &[u64],
 ) -> Result<Arc<Service>, crate::manifest::ManifestError> {
     let mut ms = Vec::new();
-    let (mut fast, mut queues) = (HashSet::new(), HashMap::new());
+    let (mut fast, mut rules) = (HashSet::new(), HashMap::new());
     for m in &methods {
         // Check schemas already when creating (7.2): a broken schema would make every call
         // fail
@@ -263,16 +263,22 @@ pub fn create_service_with(
                 )));
             }
             fast.insert(m.id);
-            if let Some(queue) = queue_in(m.describe.as_ref()) {
-                if kind == KIND_NOTIFY {
-                    // it is for the items of a stream
-                    return Err(crate::manifest::ManifestError::Schema(format!(
-                        "method {}: schema queue: kind",
-                        m.name
-                    )));
-                }
-                queues.insert(m.id, queue);
+            let of = |key: &&str| {
+                m.describe
+                    .as_ref()
+                    .and_then(|d| crate::schema::get(d, key))
+                    .is_some()
+            };
+            if let Some(key) = ["queue", "ordered"].iter().find(|k| of(k))
+                && kind == KIND_NOTIFY
+            {
+                // they are for the items of a stream
+                return Err(crate::manifest::ManifestError::Schema(format!(
+                    "method {}: schema {key}: kind",
+                    m.name
+                )));
             }
+            rules.insert(m.id, rule_in(m.describe.as_ref()));
         }
         ms.push(Method {
             name: m.name.clone(),
@@ -337,6 +343,6 @@ pub fn create_service_with(
         dialed,
         fast,
         fast_args,
-        queues,
+        rules,
     }))
 }

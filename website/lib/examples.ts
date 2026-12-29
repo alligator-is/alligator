@@ -1295,12 +1295,12 @@ export const EXAMPLES: Example[] = [
 			},
 			{
 				code: [
-					{ file: "main.rs", text: 'describe: Some(json_to_value(&json!({ "desc": "a picture in pieces", "delivery": "fast", "queue": 32 }))),' },
-					{ file: "main.go", text: 'Describe: map[string]any{"desc": "a picture in pieces", "delivery": "fast", "queue": 32},' },
-					{ file: "methods.ts", text: 'describe: { desc: "a picture in pieces", delivery: "fast", queue: 32 },' },
+					{ file: "main.rs", text: 'describe: Some(json_to_value(&json!({ "desc": "a picture in pieces", "delivery": "fast", "queue": 32, "ordered": false }))),' },
+					{ file: "main.go", text: 'Describe: map[string]any{"desc": "a picture in pieces", "delivery": "fast", "queue": 32, "ordered": false},' },
+					{ file: "methods.ts", text: 'describe: { desc: "a picture in pieces", delivery: "fast", queue: 32, ordered: false },' },
 					{ terminal: 2, text: "alligator node methods --own" },
 				],
-				output: "picture  source fast queue 32  a picture in pieces",
+				output: "picture  source fast queue 32 unordered  a picture in pieces",
 			},
 		],
 		test: [
