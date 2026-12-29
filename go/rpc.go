@@ -202,17 +202,14 @@ type RPCConn struct {
 	closing     chan struct{} // graceful close asked: send what is queued, then end the write side
 	conce       sync.Once
 	last        time.Time
-	opened      time.Time // when it was set up (for 5.2)
-	// roots the other side does not know or gave a useless answer for, with the time of its
-	// answer (8.8; under the lock of cfg.Revocations)
-	unknownRoots map[string]time.Time
-	rejected     atomic.Int32 // tokens of the peer that did not count (maxRejectedTokens)
-	lastRecv     time.Time    // last received message (for $ping, LB2)
-	answered     bool         // the other side has answered a call of this side: it lets it in (8.10)
-	manifest     []Method     // of the other side, once hasManifest
-	hasManifest  bool
-	known        bool // the manifest came from the cache: the other side has let this side in before
-	pinging      bool // a $ping is under way
+	opened      time.Time    // when it was set up (for 5.2)
+	rejected    atomic.Int32 // tokens of the peer that did not count (maxRejectedTokens)
+	lastRecv    time.Time    // last received message (for $ping, LB2)
+	answered    bool         // the other side has answered a call of this side: it lets it in (8.10)
+	manifest    []Method     // of the other side, once hasManifest
+	hasManifest bool
+	known       bool // the manifest came from the cache: the other side has let this side in before
+	pinging     bool // a $ping is under way
 	// the read loop waits (6.5), and until when it last did: what the peer sent meanwhile was not
 	// read, so no $ping counts against it
 	paused    bool

@@ -109,6 +109,31 @@ func TestSlowNotifyHoldsUpItsConnection(t *testing.T) {
 	waitFor(t, "their places are free again", func() bool { return OpenCalls(s) == 0 })
 }
 
+// A handler that does not listen holds nothing of a connection that is gone (PLANUNG NO6).
+func TestNotifiesAreDroppedAfterTheEnd(t *testing.T) {
+	got, release := make(chan any, 64), make(chan struct{})
+	svc := orderService(t, got, release)
+	n := startNode(t, svc, RPCConfig{}, Limits{})
+	c := dialNode(t, n, svc, RPCConfig{})
+	for _, m := range []string{"stuck", "say", "say", "say"} {
+		if err := Notify(context.Background(), c, m, "late"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expectNext(t, got, "stuck")
+	s := accepted(n, c)
+	waitFor(t, "all have arrived", func() bool { return OpenCalls(s) == 4 })
+	CloseRPC(s)
+	waitFor(t, "those that wait are dropped", func() bool { return OpenCalls(s) == 1 })
+	close(release)
+	waitFor(t, "the last one is over", func() bool { return OpenCalls(s) == 0 })
+	select {
+	case v := <-got:
+		t.Error("still handled:", v)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 // What has arrived is still handled after the other side has hung up, also in a node.
 func TestNotifiesAfterTheEnd(t *testing.T) {
 	got := make(chan any, 64)

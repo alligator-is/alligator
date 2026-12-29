@@ -34,7 +34,7 @@ func methodWithNode(m ServiceMethod, s *nodeSlot) ServiceMethod {
 		case <-s.started:
 		case <-ctx.Done():
 			select {
-			case <-s.started: // both: a NOTIFY that had to wait is still handled after the end (NO4)
+			case <-s.started: // both: a NOTIFY that had to wait still has a second after the end (NO6)
 			default:
 				return context.Cause(ctx)
 			}

@@ -186,7 +186,7 @@ test("$revocations: answer, unknown root, wrong arguments", async (t) => {
 	await assert.rejects(invoke(c, METHOD.revocations, [root.rootId, 0]), (e) => isCallError(e)); // kind 0 to kind 2
 });
 
-test("a side that does not know a root is asked again only after the interval, another one at once (8.8)", async (t) => {
+test("a side that does not know a root is asked again only after the interval, also over a new connection (8.8, RE9)", async (t) => {
 	const conns: RpcConn[] = [];
 	const node = serveNode(service, { accept: acceptOpts, rpc: { revocations: createRevocationStore([{ rootId: root.rootId }], { pollMs: 3_600_000 }) }, onConn: (c) => conns.push(c) });
 	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
@@ -210,6 +210,6 @@ test("a side that does not know a root is asked again only after the interval, a
 	const other = await dial();
 	await sleep(950);
 	assert.equal(c.sentMessages, sent, "not asked again within the interval");
-	assert.ok(other.sentMessages > 0, "the other connection asked at once");
+	assert.equal(other.sentMessages, 0, "nor over the other connection: it is the same peer");
 	for (const t0 = Date.now(); c.sentMessages === sent; await sleep(50)) assert.ok(Date.now() - t0 < 3000, "asked again after the interval");
 });

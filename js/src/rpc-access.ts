@@ -35,7 +35,7 @@ import { openStream, streamResult, items } from "./stream.ts";
  */
 export type RpcParts = {
 	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "tokenAdmits" | "addToken" | "revokeBy" | "forgetRevoked" | "rootPqKeyOf"> & Pick<typeof PartnerFns, "checkedBundle" | "partnerRoots">;
-	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pruneRevocations" | "refetchAfterClock" | "revocationsSince" | "setPartnerRoots" | "storedRevocations">;
+	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pollDue" | "pruneRevocations" | "refetchAfterClock" | "revocationsSince" | "setPartnerRoots" | "storedRevocations">;
 	audit?: Pick<typeof AuditFns, "audit">;
 	lookup?: Pick<typeof LookupFns, "lookupAnswer" | "lookupArgs" | "lookupConnClosed" | "lookupConnOpened">;
 };
@@ -181,11 +181,13 @@ export function startAccess(c: RpcConn): void {
 
 /**
  * Before each call: a peer whose last token was revoked or has ended is no longer admitted (8.10, PLANUNG
- * RE2). The connection stays open, for calls of this node may run over it, and the peer gets 403 until it
- * presents a token that holds; only `$revocations` goes on, for everybody has to hear of them.
+ * RE2). The connection stays open, for calls of this node may run over it, and the peer gets 403 until a
+ * token of it holds, a new one or, once the clock is right again, the old one (RE10); only `$revocations`
+ * goes on, for everybody has to hear of them.
  */
-export function lapseAdmission(c: RpcConn): void {
-	if (!c.admitted || !c.admitExpire || c.closed || admissible(c.access!, c.peer!)) return;
+export function checkAdmission(c: RpcConn): void {
+	if (!(c.admitted || c.lapsed) || !c.admitExpire || c.closed || admissible(c.access!, c.peer!) === c.admitted) return;
+	if (!c.admitted) return admit(c);
 	c.admitted = false;
 	c.refused = c.lapsed = true;
 	auditConn(c, "rejected", "admission");
@@ -496,9 +498,6 @@ export async function presentTokens(c: RpcConn, bundles: TokenBundle[], signal?:
 
 // ---- Revocation (SPEC 8.8) ----
 
-/** At most this many entries are accepted per poll; the rest comes with the next one. */
-export const MAX_REVOCATIONS_PER_POLL = 10_000;
-
 /** `$revocations(root-id, since)`: entries with `seq > since` as items, result the highest `seq` (`null`: root unknown). */
 export async function revocationsAnswer(c: RpcConn, args: Value[], out: (v: Value) => Promise<void>): Promise<Value> {
 	const [rootId, since] = args;
@@ -508,12 +507,15 @@ export async function revocationsAnswer(c: RpcConn, args: Value[], out: (v: Valu
 	return r.maxSeq;
 }
 
+/** How often it looks what is due. */
+const lookMs = (s: RevocationFns.RevocationStore) => Math.max(50, Math.min(60_000, s.pollMs / 4));
+
 /** Polls the remote side regularly: at start and then so that each root waits at most `pollMs`. */
 export function startRevocationPoll(c: RpcConn): void {
 	const s = c.revocations;
 	if (!s) return;
 	void pollRevocations(c);
-	c.pollTimer = setInterval(() => void pollRevocations(c), Math.max(50, Math.min(60_000, s.pollMs / 4)));
+	c.pollTimer = setInterval(() => void pollRevocations(c), lookMs(s));
 	c.pollTimer.unref?.();
 }
 
@@ -524,11 +526,10 @@ export function startRevocationPoll(c: RpcConn): void {
 const asksFor = (c: RpcConn): boolean => c.sc.initiator || !c.access || !c.peer || admissible(c.access, c.peer);
 
 /**
- * Polls the remote side for new revocations, for every root whose last poll
- * (across all connections) is at least `pollMs` ago, or immediately with `force`; `only` this root. A remote
- * side that does not know a root is asked for it again only after `pollMs`, other connections
- * at once: otherwise a root nobody knows costs messages on every connection every minute. New
- * entries go into the store and into the authorizer. Returns the number of new entries.
+ * Polls the remote side for new revocations, for every root for which that is due, or immediately with
+ * `force`; `only` this root. Due: this peer was not asked within `pollMs`, and fewer than three others have
+ * answered in that time (PLANUNG RE9). New entries go into the store and into the authorizer. Returns the
+ * number of new entries.
  */
 export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Array): Promise<number> {
 	const s = c.revocations;
@@ -551,9 +552,9 @@ export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Arr
 		revoked(rv.learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id)));
 	}
 	if (!asksFor(c)) return count;
+	const peer = c.peer ? toHex(c.peer) : "";
 	for (const root of s.roots.values()) {
 		const now = monotonicNow();
-		const hex = toHex(root.rootId);
 		if (only && !equalBytes(only, root.rootId)) continue;
 		if (only && root.polling) {
 			// the other side may have answered that poll before it had what this one is about (PLANUNG IW1)
@@ -562,44 +563,51 @@ export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Arr
 			revoked(added);
 			continue;
 		}
-		if (root.polling || (!force && (now - root.lastPoll < s.pollMs || now - (c.unknownRoots.get(hex) ?? -Infinity) < s.pollMs))) continue;
+		if (root.polling || (!force && !rv.pollDue(s, root, peer, now))) continue;
 		root.polling = true;
-		const prev = root.lastPoll;
-		root.lastPoll = now;
+		const round = root.round;
 		const added: Revocation[] = [];
-		const answer = await pollRoot(c, s, root.rootId, root.gapless, added);
+		const answer = await pollRoot(c, s, root.rootId, Math.max(root.gapless, root.asked.get(peer)?.from ?? 0), added);
 		root.polling = false;
 		// The authorizer learns them now: the poll of the next root may take long (PLANUNG TK3).
 		revoked(added);
-		if (answer === "counts") continue;
-		root.lastPoll = prev; // another connection may try right away
-		if (answer === "unknown" || (answer === "useless" && added.length === 0)) c.unknownRoots.set(hex, monotonicNow());
+		if (root.round !== round) continue; // since then everybody is to be asked again
+		// Whoever has nothing to say is left alone for the interval, others may be asked right away.
+		const soon = answer === "failed" || typeof answer === "number" || (answer === "useless" && added.length > 0);
+		root.asked.set(peer, {
+			again: soon ? monotonicNow() + lookMs(s) / 2 : (answer === "counts" ? now : monotonicNow()) + s.pollMs,
+			counts: answer === "counts",
+			...(typeof answer === "number" ? { from: answer } : {}),
+		});
 	}
 	return count;
 }
 
 /**
- * Reads one answer to `$revocations` from the gapless `seq` on, so that a gap is filled next time, and
- * adds new ones to `added`. `counts`: as a poll of this root; `unknown`: the other side
- * does not know the root; `useless`: not there in time or with an invalid entry; `failed`: any other
- * error. 404 counts: the other side does not offer `$revocations`.
+ * Reads one answer to `$revocations` from `since` on and adds new ones to `added`. `counts`: complete;
+ * `unknown`: the other side does not know the root or does not offer `$revocations`; `useless`: not there in
+ * time, or an entry that is invalid or not in order; `failed`: any other error. A number: cut off after this
+ * `seq`, for one poll takes only so many entries.
  */
-async function pollRoot(c: RpcConn, s: RevocationFns.RevocationStore, rootId: Uint8Array, since: number, added: Revocation[]): Promise<"counts" | "unknown" | "useless" | "failed"> {
+async function pollRoot(c: RpcConn, s: RevocationFns.RevocationStore, rootId: Uint8Array, since: number, added: Revocation[]): Promise<"counts" | "unknown" | "useless" | "failed" | number> {
 	const limit = AbortSignal.timeout(s.answerMs);
 	try {
 		const st = await openStream(c, METHOD.revocations, KIND.output, [rootId, since], limit);
 		let n = 0;
+		let last = since;
 		for await (const v of items(st, limit)) {
-			if (++n > MAX_REVOCATIONS_PER_POLL) return "counts"; // leaving the loop cancels the call
+			if (++n > s.perPoll) return last; // leaving the loop cancels the call
 			const r = v instanceof Uint8Array ? part("revocations").addRevocation(s, v) : undefined;
 			if (r?.result === "ok") added.push(r.revocation!);
-			if (!r || r.result === "invalid") return "useless"; // a node stores only what it has verified
+			// a node stores only what it has verified, and gives it in order: whoever repeats an entry would never end
+			if (!r?.revocation || r.revocation.seq <= last) return "useless";
+			last = r.revocation.seq;
 			if (r.result === "full") return "counts";
 		}
 		return (await streamResult(st, limit)) === null ? "unknown" : "counts";
 	} catch (e) {
 		if (limit.aborted) return "useless";
-		return isCallError(e, CODE.notFound) ? "counts" : "failed";
+		return isCallError(e, CODE.notFound) ? "unknown" : "failed";
 	}
 }
 

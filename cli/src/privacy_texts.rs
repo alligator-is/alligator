@@ -63,8 +63,8 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
     ("privacy.revocations.where", "revocations/", "revocations/"),
     (
         "privacy.revocations.keep",
-        "bis das Token ohnehin abgelaufen wäre",
-        "until the token would have expired anyway",
+        "bis das Token ohnehin abgelaufen wäre; wen der Knoten danach gefragt hat, bis zu 30 Minuten",
+        "until the token would have expired anyway; whom the node asked for them, up to 30 minutes",
     ),
     (
         "privacy.records",

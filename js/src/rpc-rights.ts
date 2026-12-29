@@ -11,7 +11,7 @@ import { FIRST_APP_METHOD_ID } from "./manifest.ts";
 import { type CallEntry, stepEntry } from "./rpc-calls.ts";
 import type { RpcConn } from "./rpc.ts";
 import type { ServiceMethod } from "./rpc-service.ts";
-import { auditConn, isFreeName, isLoadName, lapseAdmission, type Right, rightTo, rightToLoad, runsUnadmitted } from "./rpc-access.ts";
+import { auditConn, checkAdmission, isFreeName, isLoadName, type Right, rightTo, rightToLoad, runsUnadmitted } from "./rpc-access.ts";
 
 /** How often a node looks whether something has changed, and after which time it asks in any case (as in 12.6). */
 export const RIGHTS_LOOK_MS = 2_000;
@@ -41,12 +41,15 @@ export function rightNow(c: RpcConn, m: ServiceMethod, args: Value[]): Right {
 	return isLoadName(m.name) ? rightToLoad(c, m) : rightTo(c, m, args);
 }
 
-/** Watches a stream that starts because its caller has the right, or because the peer is admitted. */
-export function watchRight(c: RpcConn, e: CallEntry, m: ServiceMethod, args: Value[]): void {
+/**
+ * Watches a stream that starts because its caller has the right, or because the peer is admitted, and a call
+ * without a maximum duration (RE11): nothing else would end those (8.8).
+ */
+export function watchRight(c: RpcConn, e: CallEntry, m: ServiceMethod, args: Value[], limitMs: number): void {
 	const a = c.access;
-	if (!a || !m.stream || m.id < FIRST_APP_METHOD_ID || m.name === ASKS_ITSELF) return;
+	if (!a || (!m.stream && limitMs > 0) || m.id < FIRST_APP_METHOD_ID || m.name === ASKS_ITSELF) return;
 	const ask = (): Right => {
-		lapseAdmission(c);
+		checkAdmission(c);
 		return c.admitted || runsUnadmitted(c, m.id) ? rightNow(c, m, args) : "deny";
 	};
 	e.right = { name: m.name, ask, version: a.authorizer.version, at: monotonicNow(), undecided: 0 };

@@ -49,12 +49,18 @@ func endedRight(c *RPCConn, r right, method string) {
 	auditConn(c, kind, method)
 }
 
-// lapseAdmission, before each call: a peer whose last token was revoked or has ended is no longer admitted
+// checkAdmission, before each call: a peer whose last token was revoked or has ended is no longer admitted
 // (8.10, PLANUNG RE2). The connection stays open, for calls of this node may run over it, and the peer gets
-// 403 until it presents a token that holds; only $revocations goes on, for everybody has to hear of them.
-// c.mu is locked.
-func lapseAdmission(c *RPCConn) {
-	if !c.admitted || c.admitDeadline.IsZero() || Closed(c) || admissible(c.cfg.Access, []byte(c.Peer)) {
+// 403 until a token of it holds, a new one or, once the clock is right again, the old one (RE10); only
+// $revocations goes on, for everybody has to hear of them. c.mu is locked.
+func checkAdmission(c *RPCConn) {
+	if !c.admitted && !c.lapsed || c.admitDeadline.IsZero() || Closed(c) || admissible(c.cfg.Access, []byte(c.Peer)) == c.admitted {
+		return
+	}
+	if !c.admitted { // no call waits: it got 403
+		c.admitted = true
+		auditOpen(c)
+		pollSoon(c)
 		return
 	}
 	c.admitted, c.refused, c.lapsed = false, true, true
@@ -70,11 +76,12 @@ func rightsVersion(c *RPCConn) uint64 {
 }
 
 // watchRight watches a stream that starts because its caller has the right, or because the peer is
-// admitted; version is from before the right was asked for. c.mu is locked.
-func watchRight(c *RPCConn, e *callEntry, m ServiceMethod, args []any, version uint64) {
+// admitted, and a call without a maximum duration (RE11): nothing else would end those (8.8). version is
+// from before the right was asked for. c.mu is locked.
+func watchRight(c *RPCConn, e *callEntry, m ServiceMethod, args []any, version uint64, limit time.Duration) {
 	a := c.cfg.Access
 	// port forwarding asks by itself, with limits of its own (12.6)
-	if a == nil || m.Stream == nil || m.ID < FirstAppMethodID || m.Name == ForwardOpen {
+	if a == nil || m.Stream == nil && limit > 0 || m.ID < FirstAppMethodID || m.Name == ForwardOpen {
 		return
 	}
 	e.right = &rightWatch{method: m, args: args, version: version, at: time.Now()}
@@ -133,7 +140,7 @@ func lookAtRights(c *RPCConn) {
 
 func rightAgain(c *RPCConn, w *rightWatch) right {
 	c.mu.Lock()
-	lapseAdmission(c)
+	checkAdmission(c)
 	open := c.admitted || runsUnadmitted(c, w.method.ID)
 	c.mu.Unlock()
 	if !open {

@@ -389,7 +389,11 @@ mod tests {
         ("log", &["Audit-Log"], &["Audit-Log"]),
         ("access", &["Audit-Log: Zugriffe"], &["Audit-Log: Zugriffe"]),
         ("tokens", &["Tokens"], &["Token-Cache"]),
-        ("revocations", &["Widerrufe"], &["Widerrufe"]),
+        (
+            "revocations",
+            &["Widerrufe"],
+            &["Widerrufe", "Wen der Knoten nach Widerrufen gefragt hat"],
+        ),
         ("records", &["Adress-Records"], &["Adress-Records"]),
         (
             "invites",

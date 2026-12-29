@@ -16,6 +16,8 @@ over_quic![
     a_check_without_a_decision_ends_a_stream,
     a_stream_ends_with_its_token,
     admission_ends_with_the_last_token,
+    a_token_that_holds_again_admits,
+    a_call_without_a_limit_ends_with_its_right,
 ];
 
 static S1: [u8; 32] = [1; 32];
@@ -127,7 +129,26 @@ async fn setup_limited(time_ms: u64, open: bool, admission: Duration, ask: Durat
         handler: handler(|c: Call| async move { Ok(c.args.into_iter().next().unwrap()) }),
         describe: None,
     };
+    let slow = |name: &'static str, id: u64, timeout_s: Option<i128>| {
+        let ended = ended.clone();
+        let describe = timeout_s.map(|s| vec![(Value::Text("timeoutS".into()), Value::Int(s))]);
+        ServiceMethod {
+            name: name.into(),
+            id,
+            handler: handler(move |_: Call| {
+                let guard = Ended(ended.clone(), name);
+                async move {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                    std::mem::forget(guard); // it has come to its end by itself
+                    Ok(Value::Null)
+                }
+            }),
+            describe: describe.map(Value::Map),
+        }
+    };
     let service = create_service(vec![
+        slow("endless", 12, Some(0)),
+        slow("short", 13, None),
         echo,
         run("watch", 9),
         run("other", 10),
@@ -137,6 +158,12 @@ async fn setup_limited(time_ms: u64, open: bool, admission: Duration, ask: Durat
     let audit = create_audit_log(AuditOptions::default(), now() * 1000).unwrap();
     let audit = Arc::new(Mutex::new(audit));
     let (a, l) = (access.clone(), audit.clone());
+    let config = RevocationRootConfig {
+        root_id: create_root(&ROOT, Profile::Classic).unwrap().root_id,
+        root_pq_key: None,
+    };
+    let list = create_revocation_store(vec![config], None, HOUR, now()).unwrap();
+    let list = Arc::new(Mutex::new(list));
     let cfg = NodeConfig {
         handshake: handshake(&S2, None),
         accept: AcceptOptions {
@@ -148,6 +175,7 @@ async fn setup_limited(time_ms: u64, open: bool, admission: Duration, ask: Durat
         rpc: Arc::new(move || RpcConfig {
             access: Some(a.clone()),
             audit: Some(l.clone()),
+            revocations: Some(list.clone()),
             ..RpcConfig::default()
         }),
         on_conn: None,
@@ -320,6 +348,59 @@ async fn admission_ends_with_the_last_token() {
     present_tokens(&c, &[fresh]).await.unwrap();
     assert_eq!(echo(&c, "again").await, Ok(Value::Text("again".into())));
     describe(&c).await.unwrap();
+}
+
+/// RE10
+#[tokio::test]
+async fn a_token_that_holds_again_admits() {
+    let x = setup(false, Duration::from_secs(2), HOUR).await;
+    let c = x.dial(&[token(&["echo"], now() + 30 * DAY)]).await;
+    assert_eq!(echo(&c, "a").await, Ok(Value::Text("a".into())));
+    let root = create_root(&ROOT, Profile::Classic).unwrap().root_id;
+    let scope = |max_days: Option<u16>| {
+        let scope = RootScope {
+            prefixes: vec!["".into()],
+            groups: vec![],
+            max_days,
+        };
+        set_root_scope(
+            &mut x.access.authorizer.lock().unwrap(),
+            &root,
+            Some(&scope),
+        );
+    };
+    scope(Some(7)); // as with a clock that is wrong: the token itself stays as it is
+    // the first call after that is already the one that everybody may make (8.8)
+    let args = vec![Value::Bytes(root.clone()), Value::Int(0)];
+    let s = open_stream(&c, METHOD_REVOCATIONS, KIND_OUTPUT, args).await;
+    assert_eq!(stream_result(&s.unwrap()).await, Ok(Value::Int(0)));
+    assert_eq!(x.logged("rejected"), ["admission"]);
+    assert_eq!(code(echo(&c, "b").await), CODE_FORBIDDEN);
+    scope(None);
+    assert_eq!(echo(&c, "c").await, Ok(Value::Text("c".into())));
+    describe(&c).await.unwrap();
+    scope(Some(7)); // and it can be lost again
+    assert_eq!(code(echo(&c, "d").await), CODE_FORBIDDEN);
+}
+
+/// RE11
+#[tokio::test]
+async fn a_call_without_a_limit_ends_with_its_right() {
+    let x = setup(false, Duration::from_secs(2), HOUR).await;
+    let t = token(&["endless", "short"], now() + DAY);
+    let c = x.dial(std::slice::from_ref(&t)).await;
+    let drop_soon = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        x.drop_token(&t);
+    };
+    let (endless, short, _) = tokio::join!(
+        invoke_name(&c, "endless", vec![]),
+        invoke_name(&c, "short", vec![]),
+        drop_soon
+    );
+    assert_eq!(code(endless), CODE_FORBIDDEN);
+    assert_eq!(short, Ok(Value::Null), "with one it runs to its end");
+    assert_eq!(x.stopped(), ["endless"]);
 }
 
 #[tokio::test]

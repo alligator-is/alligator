@@ -5,14 +5,15 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { type Access, createAccess, tokenRefsOf } from "./access.ts";
 import { auditEntries, createAuditLog, type AuditLog } from "./audit.ts";
-import { addToken, authorize, createAuthorizer, revoke, tokenAdmits, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addToken, authorize, createAuthorizer, revoke, setRootScope, tokenAdmits, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { authorityEnd, tokenEndOf } from "./biscuit.ts";
 import { fromHex } from "./bytes.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { KIND } from "./manifest.ts";
+import { KIND, METHOD } from "./manifest.ts";
+import { createRevocationStore } from "./revocations.ts";
 import { attenuateToken, createRoot, inspectToken, issueToken } from "./roots.ts";
-import { closeRpc, CODE, createService, describe, invokeName, isCallError, openStreamName, presentTokens, type RpcConn, serveRpc, streamRecv } from "./rpc.ts";
+import { closeRpc, CODE, createService, describe, invokeName, isCallError, openStream, openStreamName, presentTokens, type RpcConn, serveRpc, streamRecv, streamResult } from "./rpc.ts";
 import { goesOnUndecided } from "./rpc-rights.ts";
 import { connectHello } from "./transport.ts";
 
@@ -38,7 +39,17 @@ function service(ended: string[] = []) {
 			return null;
 		},
 	});
-	return createService([{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }, run("watch", 9), run("other", 10), run("node.conn.hold", 11)]);
+	const slow = (name: string, id: number, timeoutS?: number) => ({
+		name,
+		id,
+		...(timeoutS === undefined ? {} : { describe: { timeoutS } }),
+		handler: (_c: unknown, signal: AbortSignal) =>
+			new Promise<null>((r) => {
+				const t = setTimeout(() => r(null), 400);
+				signal.addEventListener("abort", () => (clearTimeout(t), ended.push(name), r(null)), { once: true });
+			}),
+	});
+	return createService([{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }, slow("endless", 12, 0), slow("short", 13), run("watch", 9), run("other", 10), run("node.conn.hold", 11)]);
 }
 
 type Setup = { a: Access; audit: AuditLog; ended: string[]; dial: (tokens: TokenBundle[]) => Promise<RpcConn> };
@@ -48,7 +59,7 @@ async function setup(t: T, o: { lookMs?: number; askMs?: number; admissionMs?: n
 	const a = createAccess(az, { mode: o.mode, admissionMs: o.admissionMs ?? 2000, lookMs: o.lookMs ?? 20, askMs: o.askMs ?? 3_600_000 });
 	const [audit, ended, conns] = [createAuditLog(), [] as string[], [] as RpcConn[]];
 	const svc = service(ended);
-	const node = serveNode(svc, { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(2) }, failureDelayMs: 0 }, rpc: { access: a, audit }, onConn: (c) => conns.push(c) });
+	const node = serveNode(svc, { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(2) }, failureDelayMs: 0 }, rpc: { access: a, audit, revocations: createRevocationStore([{ rootId: root.rootId }]) }, onConn: (c) => conns.push(c) });
 	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
 	t.after(() => {
 		for (const c of conns) closeRpc(c);
@@ -142,6 +153,39 @@ test("without a token that holds nobody is admitted any more, a new one brings i
 	await presentTokens(c, [fresh]);
 	assert.equal(await invokeName(c, "echo", ["again"]), "again");
 	assert.ok(await describe(c));
+});
+
+test("whose token holds again is admitted again (8.10, RE10)", async (t) => {
+	const x = await setup(t);
+	const c = await x.dial([await token(["echo"])]);
+	assert.equal(await invokeName(c, "echo", ["a"]), "a");
+	const scope = (maxDays?: number) => setRootScope(x.a.authorizer, root.rootId, { prefixes: [""], groups: [], maxDays });
+	scope(7); // as with a clock that is wrong: the token itself stays as it is
+	// the first call after that is already the one that everybody may make (8.8)
+	const s = await openStream(c, METHOD.revocations, KIND.output, [root.rootId, 0]);
+	assert.equal(await streamResult(s), 0);
+	assert.deepEqual(denied(x.audit, "rejected"), ["admission"]);
+	await assert.rejects(invokeName(c, "echo", ["b"]), forbidden);
+	scope();
+	assert.equal(await invokeName(c, "echo", ["c"]), "c");
+	assert.ok(await describe(c));
+	// and it can be lost again
+	scope(7);
+	await assert.rejects(invokeName(c, "echo", ["d"]), forbidden);
+});
+
+test("a call without a maximum duration ends with its right, one with it runs to its end (8.8, RE11)", async (t) => {
+	const x = await setup(t);
+	const tok = await token(["endless", "short"]);
+	const c = await x.dial([tok]);
+	const calls = [invokeName(c, "endless", []), invokeName(c, "short", [])];
+	const done = Promise.allSettled(calls);
+	await new Promise((r) => setTimeout(r, 50));
+	await drop(x.a, tok);
+	const [endless, short] = await done;
+	assert.equal(endless!.status === "rejected" && codeOf(endless!.reason), CODE.forbidden);
+	assert.deepEqual(short, { status: "fulfilled", value: null });
+	assert.deepEqual(x.ended, ["endless"]);
 });
 
 test("an expired token admits nobody (8.10, RE2)", async (t) => {

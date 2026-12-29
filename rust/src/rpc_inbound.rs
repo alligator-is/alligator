@@ -26,7 +26,7 @@ use crate::rpc::{
     mark_received, own_id, rpc_closed, step_done, step_encoded, step_entry, step_locked,
 };
 use crate::rpc_access::{
-    Right, audit_call, guest_from, invite_answer, lapse_admission, lookup_handler, may_fetch,
+    Right, audit_call, check_admission, guest_from, invite_answer, lookup_handler, may_fetch,
     present_answer, refuse_right, revocations_answer, right_to, runs_unadmitted, token_answer,
 };
 use crate::rpc_rights::{RightWatch, is_watched, right_ends, right_now, rights_version};
@@ -249,7 +249,7 @@ pub(crate) fn handle_call(
         send_all(c, l, &[Frame::Error { id, code, message }]);
         true
     };
-    lapse_admission(c);
+    check_admission(c);
     // asked before the lock of the connection; token_answer asks again
     let shown = method == METHOD_TOKEN && may_fetch(c, &args);
     let reject = {
@@ -388,8 +388,15 @@ pub(crate) fn handle_call(
     }
     audit_call(c, &name);
     let name2 = name.clone();
-    let watched =
-        right == Right::Allow && matches!(h, Handler::Stream(..)) && is_watched(c, method, &name);
+    // Maximum duration (PLANUNG LB3): `timeoutS` of the method, otherwise the default of
+    // the node for calls; streams may run long (watch, terminal). Blocked sending (LB4):
+    // only with `timeoutS` of the method, since a reader may pause (video, download).
+    let limit = c.service.timeouts.get(&method).copied();
+    let stream = matches!(h, Handler::Stream(..));
+    let deadline = limit.unwrap_or(if stream { None } else { c.handler_timeout });
+    // a call without a maximum duration as well: nothing else would end it (RE11)
+    let endless = stream || deadline.is_none();
+    let watched = right == Right::Allow && endless && is_watched(c, method, &name);
     let watch = watched.then(|| RightWatch {
         method,
         name: name.clone(),
@@ -412,14 +419,6 @@ pub(crate) fn handle_call(
         d.item_schema = c.service.items.get(&method).cloned();
         d.result_schema = c.service.results.get(&method).cloned();
     }
-    // Maximum duration (PLANUNG LB3): `timeoutS` of the method, otherwise the default of
-    // the node for calls; streams may run long (watch, terminal). Blocked sending (LB4):
-    // only with `timeoutS` of the method, since a reader may pause (video, download).
-    let limit = c.service.timeouts.get(&method).copied();
-    let deadline = limit.unwrap_or(match h {
-        Handler::Stream(..) => None,
-        _ => c.handler_timeout,
-    });
     {
         let mut d = e.data.lock().unwrap();
         d.send_timeout = limit.flatten();
@@ -594,7 +593,7 @@ pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
     let Some((name, Handler::Notify(f))) = c.service.handlers.get(&method).cloned() else {
         return;
     };
-    lapse_admission(c);
+    check_admission(c);
     {
         let st = c.state.lock().unwrap();
         if !st.admitted || st.goaway_sent {

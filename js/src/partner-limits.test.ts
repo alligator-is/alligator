@@ -138,9 +138,9 @@ test("partner: a node asks a stranger for no revocations, and one it admits at o
 	const c = await n.dial([]);
 	await presentTokens(c, [await token(stranger)]);
 	await sleep(100);
-	assert.equal(root.lastPoll, 0);
+	assert.equal(root.asked.size, 0);
 	await presentTokens(c, [await token(partner, "", [mandate()])]);
-	await eventually("both are asked for", () => root.lastPoll > 0 && (n.store.roots.get(toHex(partner.rootId))?.lastPoll ?? 0) > 0);
+	await eventually("both are asked for", () => root.asked.size > 0 && (n.store.roots.get(toHex(partner.rootId))?.asked.size ?? 0) > 0);
 });
 
 test("partner: a node stores of a bundle only what it has checked", async (t) => {

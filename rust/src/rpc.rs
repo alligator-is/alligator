@@ -345,8 +345,6 @@ pub struct RpcInner {
     pub(crate) named: u64,
     /// when it was set up (for 5.2)
     pub(crate) opened: Instant,
-    /// roots the other side does not know, with the time of its answer (8.8)
-    pub(crate) unknown_roots: Mutex<HashMap<Vec<u8>, Instant>>,
     /// tokens of the peer that did not count, for `MAX_REJECTED_TOKENS`
     pub(crate) rejected: std::sync::atomic::AtomicUsize,
     pub remote_hello: Option<Hello>,
@@ -456,7 +454,6 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         initiator: conn.initiator,
         named: conn.named,
         opened: Instant::now(),
-        unknown_roots: Mutex::new(HashMap::new()),
         rejected: Default::default(),
         remote_hello: conn.remote_hello,
         level: conn.level,

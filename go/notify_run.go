@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+// notesAfterEnd: so long after the end of the connection what has arrived is still handled. Then the rest is
+// dropped, for nothing counts it any more (PLANUNG NO6).
+const notesAfterEnd = time.Second
+
 // noteStart starts a handler; the channel closes once the next one may begin.
 type noteStart func() <-chan struct{}
 
@@ -26,8 +30,9 @@ func queueNotify(c *RPCConn, start noteStart) {
 	}
 }
 
-// runNotifies ends with the queue, not with the connection: what has arrived is still handled.
+// runNotifies does not end with the connection: what has arrived is still handled, for a short time.
 func runNotifies(c *RPCConn) {
+	done, late := c.done, (<-chan time.Time)(nil)
 	for {
 		c.mu.Lock()
 		if len(c.noteQueue) == 0 {
@@ -39,8 +44,26 @@ func runNotifies(c *RPCConn) {
 		c.noteQueue[0] = nil
 		c.noteQueue = c.noteQueue[1:]
 		c.mu.Unlock()
-		<-start()
+		for over := start(); over != nil; {
+			select {
+			case <-over:
+				over = nil
+			case <-done:
+				done, late = nil, time.After(notesAfterEnd)
+			case <-late:
+				dropNotifies(c)
+				return
+			}
+		}
 	}
+}
+
+// dropNotifies forgets those that still wait and frees their slots.
+func dropNotifies(c *RPCConn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.notes -= len(c.noteQueue)
+	c.noteQueue, c.noteRuns = nil, false
 }
 
 // startNotify starts the handler. The channel closes and the slot is free at its end or at the

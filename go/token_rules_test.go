@@ -180,12 +180,9 @@ func TestLearnedKeyAsksAtOnce(t *testing.T) { // TK3
 	id, key, _ := OwnRootID(seedOf(7), ProfilePQ)
 	s, _ := NewRevocationStore([]RevocationRootConfig{{RootID: id}}, "", 0, time.Now())
 	r := s.roots[hex.EncodeToString(id)]
-	r.lastPoll = time.Now()
-	if !strings.Contains(r.lastPoll.String(), " m=") {
-		t.Error("the interval is not measured with the monotonic clock")
-	}
+	r.asked["one"] = askedPeer{again: time.Now().Add(time.Hour), counts: true}
 	LearnRootPQKeys(s, func([]byte) []byte { return key })
-	if !r.lastPoll.IsZero() {
+	if len(r.asked) > 0 {
 		t.Error("the last poll could check nothing, but still counts")
 	}
 }
@@ -226,9 +223,9 @@ func TestClockThatWasAhead(t *testing.T) { // TK5
 	wantEqual(t, "file, right again", gapless(open(dir, now)), uint64(0))
 	wantEqual(t, "file, still ahead", gapless(open(dir, ahead)), uint64(2))
 	r := s.roots[hex.EncodeToString(rootID)]
-	r.lastPoll = time.Now()
+	r.asked["one"] = askedPeer{again: time.Now().Add(time.Hour), counts: true}
 	RefetchAfterClock(s, now)
-	wantEqual(t, "asked for again at once", fmt.Sprint(gapless(s), r.lastPoll.IsZero(), r.dropped), "0 true 0")
+	wantEqual(t, "asked for again at once", fmt.Sprint(gapless(s), len(r.asked), r.dropped), "0 0 0")
 	wantEqual(t, "again", add(s, first, now), "ok")
 	wantEqual(t, "gapless again", gapless(s), uint64(1))
 	wantEqual(t, "revoked again", len(RevokedIDs(s)), 1)

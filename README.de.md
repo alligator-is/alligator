@@ -1097,3 +1097,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   mit einer Vollmacht ausstellt, nennt jetzt deren Aussteller und zählt nur bei dessen Knoten, nicht bei denen des Partners. „Alles entziehen“ trifft den Partner als Ganzes,
   auch wenn eine Vollmacht nirgends notiert ist; für einen neuen Anfang braucht er einen neuen Root. Knoten prüfen das Ende eines Tokens selbst, speichern nur, was sie
   geprüft haben, und holen von Fremden nach 16 abgelehnten Tokens keine weiteren. Alte und neue Knoten verstehen sich; alte lehnen Tokens von Partnern ab. SPEC 0.207.
+- Widerrufe kommen zuverlässiger an (RE9 bis RE12, 2026-12-29): Ein Knoten fragt je Root und Viertelstunde bis zu drei verschiedene Peers statt einen; vorher konnte ihm einer allein
+  Widerrufe vorenthalten. Lange Listen kommen in Teilen ganz an. Wessen Token wieder gilt, ist gleich wieder zugelassen, und auch ein Aufruf ohne Höchstdauer endet mit dem
+  Recht. In Go bleibt nach dem Ende einer Verbindung keine Schlange von `NOTIFY`s übrig (NO6). Alte und neue Knoten verstehen sich. SPEC 0.208.

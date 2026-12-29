@@ -70,7 +70,20 @@ func newEndSetup(t *testing.T, open bool, admission, ask time.Duration) *endSetu
 			return nil, nil
 		}}
 	}
+	slow := func(name string, id uint64, describe map[string]any) ServiceMethod {
+		return ServiceMethod{Name: name, ID: id, Describe: describe, Handler: func(ctx context.Context, _ Request) (any, error) {
+			select {
+			case <-ctx.Done():
+				x.mu.Lock()
+				x.ended = append(x.ended, name)
+				x.mu.Unlock()
+			case <-time.After(400 * time.Millisecond):
+			}
+			return nil, nil
+		}}
+	}
 	svc, err := NewService([]ServiceMethod{
+		slow("endless", 12, map[string]any{"timeoutS": 0}), slow("short", 13, nil),
 		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
 		run("watch", 9), run("other", 10), run("node.conn.hold", 11),
 	})
@@ -81,7 +94,9 @@ func newEndSetup(t *testing.T, open bool, admission, ask time.Duration) *endSetu
 		t.Fatal(err)
 	}
 	x.svc = svc
-	x.n = startNode(t, svc, RPCConfig{Access: x.a, Audit: x.audit}, Limits{})
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	list, _ := NewRevocationStore([]RevocationRootConfig{{RootID: rootID}}, "", 0, time.Now())
+	x.n = startNode(t, svc, RPCConfig{Access: x.a, Audit: x.audit, Revocations: list}, Limits{})
 	return x
 }
 
@@ -225,6 +240,70 @@ func TestAdmissionEndsWithLastToken(t *testing.T) {
 	}
 	if _, err := Describe(ctx, c); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTokenThatHoldsAgainAdmits(t *testing.T) { // RE10
+	ctx := context.Background()
+	x := newEndSetup(t, false, 2*time.Second, time.Hour)
+	c := x.dial(t, accessToken(t, clientID(t), "echo"))
+	echo := func(what string) error {
+		v, err := InvokeName(ctx, c, "echo", []any{what})
+		if err == nil && v != what {
+			t.Fatal(v)
+		}
+		return err
+	}
+	if err := echo("a"); err != nil {
+		t.Fatal(err)
+	}
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	scope := func(maxDays int) {
+		SetRootScope(x.a.Authorizer, rootID, &RootScope{Prefixes: []string{""}, MaxDays: maxDays})
+	}
+	scope(1) // as with a clock that is wrong: the token itself stays as it is
+	// the first call after that is already the one that everybody may make (8.8)
+	s, err := OpenStream(ctx, c, MethodRevocations, KindOutput, []any{rootID, uint64(0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := StreamResult(ctx, s); err != nil || v != uint64(0) {
+		t.Fatal(v, err)
+	}
+	if d := x.logged("rejected"); !slices.Equal(d, []string{"admission"}) {
+		t.Fatal(d)
+	}
+	wantForbidden(t, "without a token", echo("b"))
+	scope(0)
+	if err := echo("c"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Describe(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	scope(1) // and it can be lost again
+	wantForbidden(t, "lost again", echo("d"))
+}
+
+func TestCallWithoutLimitEndsWithRight(t *testing.T) { // RE11
+	ctx := context.Background()
+	x := newEndSetup(t, false, 2*time.Second, time.Hour)
+	tok := accessToken(t, clientID(t), "endless", "short")
+	c := x.dial(t, tok)
+	var wg sync.WaitGroup
+	var errs [2]error
+	for i, name := range []string{"endless", "short"} {
+		wg.Go(func() { _, errs[i] = InvokeName(ctx, c, name, nil) })
+	}
+	time.Sleep(50 * time.Millisecond)
+	x.drop(t, tok)
+	wg.Wait()
+	wantForbidden(t, "without a maximum duration", errs[0])
+	if errs[1] != nil {
+		t.Error("with one it runs to its end:", errs[1])
+	}
+	if e := x.stopped(); !slices.Equal(e, []string{"endless"}) {
+		t.Error(e)
 	}
 }
 

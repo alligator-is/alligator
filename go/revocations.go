@@ -29,7 +29,11 @@ const (
 	// clockSlack: the clock may go back by this much before deleted entries are fetched again (SPEC
 	// 8.8, 9.5).
 	clockSlack = 5 * time.Minute
-	// MaxRevocationsPerPoll: a poll accepts at most this many entries.
+	// RevocationPeers: so many different peers have to answer per root and interval: one alone could keep an
+	// entry back (SPEC 8.8, PLANUNG RE9).
+	RevocationPeers = 3
+	// MaxRevocationsPerPoll: a poll accepts at most this many entries, the next one goes on where this one was
+	// cut off (SPEC 8.8, 9.2).
 	MaxRevocationsPerPoll = 10_000
 )
 
@@ -173,6 +177,15 @@ type revEntry struct {
 	r     Revocation
 }
 
+// askedPeer: what a poll of a peer has brought. It is not asked again before again (from time.Now, measured
+// with its monotonic part). counts: it has answered in full. from: its answer was cut off after this seq, the
+// next one begins there (PLANUNG RE12).
+type askedPeer struct {
+	again  time.Time
+	counts bool
+	from   uint64
+}
+
 type revRoot struct {
 	id, pqKey []byte
 	maxSeq    uint64
@@ -185,9 +198,11 @@ type revRoot struct {
 	// dropped: the latest time by the own clock (Unix, s) at which an entry was deleted or left out
 	// as expired; 0 = never (8.8, PLANUNG TK5).
 	dropped uint64
-	// lastPoll: from time.Now, so that intervals are measured with its monotonic part; zero = ask at once.
-	lastPoll time.Time
-	polling  bool
+	// asked: who was asked last and what came of it, by peer: a connection is quickly a new one (PLANUNG RE9).
+	asked map[PeerID]askedPeer
+	// round goes up when everybody is to be asked again: the answer to a poll from before says nothing about that.
+	round   uint64
+	polling bool
 	// pending: entries from the file of a pq root while its ML-DSA key is missing
 	// (11.4); they are checked as soon as it is known. Until then the file stays as it is.
 	pending        [][]byte
@@ -202,7 +217,27 @@ type revRoot struct {
 const MaxPartnerRevocations = 10_000
 
 func newRevRoot(r RevocationRootConfig) *revRoot {
-	return &revRoot{id: bytes.Clone(r.RootID), pqKey: r.RootPQKey, entries: map[uint64]revEntry{}, seen: map[uint64]bool{}}
+	return &revRoot{id: bytes.Clone(r.RootID), pqKey: r.RootPQKey, entries: map[uint64]revEntry{}, seen: map[uint64]bool{}, asked: map[PeerID]askedPeer{}}
+}
+
+// askAgain: everybody is to be asked about the root again, whatever they have said before.
+func (r *revRoot) askAgain() {
+	clear(r.asked)
+	r.round++
+}
+
+// due: is the peer to be asked about the root now (8.8)? Not if it was asked lately, or if enough others have
+// answered.
+func (r *revRoot) due(peer PeerID, now time.Time, poll time.Duration) bool {
+	answered := 0
+	for p, a := range r.asked {
+		if now.Sub(a.again) >= poll {
+			delete(r.asked, p)
+		} else if a.counts && now.Before(a.again) {
+			answered++
+		}
+	}
+	return answered < RevocationPeers && !now.Before(r.asked[peer].again)
 }
 
 // advance raises gapless as far as the seqs above it are known without gaps.
@@ -243,7 +278,7 @@ func RefetchAfterClock(s *RevocationStore, now time.Time) {
 		}
 		root.dropped, root.gapless, root.pendingGapless = 0, 0, 0
 		clear(root.seen)
-		root.lastPoll = time.Time{}
+		root.askAgain()
 		root.advance()
 		s.save(root)
 	}
@@ -260,6 +295,7 @@ type RevocationStore struct {
 	dir      string
 	pollMs   time.Duration
 	answerMs time.Duration // for the whole answer to one poll (RevocationAnswer)
+	perPoll  int           // entries one poll takes (MaxRevocationsPerPoll)
 	roots    map[string]*revRoot
 	// KeysDir: write learned ML-DSA keys there as <root-id hex>.pq (11.4);
 	// empty = do not store.
@@ -288,7 +324,7 @@ func NewRevocationStore(roots []RevocationRootConfig, dir string, poll time.Dura
 	if poll <= 0 {
 		poll = RevocationPoll
 	}
-	s := &RevocationStore{dir: dir, pollMs: poll, answerMs: RevocationAnswer, roots: map[string]*revRoot{}}
+	s := &RevocationStore{dir: dir, pollMs: poll, answerMs: RevocationAnswer, perPoll: MaxRevocationsPerPoll, roots: map[string]*revRoot{}}
 	for _, r := range roots {
 		s.roots[hex.EncodeToString(r.RootID)] = newRevRoot(r)
 	}
@@ -617,6 +653,11 @@ func revocationsAnswer(ctx context.Context, c *RPCConn, args []any, out func(any
 	return maxSeq, nil
 }
 
+// look: how often a connection looks what is due.
+func (s *RevocationStore) look() time.Duration {
+	return min(max(s.pollMs/4, 50*time.Millisecond), time.Minute)
+}
+
 // startRevocationPoll polls at start and then regularly (each root waits at most
 // about one interval, across all connections).
 func startRevocationPoll(c *RPCConn) {
@@ -624,7 +665,7 @@ func startRevocationPoll(c *RPCConn) {
 	if s == nil {
 		return
 	}
-	tick := min(max(s.pollMs/4, 50*time.Millisecond), time.Minute)
+	tick := s.look()
 	go func() {
 		PollRevocations(context.Background(), c, false)
 		t := time.NewTicker(tick)
@@ -658,7 +699,7 @@ func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) []Rev
 			continue
 		}
 		r.pqKey = k
-		r.lastPoll = time.Time{} // until now no entry of it could be checked: ask at once (8.8)
+		r.askAgain() // until now no entry of it could be checked: ask at once (8.8)
 		if s.KeysDir != "" {
 			_ = writeAtomic(filepath.Join(s.KeysDir, hex.EncodeToString(r.id)+".pq"), k)
 		}
@@ -686,11 +727,9 @@ func pollSoon(c *RPCConn) {
 	}
 }
 
-// PollRevocations polls the other side for new revocations, for every root whose last
-// poll (across all connections) was at least one interval ago, or immediately with force.
-// A side that does not know a root is asked for it again only after one interval, other
-// connections at once: otherwise a root nobody knows costs messages on every connection
-// every minute. The same for one whose answer was useless (PLANUNG TK3).
+// PollRevocations polls the other side for new revocations, for every root for which that is
+// due, or immediately with force. Due: this peer was not asked within the interval, and fewer than
+// three others have answered in that time (PLANUNG RE9).
 // New entries go into the store and into the authorizer. Returns their number.
 func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 	return pollRevocations(ctx, c, force, nil)
@@ -741,87 +780,94 @@ func pollRevocations(ctx context.Context, c *RPCConn, force bool, only []byte) i
 		}
 		s.mu.Lock()
 		now := time.Now()
-		useless, asked := c.unknownRoots[string(root.id)]
 		if root.polling && only != nil {
 			since := root.gapless
 			s.mu.Unlock()
-			added, _ := pollRoot(ctx, c, s, root.id, since)
+			added, _, _ := pollRoot(ctx, c, s, root.id, since)
 			revoked(added)
 			continue
 		}
-		if root.polling || (!force && (now.Sub(root.lastPoll) < s.pollMs || asked && now.Sub(useless) < s.pollMs)) {
+		if root.polling || (!force && !root.due(c.Peer, now, s.pollMs)) {
 			s.mu.Unlock()
 			continue
 		}
 		root.polling = true
-		prev := root.lastPoll
-		root.lastPoll = now
-		since := root.gapless // from the highest gapless seq: this way a gap gets filled
+		round := root.round
+		since := max(root.gapless, root.asked[c.Peer].from) // from the highest gapless seq: this way a gap gets filled
 		s.mu.Unlock()
-		added, answer := pollRoot(ctx, c, s, root.id, since)
+		added, answer, last := pollRoot(ctx, c, s, root.id, since)
 		// The authorizer learns them now: the poll of the next root may take long (PLANUNG TK3).
 		revoked(added)
 		s.mu.Lock()
 		root.polling = false
-		if answer != "counts" && root.lastPoll.Equal(now) { // otherwise it is to be asked again anyway
-			root.lastPoll = prev // another connection may try right away
-		}
-		if answer == "unknown" || answer == "useless" && len(added) == 0 {
-			if c.unknownRoots == nil {
-				c.unknownRoots = map[string]time.Time{}
+		if root.round == round { // otherwise everybody is to be asked again since then
+			// Whoever has nothing to say is left alone for the interval, others may be asked right away.
+			a := askedPeer{again: time.Now().Add(s.pollMs)}
+			switch {
+			case answer == "counts":
+				a = askedPeer{again: now.Add(s.pollMs), counts: true}
+			case answer == "cut":
+				a = askedPeer{again: time.Now().Add(s.look() / 2), from: last}
+			case answer == "failed", answer == "useless" && len(added) > 0:
+				a.again = time.Now().Add(s.look() / 2)
 			}
-			c.unknownRoots[string(root.id)] = time.Now()
+			root.asked[c.Peer] = a
 		}
 		s.mu.Unlock()
 	}
 	return count
 }
 
-// pollRoot reads one answer to $revocations and gives the new entries, also when the answer
-// ends early. counts: as a poll of this root; unknown: the other side does not know the root; useless:
-// not there in time or with an invalid entry; failed: any other error. 404 counts: the other side does
-// not offer $revocations.
-func pollRoot(ctx context.Context, c *RPCConn, s *RevocationStore, rootID []byte, since uint64) (added []Revocation, answer string) {
+// pollRoot reads one answer to $revocations from since on and gives the new entries, also when the answer
+// ends early. counts: complete; unknown: the other side does not know the root or does not offer
+// $revocations; useless: not there in time, or an entry that is invalid or not in order; cut: cut off after the
+// seq last, for one poll takes only so many entries; failed: any other error.
+func pollRoot(ctx context.Context, c *RPCConn, s *RevocationStore, rootID []byte, since uint64) (added []Revocation, answer string, last uint64) {
 	limit, cancel := context.WithTimeout(ctx, s.answerMs)
 	defer cancel()
+	last = since
 	failed := func(err error) string {
 		var ce *CallError
 		switch {
 		case limit.Err() != nil && ctx.Err() == nil:
 			return "useless"
 		case errors.As(err, &ce) && ce.Code == CodeNotFound:
-			return "counts"
+			return "unknown"
 		}
 		return "failed"
 	}
 	st, err := OpenStream(limit, c, MethodRevocations, KindOutput, []any{rootID, since})
 	if err != nil {
-		return nil, failed(err)
+		return nil, failed(err), last
 	}
 	n := 0
 	for v, err := range Items(limit, st) {
 		if err != nil {
-			return added, failed(err)
+			return added, failed(err), last
 		}
-		if n++; n > MaxRevocationsPerPoll {
-			return added, "counts" // leaving the loop cancels the call
+		if n++; n > s.perPoll {
+			return added, "cut", last // leaving the loop cancels the call
 		}
 		entry, _ := v.([]byte)
-		switch res, r := AddRevocation(s, entry, time.Now()); res {
-		case "ok":
+		res, r := AddRevocation(s, entry, time.Now())
+		if res == "ok" {
 			added = append(added, r)
-		case "full":
-			return added, "counts"
-		case "invalid":
-			return added, "useless" // a node stores only what it has verified
+		}
+		// a node stores only what it has verified, and gives it in order: whoever repeats an entry would never end
+		if res == "invalid" || res == "root" || r.Seq <= last {
+			return added, "useless", last
+		}
+		last = r.Seq
+		if res == "full" {
+			return added, "counts", last
 		}
 	}
 	res, err := StreamResult(limit, st)
 	if err != nil {
-		return added, failed(err)
+		return added, failed(err), last
 	}
 	if res == nil {
-		return added, "unknown"
+		return added, "unknown", last
 	}
-	return added, "counts"
+	return added, "counts", last
 }

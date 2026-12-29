@@ -202,7 +202,7 @@ func TestPartnerAsksNoStranger(t *testing.T) {
 		x.store.mu.Lock()
 		defer x.store.mu.Unlock()
 		r := x.store.roots[hex.EncodeToString(partnerRoot(t, seed).ID)]
-		return r != nil && !r.lastPoll.IsZero()
+		return r != nil && len(r.asked) > 0
 	}
 	c := x.dialAll(t)
 	if err := PresentTokens(context.Background(), c, []TokenBundle{limitsToken(t, 66, "")}); err != nil {

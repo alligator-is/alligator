@@ -804,8 +804,11 @@ const STORES: &[(&str, &str)] = &[
         "renewals_ring.keys",
         "the keys of the network, only while the ring is put in order",
     ),
+    (
+        "revocations.asked",
+        "who was asked for revocations lately, at most two intervals (30 min)",
+    ),
     ("revocations.roots", "revocations"),
-    ("rpc.unknown_roots", CONN),
     ("rpc.own", "the own tokens"),
     (
         "rpc.shown",

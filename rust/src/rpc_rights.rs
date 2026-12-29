@@ -10,7 +10,7 @@ use crate::cbor::Value;
 use crate::manifest::FIRST_APP_METHOD_ID;
 use crate::rpc::RpcConn;
 use crate::rpc_access::{
-    Right, audit_conn, lapse_admission, right_to, right_to_load, runs_unadmitted,
+    Right, audit_conn, check_admission, right_to, right_to_load, runs_unadmitted,
 };
 
 /// How often a node looks whether something has changed (as in 12.6).
@@ -85,7 +85,7 @@ pub(crate) async fn right_ends(c: &RpcConn, watch: Option<RightWatch>) {
         if seen == known && asked.elapsed() < a.ask {
             continue;
         }
-        lapse_admission(c);
+        check_admission(c);
         let open = c.state.lock().unwrap().admitted || runs_unadmitted(c, w.method);
         let right = if open {
             right_now(c, w.method, &w.name, w.kind, &w.args)

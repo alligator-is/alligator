@@ -20,6 +20,9 @@ pub const REVOCATION_ANSWER: Duration = Duration::from_secs(30);
 const CLOCK_SLACK: u64 = 300;
 /// A poll accepts at most this many entries.
 pub const MAX_REVOCATIONS_PER_POLL: usize = 10_000;
+/// So many different peers have to answer per root and interval: one alone could keep an entry back (SPEC 8.8,
+/// PLANUNG RE9).
+pub const REVOCATION_PEERS: usize = 3;
 /// Limit as in JS (`Number.MAX_SAFE_INTEGER`), so that all three decide the same.
 const MAX_UINT: i128 = (1 << 53) - 1;
 
@@ -183,7 +186,7 @@ pub fn learn_root_pq_keys(
             let _ = crate::node::write_atomic(&d.join(format!("{}.pq", hex(&r.id))), &k);
         }
         r.pq_key = Some(k);
-        r.last_poll = None; // until now no entry of it could be checked: ask at once (8.8)
+        r.ask_again(); // until now no entry of it could be checked: ask at once (8.8)
         r.max_seq = r.max_seq.max(r.pending_max);
         r.gapless = r.gapless.max(r.pending_gapless);
         for e in std::mem::take(&mut r.pending) {
@@ -233,6 +236,17 @@ pub struct RevocationRootConfig {
     pub root_pq_key: Option<Vec<u8>>,
 }
 
+/// What a poll of a peer has brought.
+#[derive(Clone, Copy)]
+pub(crate) struct AskedPeer {
+    /// Not asked again before.
+    pub(crate) again: Instant,
+    /// It has answered in full.
+    pub(crate) counts: bool,
+    /// Its answer was cut off after this `seq`, the next one begins there (PLANUNG RE12); 0 = no.
+    pub(crate) from: u64,
+}
+
 pub(crate) struct RevRoot {
     pub(crate) id: Vec<u8>,
     pq_key: Option<Vec<u8>>,
@@ -246,7 +260,10 @@ pub(crate) struct RevRoot {
     /// The latest time by the own clock (s) at which an entry was deleted or left out as expired;
     /// 0 = never (8.8).
     dropped: u64,
-    pub(crate) last_poll: Option<Instant>,
+    /// Who was asked last and what came of it, by peer: a connection is quickly a new one (PLANUNG RE9).
+    pub(crate) asked: HashMap<Vec<u8>, AskedPeer>,
+    /// Goes up when everybody is to be asked again: the answer to a poll from before says nothing about that.
+    pub(crate) round: u64,
     pub(crate) polling: bool,
     /// Entries from the file of a pq root while its ML-DSA key is missing (11.4);
     /// they are checked as soon as it is known. Until then the file stays as it is.
@@ -282,9 +299,30 @@ impl RevRoot {
         self.dropped = self.dropped.max(now_secs.max(0) as u64);
     }
 
+    /// Everybody is to be asked about the root again, whatever they have said before.
+    fn ask_again(&mut self) {
+        self.asked.clear();
+        self.round += 1;
+    }
+
+    /// Is `peer` to be asked about the root now (8.8)? Not if it was asked lately, or if enough others have
+    /// answered.
+    pub(crate) fn due(&mut self, peer: &[u8], now: Instant, poll: Duration) -> bool {
+        self.asked.retain(|_, a| now < a.again + poll);
+        let answered = self.asked.values().filter(|a| a.counts && now < a.again);
+        answered.count() < REVOCATION_PEERS && self.asked.get(peer).is_none_or(|a| now >= a.again)
+    }
+
     /// pq root without ML-DSA key: its revocations cannot be checked.
     fn waits_for_key(&self) -> bool {
         self.pq_key.is_none() && root_id_profile(&self.id) == "pq"
+    }
+}
+
+impl RevocationStore {
+    /// How often a connection looks what is due.
+    pub(crate) fn look(&self) -> Duration {
+        (self.poll / 4).clamp(Duration::from_millis(50), Duration::from_secs(60))
     }
 }
 
@@ -294,6 +332,8 @@ pub struct RevocationStore {
     pub(crate) poll: Duration,
     /// Time for the whole answer to one poll of a root, `REVOCATION_ANSWER`.
     pub answer: Duration,
+    /// Entries one poll takes, [`MAX_REVOCATIONS_PER_POLL`].
+    pub per_poll: usize,
     pub(crate) roots: HashMap<Vec<u8>, RevRoot>,
     /// Write learned ML-DSA keys there as `<root-id hex>.pq` (11.4).
     pub keys_dir: Option<PathBuf>,
@@ -336,7 +376,7 @@ pub fn refetch_after_clock(s: &mut RevocationStore, now_secs: i64) {
         root.gapless = 0;
         root.pending_gapless = 0;
         root.seen.clear();
-        root.last_poll = None;
+        root.ask_again();
         root.advance();
         save(&s.dir, root);
     }
@@ -353,6 +393,7 @@ pub fn create_revocation_store(
         dir,
         poll,
         answer: REVOCATION_ANSWER,
+        per_poll: MAX_REVOCATIONS_PER_POLL,
         roots: HashMap::new(),
         keys_dir: None,
     };
@@ -392,7 +433,8 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
         seen: Default::default(),
         entries: HashMap::new(),
         dropped: 0,
-        last_poll: None,
+        asked: HashMap::new(),
+        round: 0,
         polling: false,
         pending: Vec::new(),
         pending_max: 0,
@@ -743,5 +785,30 @@ mod tests {
         assert_eq!(add(&mut s, &broken), "expired");
         assert_eq!(add(&mut s, &broken), "full", "it is remembered");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Whom a node asks again, and how long it remembers that (RE9).
+    #[test]
+    fn who_is_due() {
+        let config = RevocationRootConfig {
+            root_id: vec![0xed, 1],
+            root_pq_key: None,
+        };
+        let (mut r, now, poll) = (load_root(&None, config, 0), Instant::now(), REVOCATION_POLL);
+        let asked = |after: Duration, counts: bool| AskedPeer {
+            again: now + after,
+            counts,
+            from: 0,
+        };
+        r.asked.insert(vec![1], asked(poll, true));
+        r.asked.insert(vec![2], asked(poll, true));
+        r.asked.insert(vec![3], asked(poll, false));
+        assert!(!r.due(&[1], now, poll) && !r.due(&[3], now, poll));
+        assert!(r.due(&[9], now, poll), "two are not enough");
+        r.asked.insert(vec![4], asked(poll, true));
+        assert!(!r.due(&[9], now, poll));
+        assert!(r.due(&[9], now + poll, poll) && r.asked.len() == 4);
+        assert!(r.due(&[9], now + 2 * poll, poll));
+        assert!(r.asked.is_empty(), "nobody stays for ever");
     }
 }

@@ -149,9 +149,9 @@ test("a clock that was ahead: the entries come again (TK5)", (t) => {
 	assert.equal(revocationsGapless(createRevocationStore(roots, { dir, now }), root.rootId), 0);
 	assert.equal(revocationsGapless(createRevocationStore(roots, { dir, now: ahead }), root.rootId), 2);
 	const r = s.roots.values().next().value!;
-	r.lastPoll = 1;
+	r.asked.set("01", { again: Infinity, counts: true });
 	refetchAfterClock(s, now);
-	assert.deepEqual([revocationsGapless(s, root.rootId), r.lastPoll, r.dropped], [0, 0, 0], "asked for again at once");
+	assert.deepEqual([revocationsGapless(s, root.rootId), r.asked.size, r.dropped], [0, 0, 0], "asked for again at once");
 	assert.equal(addRevocation(s, entry, now).result, "ok");
 	assert.equal(revocationsGapless(s, root.rootId), 1);
 	assert.equal(revokedIds(s).length, 1);

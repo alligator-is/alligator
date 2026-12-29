@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.207)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.208)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3222,7 +3222,8 @@ spätere Version geplant.
   läuft der Stream weiter, und der Knoten fragt beim nächsten Nachsehen wieder, aber höchstens zweimal in Folge (seit 0.205,
   PLANUNG RE8): Bleibt auch die dritte Prüfung ohne Entscheidung, endet der Stream ebenso, im Audit-Log als `busy`. Denn wie
   lange eine Prüfung dauert, bestimmen auch die Tokens des Aufrufers. Ein Aufruf ohne Stream läuft zu Ende; ihn
-  begrenzt die Höchstdauer (4). Die Port-Weiterleitung prüft selbst (12.6). Methoden des Protokolls (`$…`) und Aufrufe über
+  begrenzt die Höchstdauer (4). Hat er keine (`timeoutS` oder `limits.handlerTimeoutS` 0), prüft der Knoten auch ihn nach
+  (seit 0.208, PLANUNG RE11). Die Port-Weiterleitung prüft selbst (12.6). Methoden des Protokolls (`$…`) und Aufrufe über
   den lokalen Transport sind nicht betroffen.
 - Löscht der Speicher einen Eintrag nach `until`, vergisst auch der Authorizer dessen
   Revocation-ID (das Token ist ohnehin abgelaufen). So wächst auch die Menge der
@@ -3235,21 +3236,27 @@ spätere Version geplant.
   ohne Items mit `null` (nicht 404, die Methode gibt es). Daran sieht der Fragende,
   dass er einen anderen Peer fragen muss.
 - Ein Knoten SOLL für jeden konfigurierten Root und jeden Partner mit Vollmacht (8.13) mindestens alle 15 min neue Einträge
-  bei einem Peer abfragen, der diesen Root ebenfalls kennt, und sie an Peers
-  weitergeben, die danach fragen. Das Intervall gilt **pro Root, nicht pro
-  Verbindung**: Ist die letzte Abfrage über irgendeine Verbindung jünger, fragt er
-  nicht erneut. Gefragt wird ab der lückenlosen `seq` (`since`), so kommen fehlende
-  Einträge nach. Ergebnis `null` oder ein
-  Fehler zählen nicht als Abfrage (eine andere Verbindung darf gleich fragen),
-  `ERROR 404` schon. Nach `null` fragt er dieselbe Verbindung nach diesem Root erst nach dem
-  Intervall wieder (seit 0.120), sonst kostete ein Root, den die Gegenseite nicht kennt, jede
-  Minute Nachrichten. Eine Abfrage nimmt höchstens 10 000 Einträge an (9.2).
+  bei Peers abfragen, die diesen Root ebenfalls kennen, und sie an Peers
+  weitergeben, die danach fragen. Gefragt wird ab der lückenlosen `seq` (`since`), so kommen fehlende
+  Einträge nach.
+- **Bis zu drei verschiedene Peers** (seit 0.208, PLANUNG RE9): Eine Antwort zählt nur für den Peer, der sie gab; ihn
+  fragt der Knoten nach diesem Root erst nach dem Intervall wieder, auch über eine neue Verbindung. Haben im Intervall drei
+  verschiedene ganz geantwortet, fragt er niemanden sonst. Vorher galt eine Antwort für alle: Ein einziger Peer, der schnell
+  „nichts Neues“ sagt, konnte dem Knoten Widerrufe vorenthalten. Ergebnis `null` (Root unbekannt) und `ERROR 404` zählen
+  nicht zu den dreien, auch diesen Peer fragt der Knoten aber erst nach dem Intervall wieder. Nach einem anderen Fehler
+  darf er ihn nach etwa einer halben Minute wieder fragen, andere gleich. Drei Peers, die sich absprechen, können
+  Widerrufe weiterhin zurückhalten.
+- **Eine lange Liste kommt in Teilen** (seit 0.208, PLANUNG RE12): Eine Abfrage nimmt höchstens 10 000 Einträge an (9.2).
+  Sind es mehr, bricht der Knoten sie ab und fragt denselben Peer beim nächsten Nachsehen nach dem letzten Eintrag weiter, den er
+  bekam. Vorher begann er an einer Lücke immer wieder von vorn und sah das Ende nie. Eine Lücke bleibt, wenn Einträge
+  abgelaufen sind, bevor der Knoten dazukam; er bekommt die Einträge darüber dann bei jeder Abfrage noch einmal. Die Einträge
+  einer Antwort MÜSSEN aufsteigen; kommt einer nicht nach dem vorigen, bricht der Knoten ab wie bei `invalid`.
 - **Wen der Knoten fragt** (seit 0.207): nur Peers, die er selbst angerufen hat oder die die Bedingung der Zulassung erfüllen
   (8.10), auch im offenen Modus. Wer danach eine von beiden erfüllt, etwa mit einem neuen Token, wird gleich gefragt.
 - **Eine Abfrage hält keine andere auf** (seit 0.161): Solange eine läuft, fragt der Knoten zu diesem Root niemanden
   sonst. Darum MUSS sie enden: Ist die Antwort nach 30 s nicht ganz da oder ist ein Eintrag ungültig (`invalid`),
   bricht der Knoten sie ab. Das zählt nicht als Abfrage, eine andere Verbindung darf gleich fragen; dieselbe fragt er
-  nach diesem Root erst nach dem Intervall wieder, außer sie hat bis dahin neue Einträge geliefert. Sonst könnte der
+  nach diesem Root erst nach dem Intervall wieder (seit 0.208 denselben Peer), außer sie hat bis dahin neue Einträge geliefert. Sonst könnte der
   Inhaber eines widerrufenen Tokens verhindern, dass der Knoten je davon erfährt: Er antwortet einfach nie. Neue
   Einträge gehen gleich nach der Abfrage eines Roots in den Authorizer, nicht erst nach der aller Roots.
 - **Die Uhr ging vor** (seit 0.161): Löscht der Knoten einen Eintrag nach `until`, oder nimmt er ihn als `expired`
@@ -3352,7 +3359,8 @@ Beschreibungen ausspähen kann.
   verwirft der Knoten still. `$token`, `$present`, `$ping`, `$invite` und `$revocations` gehen weiter, das letzte, weil
   Widerrufe sich bis zu jedem verbreiten sollen (8.8). Die Verbindung bleibt offen, denn der
   Knoten kann über sie selbst Aufrufe laufen haben; ohne Aufrufe endet sie nach der Leerlaufzeit (9.2). Legt der Peer mit
-  `$present` ein gültiges Token vor, ist er wieder zugelassen. Im Audit-Log steht `rejected` mit `admission`, einmal je
+  `$present` ein gültiges Token vor, ist er wieder zugelassen. Ebenso, wenn ein bekanntes Token von ihm wieder gilt (seit
+  0.208, PLANUNG RE10), etwa weil die Uhr des Knotens falsch ging (9.5): Auch das prüft der Knoten vor jedem Aufruf. Im Audit-Log steht `rejected` mit `admission`, einmal je
   Verlust (9.3).
 - Ein Peer, der nur widerrufene Tokens oder Tokens unbekannter Roots vorlegt, wird nie
   zugelassen. Nach der Frist schließt der Knoten die Verbindung; seine zurückgestellten
@@ -3701,7 +3709,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | zu lange Prüfungen pro Peer (seit 0.150) | 8 pro Sekunde (festes Fenster ab der ersten) und zusammen höchstens ein Viertel der Zeit (seit 0.151): Haben sie 250 ms gedauert, beginnt keine mehr, und das Fenster ist viermal so lang wie ihre Dauer, mindestens 1 s. Zu dieser Dauer zählt seit 0.161 auch jede Entscheidung, die mindestens ein Fünftel der Zeitgrenze (1 ms) dauert, über alle Tokens des Peers | bis zum Ende des Fensters keine neue Auswertung für diesen Peer: jede gilt als zu lange geprüft. Gespeicherte Entscheidungen gelten weiter |
 | Token-Cache | 10 000 Einträge | am längsten nicht benutzten verdrängen |
 | Widerrufe je Partner (8.13, seit 0.204) | 10 000 | Eintrag nicht aufnehmen (`full`) |
-| Einträge pro Abfrage von `$revocations` (8.8) | 10 000 | Abfrage abbrechen, beim nächsten Intervall weiter |
+| Einträge pro Abfrage von `$revocations` (8.8) | 10 000 | Abfrage abbrechen, beim nächsten Nachsehen dort weiter (seit 0.208) |
 | Dauer einer Abfrage von `$revocations`, je Root (8.8, seit 0.161) | 30 s | Abfrage abbrechen, eine andere Verbindung fragen |
 | Manifest-Cache | 1 000 Einträge und 8 MB, je Methode 64 Byte und ihr Name (seit 0.184) | am längsten nicht benutzten verdrängen |
 | Adress-Record | 16 Adressen, 1 KB (ohne `static-ek`) | Record verwerfen |
@@ -5812,6 +5820,7 @@ konfiguriert werden:
 | Mainline-DHT (seit 0.142) | Kontakte: `mainline.cache` 7 Tage nach der letzten Antwort, in der Tabelle, solange sie antworten. Den eigenen Eintrag halten fremde Knoten etwa 2 h nach dem letzten Veröffentlichen; zurückholen lässt er sich nicht (2.5) |
 | Cache statischer ML-KEM-Schlüssel | 90 Tage nach der letzten Verbindung |
 | Widerrufe | bis zum Feld `until` des Eintrags (8.8) |
+| Wen der Knoten nach Widerrufen gefragt hat (seit 0.208) | höchstens zwei Intervalle (30 min); nur im Arbeitsspeicher |
 | Relay | keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs |
 | Lastmeldungen | werden nicht gespeichert |
 | Manifeste | ohne Frist (keine Personendaten) |

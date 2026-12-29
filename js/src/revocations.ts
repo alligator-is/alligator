@@ -27,6 +27,10 @@ import { installRpcParts } from "./rpc.ts";
 export const REVOCATION_POLL_MS = 15 * 60_000;
 /** The whole answer to one poll of a root has to be there after this time (SPEC 8.8, PLANUNG TK3). */
 export const REVOCATION_ANSWER_MS = 30_000;
+/** So many different peers have to answer per root and interval: one alone could keep an entry back (SPEC 8.8, PLANUNG RE9). */
+export const REVOCATION_PEERS = 3;
+/** At most this many entries are accepted per poll; the next one goes on where this one was cut off (SPEC 8.8, 9.2). */
+export const MAX_REVOCATIONS_PER_POLL = 10_000;
 /** The clock may go back by this much before deleted entries are fetched again (SPEC 8.8, 9.5). */
 const CLOCK_SLACK_S = 300;
 
@@ -44,6 +48,12 @@ export type RevocationResult = "ok" | "known" | "conflict" | "expired" | "root" 
 export const MAX_PARTNER_REVOCATIONS = 10_000;
 
 /**
+ * What a poll of a peer has brought: not asked again before `again` (ms, monotonic). `counts`: it has answered in
+ * full. `from`: its answer was cut off after this `seq`, the next one begins there (PLANUNG RE12).
+ */
+export type AskedPeer = { again: number; counts: boolean; from?: number };
+
+/**
  * Revocation state of one root: its ID and ML-DSA key, the highest `seq` seen, the gapless
  * `seq` for the next poll, the stored entries and the polling state.
  */
@@ -59,8 +69,10 @@ export type RevocationRoot = {
 	entries: Map<number, { entry: Uint8Array; r: Revocation }>;
 	/** the latest time by the own clock (s) at which an entry was deleted or left out as expired; 0 = never (8.8) */
 	dropped: number;
-	/** last started poll (ms, monotonic), so polling happens at most once per interval */
-	lastPoll: number;
+	/** Who was asked last and what came of it, by peer ID in hex: by peer, for a connection is quickly a new one (PLANUNG RE9). */
+	asked: Map<string, AskedPeer>;
+	/** goes up when everybody is to be asked again: the answer to a poll from before says nothing about that */
+	round: number;
 	polling: boolean;
 	/**
 	 * Entries from the file of a pq root while its ML-DSA key is missing (11.4); they
@@ -73,12 +85,13 @@ export type RevocationRoot = {
 
 /**
  * Store of revocations per root (key: root ID hex), optionally with a directory for the
- * files, the poll interval and the time for one answer in ms.
+ * files, the poll interval and the time for one answer in ms, and how many entries one poll takes.
  */
 export type RevocationStore = {
 	dir?: string;
 	pollMs: number;
 	answerMs: number;
+	perPoll: number;
 	roots: Map<string, RevocationRoot>;
 	/** write learned ML-DSA keys there as `<root-id hex>.pq` (11.4) */
 	keysDir?: string;
@@ -124,7 +137,7 @@ export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) 
 		const k = keyOf(root.rootId);
 		if (!k || !rootPqKeyMatches(root.rootId, k)) continue;
 		root.rootPqKey = k;
-		root.lastPoll = 0; // until now no entry of it could be verified: ask at once (8.8)
+		askAgain(root); // until now no entry of it could be verified: ask at once (8.8)
 		if (s.keysDir) {
 			mkdirSync(s.keysDir, { recursive: true });
 			const file = join(s.keysDir, `${toHex(root.rootId)}.pq`);
@@ -145,8 +158,8 @@ export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) 
 }
 
 /** Creates the store for the configured roots; with `dir` existing files are loaded and verified. */
-export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: string; pollMs?: number; answerMs?: number; now?: Date } = {}): RevocationStore {
-	const s: RevocationStore = { dir: o.dir, pollMs: o.pollMs ?? REVOCATION_POLL_MS, answerMs: o.answerMs ?? REVOCATION_ANSWER_MS, roots: new Map() };
+export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: string; pollMs?: number; answerMs?: number; perPoll?: number; now?: Date } = {}): RevocationStore {
+	const s: RevocationStore = { dir: o.dir, pollMs: o.pollMs ?? REVOCATION_POLL_MS, answerMs: o.answerMs ?? REVOCATION_ANSWER_MS, perPoll: o.perPoll ?? MAX_REVOCATIONS_PER_POLL, roots: new Map() };
 	for (const r of roots) s.roots.set(toHex(r.rootId), newRoot(r));
 	if (!o.dir) return s;
 	mkdirSync(o.dir, { recursive: true });
@@ -156,7 +169,23 @@ export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: 
 }
 
 function newRoot(r: RevocationRootConfig): RevocationRoot {
-	return { rootId: r.rootId.slice(), rootPqKey: r.rootPqKey, maxSeq: 0, gapless: 0, seen: new Set(), entries: new Map(), dropped: 0, lastPoll: 0, polling: false };
+	return { rootId: r.rootId.slice(), rootPqKey: r.rootPqKey, maxSeq: 0, gapless: 0, seen: new Set(), entries: new Map(), dropped: 0, asked: new Map(), round: 0, polling: false };
+}
+
+/** Everybody is to be asked about the root again, whatever they have said before. */
+function askAgain(root: RevocationRoot): void {
+	root.asked.clear();
+	root.round++;
+}
+
+/** Is `peer` (hex) to be asked about the root now (8.8)? Not if it was asked lately, or if enough others have answered. */
+export function pollDue(s: RevocationStore, root: RevocationRoot, peer: string, now: number): boolean {
+	let answered = 0;
+	for (const [p, a] of root.asked) {
+		if (now >= a.again + s.pollMs) root.asked.delete(p);
+		else if (a.counts && now < a.again) answered++;
+	}
+	return answered < REVOCATION_PEERS && now >= (root.asked.get(peer)?.again ?? now);
 }
 
 /** Raise `gapless` as far as the seqs above it are known without gaps. */
@@ -189,7 +218,7 @@ export function refetchAfterClock(s: RevocationStore, now = new Date()): void {
 		root.seen.clear();
 		// what waits for the key of a pq root says no more than the file did
 		if (root.pending) root.pending.gapless = 0;
-		root.lastPoll = 0;
+		askAgain(root);
 		advance(root);
 		save(s, root);
 	}
@@ -355,4 +384,4 @@ export function pruneRevocations(s: RevocationStore, now = new Date()): number {
 }
 
 // the call layer reaches the store only through here (WS21)
-installRpcParts({ revocations: { addRevocation, learnRootPqKeys, pruneRevocations, refetchAfterClock, revocationsSince, setPartnerRoots, storedRevocations } });
+installRpcParts({ revocations: { addRevocation, learnRootPqKeys, pollDue, pruneRevocations, refetchAfterClock, revocationsSince, setPartnerRoots, storedRevocations } });

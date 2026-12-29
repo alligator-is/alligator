@@ -29,7 +29,7 @@ export { notifyId, notifyName, invoke, remoteManifest, invokeName, describe, des
 export { type Stream, openStream, openStreamName, streamSend, streamCloseSend, streamRecv, streamResult, checkResult, validateStream, describedSchema, streamCancel, streamEnded, items, streamBuffered } from "./stream.ts";
 export { DEFAULT_WRITE_TIMEOUT_MS, MAX_WAITING, SEND_HIGH, waitingBytes } from "./outbox.ts";
 export { DEFAULT_DRAIN_GRACE_MS, valueSize, bufferedBytes, openCalls, loadCalls, drainRpc, GOAWAY, sendGoaway, goawayRpc, goingAway } from "./goaway.ts";
-export { type RpcParts, installRpcParts, admitIfTokens, fetchTokens, INVITE_REST_MS, lookupPeer, presentTokens, showsTokens, MAX_REVOCATIONS_PER_POLL, pollRevocations } from "./rpc-access.ts";
+export { type RpcParts, installRpcParts, admitIfTokens, fetchTokens, INVITE_REST_MS, lookupPeer, presentTokens, showsTokens, pollRevocations } from "./rpc-access.ts";
 
 export { hasDatagrams, MAX_FAST_FRAME } from "./fast.ts";
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
@@ -171,8 +171,6 @@ export type RpcConn = {
 	last: number;
 	/** when it was set up (monotonic, ms; for 5.2) */
 	opened: number;
-	/** roots (hex) the other side does not know, with the time of its answer (monotonic, ms; 8.8) */
-	unknownRoots: Map<string, number>;
 	/** Tokens of the peer that did not count, for {@link MAX_REJECTED_TOKENS}. */
 	rejected: number;
 	/** last received message (for `$ping`, LB2) */
@@ -292,7 +290,6 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		setAway: () => setAway(),
 		last: Date.now(),
 		opened: monotonicNow(),
-		unknownRoots: new Map(),
 		rejected: 0,
 		lastRecv: Date.now(),
 		answered: false,

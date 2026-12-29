@@ -420,10 +420,10 @@ async fn revocation_within_one_interval() {
     );
 }
 
-/// A side that does not know a root is asked again only after the interval, another one at
-/// once (8.8).
+/// A side that does not know a root is asked again only after the interval, also over a new
+/// connection (8.8, RE9).
 #[tokio::test]
-async fn unknown_root_waits_per_connection() {
+async fn unknown_root_waits_per_peer() {
     let svc = create_service(vec![]).unwrap();
     let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = ln.local_addr().unwrap().to_string();
@@ -474,7 +474,7 @@ async fn unknown_root_waits_per_connection() {
         sent,
         "not asked again within the interval"
     );
-    assert!(sent_stats(&other).0 > 0, "the other one asked at once");
+    assert_eq!(sent_stats(&other).0, 0, "it is the same peer");
     let t0 = std::time::Instant::now();
     while sent_stats(&c).0 == sent {
         assert!(

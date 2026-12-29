@@ -275,8 +275,8 @@ func TestRevocationWithinInterval(t *testing.T) {
 	}
 }
 
-// A side that does not know a root is asked again only after the interval, another one at
-// once (8.8).
+// A side that does not know a root is asked again only after the interval, also over a new
+// connection (8.8, RE9).
 func TestRevocationUnknownRootWaits(t *testing.T) {
 	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
 	otherID, _, _ := OwnRootID(seedOf(9), ProfileClassic)
@@ -296,8 +296,8 @@ func TestRevocationUnknownRootWaits(t *testing.T) {
 	if got := c.sentMessages.Load(); got != sent {
 		t.Fatal("asked again within the interval:", got-sent)
 	}
-	if other.sentMessages.Load() == 0 {
-		t.Fatal("the other connection did not ask at once")
+	if other.sentMessages.Load() != 0 {
+		t.Fatal("asked over the other connection: it is the same peer")
 	}
 	waitFor(t, "asked again after the interval", func() bool { return c.sentMessages.Load() > sent })
 }
