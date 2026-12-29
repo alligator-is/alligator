@@ -8,8 +8,10 @@
  * | 21 | moves  | duplex, fast | returns every item, result = how many came |
  * | 22 | mark   | notify, fast | remembers its argument |
  * | 23 | marks  | call         | [last argument of mark, how many came] |
+ * | 24 | pieces | duplex, fast, queue 32 | returns every item |
  *
- * The client reads or sends until number 100 is through. What arrives grows; some may be missing.
+ * The client reads or sends until number 100 is through. What arrives grows; some may be missing. To `pieces` it
+ * sends bursts of 24, more than the 16 credits at the start, and says how many of one came back.
  */
 import { call, duplex, notify, source } from "../api.ts";
 import { KIND } from "../manifest.ts";
@@ -19,6 +21,7 @@ const describe = { delivery: "fast" };
 const marks = [0, 0];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LAST = 100;
+const PIECES = 24;
 
 export function fastMethods(): ServiceMethod[] {
 	return [
@@ -51,6 +54,16 @@ export function fastMethods(): ServiceMethod[] {
 		},
 		{ name: "mark", id: 22, kind: KIND.notify, describe, handler: (c) => ((marks[0] = c.args[0] as number), marks[1]!++, null) },
 		{ name: "marks", id: 23, handler: () => [...marks] },
+		{
+			name: "pieces",
+			id: 24,
+			kind: KIND.duplex,
+			describe: { ...describe, queue: 32 },
+			stream: async (_c, input, out) => {
+				for await (const v of input) await out(v);
+				return null;
+			},
+		},
 	];
 }
 
@@ -98,5 +111,34 @@ export async function fastClient(c: RpcConn): Promise<string> {
 		await notify(c, "mark", [k++]);
 		await sleep(1);
 	}
-	return `datagrams=${hasDatagrams(c)} missing=${missing}`;
+	return `datagrams=${hasDatagrams(c)} missing=${missing} pieces=${await pieces(c)}`;
+}
+
+/**
+ * Sends bursts until the last item of one is back, and says how many of that burst came. The first burst does
+ * not count: datagrams may overtake the call.
+ */
+async function pieces(c: RpcConn): Promise<number> {
+	const d = duplex(c, "pieces");
+	let last = -1;
+	let count = 0;
+	let whole = 0;
+	const end = Date.now() + 20_000;
+	const sending = (async () => {
+		for (let n = 0; !whole && Date.now() < end; ) {
+			for (let i = 0; i < PIECES; i++) await d.send(n++);
+			// if its last item is lost, the next burst follows after 500 ms
+			for (const next = Date.now() + 500; !whole && last !== n - 1 && Date.now() < next; ) await sleep(1);
+		}
+		await d.close();
+	})();
+	for await (const v of d) {
+		if (typeof v !== "number" || v <= last) throw new Error(`pieces: ${v} after ${last}`);
+		if (Math.floor(v / PIECES) !== Math.floor(Math.max(last, 0) / PIECES)) count = 0;
+		last = v;
+		count++;
+		if (v % PIECES === PIECES - 1 && v > PIECES && !whole) whole = count;
+	}
+	await sending;
+	return whole;
 }

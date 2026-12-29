@@ -4,7 +4,7 @@
  */
 import type { Value } from "./cbor.ts";
 import type { AlligatorError } from "./errors.ts";
-import type { Newest } from "./fast.ts";
+import type { OwnItem } from "./fast-queue.ts";
 import { stepCall, type CallEvent, type CallState, type CallStep } from "./callstate.ts";
 import type { RpcConn } from "./rpc.ts";
 import type { RightWatch } from "./rpc-rights.ts";
@@ -55,8 +55,12 @@ export type CallEntry = {
 	sendTimeoutMs?: number;
 	/** callee: an own method for fast data (5.7) */
 	fast?: boolean;
-	/** an own fast item that waits; somebody sends it */
-	newest?: Newest;
+	/** callee: how many of its fast items may wait */
+	queue?: number;
+	/** the own fast items that wait (fast-queue.ts) */
+	own?: OwnItem[];
+	/** somebody sends them */
+	flushing?: boolean;
 };
 
 /**

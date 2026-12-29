@@ -300,7 +300,7 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &callEntry{id: f.ID, lane: l, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"], quiet: m.Quiet, load: CountsAsLoad(m.Name), fast: isFast(m)}
+	e := &callEntry{id: f.ID, lane: l, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"], quiet: m.Quiet, load: CountsAsLoad(m.Name), fast: isFast(m), queue: queueOf(m)}
 	if !c.cfg.SkipOutputCheck {
 		e.item, e.result = m.Describe["item"], m.Describe["result"]
 	}
@@ -332,7 +332,7 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 	}
 	c.mu.Unlock()
 	auditCall(c, m.Name)
-	if e.fast && m.Kind&KindInput != 0 {
+	if e.fast && tellsFast(m) {
 		tellFast(c)
 	}
 	sendAll(c, l, answer)

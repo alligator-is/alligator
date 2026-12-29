@@ -15,7 +15,6 @@ use alligator::app_key::names_of;
 use alligator::cbor::Value;
 use alligator::connmgr::CONNECT_TIMEOUT;
 use alligator::dial_limits::{repeat_pause, system_random};
-use alligator::fast::DELIVERY_FAST;
 use alligator::identity::{create_identity, peer_id_text};
 use alligator::multiaddr::multiaddr_text;
 use alligator::node::write_private;
@@ -30,6 +29,7 @@ use std::time::{Duration, Instant};
 use crate::app_key::weak_app_key_text;
 use crate::args::{Args, duration_ms, flag, one};
 use crate::i18n::{Fail, R, error_text, fail, lang_code, method_text, msg, text};
+use crate::kind_text::kind_text;
 use crate::node_access::{groups, revocations, roots, tokens};
 use crate::node_balance::balance_cmd;
 use crate::node_stream::{Via, kind_of, run_method, stream_input, until_ctrl_c};
@@ -607,7 +607,6 @@ fn mainline_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
     out
 }
 
-const KIND_NAMES: [&str; 5] = ["call", "sink", "source", "duplex", "notify"];
 /// Prefixes of the methods every node brings along (SPEC 11.1, 12).
 pub(crate) const BUILT_IN: [&str; 2] = ["admin.", "node."];
 const SCHEMA_KEYS: [&str; 4] = ["args", "input", "item", "result"];
@@ -635,10 +634,8 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
             .map(|m| m.name.chars().count())
             .max()
             .unwrap_or(0);
-        // only the newest value counts (SPEC 5.7)
-        let fast = |d: Option<&Value>| matches!(d.and_then(|d| get(d, "delivery")), Some(Value::Text(t)) if t == DELIVERY_FAST);
-        let any = list.iter().any(|m| fast(get(&described, &m.name)));
-        let kinds = if any { "source fast".len() } else { 6 };
+        let kind = |m: &alligator::manifest::Method| kind_text(m.kind, get(&described, &m.name));
+        let kinds = list.iter().map(|m| kind(m).len()).max().unwrap_or(0).max(6);
         // names and texts come from the node: one line each (PLANUNG RA2)
         for m in &list {
             let d = get(&described, &m.name);
@@ -647,12 +644,7 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
                 Some(Value::Text(t)) => on_one_line(method_text(io.lang, &m.name).unwrap_or(t)),
                 _ => String::new(),
             };
-            let mut kind = KIND_NAMES
-                .get(m.kind as usize)
-                .map_or(m.kind.to_string(), |k| k.to_string());
-            if fast(d) {
-                kind += " fast";
-            }
+            let kind = kind(m);
             io.out(format!("{:<w$}  {kind:<kinds$}  {desc}", on_one_line(&m.name)).trim_end());
             // --schema: the schemas from $describe (SPEC 7.2), one line each
             if schema {

@@ -9,7 +9,7 @@ use crate::identity::{PeerId, Profile, create_identity};
 use crate::manifest::{KIND_DUPLEX, KIND_INPUT, KIND_OUTPUT, METHOD_GOAWAY};
 use crate::noise::HandshakeConfig;
 use crate::quic::*;
-use crate::quic_datagram::no_datagrams;
+use crate::quic_datagram::{no_datagrams, take_next};
 use crate::rpc::{RpcConfig, close_rpc, serve_rpc};
 use crate::rpc_service::*;
 use crate::schema::json_value;
@@ -400,7 +400,7 @@ impl Raw {
         let q = &self.streams.datagrams;
         q.out.lock().unwrap().sealer.as_mut().unwrap().n = counter;
         queue_datagram(q, None, encode_frames(frames).unwrap());
-        until("not sent", || q.out.lock().unwrap().waiting.is_empty()).await;
+        until("not sent", || q.out.lock().unwrap().turns.is_empty()).await;
         sleep(Duration::from_millis(20)).await; // in this order
     }
 
@@ -602,13 +602,13 @@ async fn receiver_keeps_the_newest() {
 #[test]
 fn oldest_notify_goes() {
     let q = no_datagrams();
-    queue_datagram(&q, Some(4), vec![100]);
+    queue_datagram(&q, Some((4, 1)), vec![100]);
     for i in 0..40 {
         queue_datagram(&q, None, vec![i]);
     }
-    queue_datagram(&q, Some(4), vec![101]); // in the place of the first
-    let waiting = &q.out.lock().unwrap().waiting;
-    let got: Vec<u8> = waiting.iter().map(|w| w.plaintext[0]).collect();
+    queue_datagram(&q, Some((4, 1)), vec![101]); // in the place of the first
+    let out = &mut q.out.lock().unwrap();
+    let got: Vec<u8> = std::iter::from_fn(|| take_next(out)).flatten().collect();
     assert_eq!(got, [vec![101], (8..40).collect()].concat());
 }
 
@@ -686,3 +686,6 @@ async fn the_keys_go_with_the_connection() {
         }
     }
 }
+
+#[path = "fast_queue_ways_tests.rs"]
+mod queue;

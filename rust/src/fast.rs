@@ -1,14 +1,15 @@
 //! Fast data (SPEC 5.7): items and NOTIFYs of a method with `"delivery": "fast"`, of which only the newest
-//! value counts. Over QUIC they go in datagrams, otherwise over the connection like all others; the
-//! sender never waits, a new item takes the place of one that still waits. Same behaviour as
-//! go/fast.go and js/src/fast.ts.
+//! value counts, or with `queue` the newest few. Over QUIC they go in datagrams, otherwise over the connection
+//! like all others; the sender never waits, a new item takes the place of one that still waits. Same behaviour
+//! as go/fast.go and js/src/fast.ts. The items that wait: fast_queue.rs.
 
 use crate::bundle::pad_message;
 use crate::callstate::{CallEvent, may_receive_item, may_send_item};
 use crate::cbor::Value;
 use crate::datagram::{DatagramOpener, datagram_frame, open_datagram};
+use crate::fast_queue::{MAX_FAST_ITEMS, fast_queue, keep, queue_pair, take};
 use crate::frames::Frame;
-use crate::goaway::release_bytes;
+use crate::goaway::{release_bytes, value_size};
 use crate::lanes::break_off;
 use crate::manifest::METHOD_FAST;
 use crate::outbox::{
@@ -16,24 +17,23 @@ use crate::outbox::{
 };
 use crate::quic_datagram::{QuicDatagrams, queue_datagram, recv_datagram};
 use crate::rpc::{
-    CODE_BAD_REQUEST, EntryRef, RpcConn, add_item, mark_received, rpc_done, step_encoded,
-    step_entry,
+    CODE_BAD_REQUEST, EntryData, EntryRef, RpcConn, add_item, mark_received, rpc_done,
+    step_encoded, step_entry,
 };
 use crate::rpc_inbound::{abort_handler, handle_notify, input_fault};
 use crate::rpc_outbound::wait_live;
 use crate::rpc_service::{CallError, call_error};
 use crate::stream::{Stream, end_error};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 /// The only value of `delivery` in the description of a method (SPEC 7.2).
 pub const DELIVERY_FAST: &str = "fast";
 /// The largest frame of a fast item or NOTIFY; it is never split.
 pub const MAX_FAST_FRAME: usize = 1024;
-/// How many items of a call wait for the application; then the oldest goes.
-const MAX_FAST_ITEMS: usize = 16;
-/// How many methods `$fast` names.
+/// How many entries `$fast` has.
 pub(crate) const MAX_FAST_METHODS: usize = 1024;
 
 /// What a connection knows about fast data. Its lock is taken last.
@@ -43,15 +43,19 @@ pub(crate) struct FastState {
     pub(crate) told: bool,
     /// from `$fast` of the other side; `None`: none came
     pub(crate) peer: Option<HashSet<u64>>,
+    /// from there, too: `queue` of its methods
+    pub(crate) queues: HashMap<u64, usize>,
+    /// own items that wait, of all calls, where there are no datagrams
+    pub(crate) bytes: usize,
     /// open calls by the number of their stream (QUIC)
     pub(crate) calls: HashMap<u64, EntryRef>,
 }
 
-/// An own item that waits for a credit or for room, where there are no datagrams.
+/// The own items that wait for a credit or for room, where there are no datagrams.
 #[derive(Default)]
-pub(crate) struct Newest {
-    item: Option<(Value, Vec<u8>)>,
-    /// somebody sends it
+pub(crate) struct Own {
+    items: VecDeque<(Value, Vec<u8>)>,
+    /// somebody sends them
     flushing: bool,
 }
 
@@ -81,14 +85,9 @@ pub(crate) fn tell_fast(c: &RpcConn) {
     if std::mem::replace(&mut c.fast.lock().unwrap().told, true) {
         return;
     }
-    let args = c
-        .service
-        .fast_input
-        .iter()
-        .map(|id| Value::Int((*id).into()));
     let f = Frame::Notify {
         method: METHOD_FAST,
-        args: args.collect(),
+        args: c.service.fast_args.clone(),
     };
     send_frame(c, &c.lane, &f);
 }
@@ -98,11 +97,13 @@ pub(crate) fn on_fast(st: &mut FastState, args: &[Value]) {
     if st.peer.is_some() {
         return;
     }
-    let ids = args.iter().take(MAX_FAST_METHODS).filter_map(|a| match a {
+    let args = &args[..args.len().min(MAX_FAST_METHODS)];
+    let ids = args.iter().filter_map(|a| match a {
         Value::Int(n) => u64::try_from(*n).ok(),
         _ => None,
     });
     st.peer = Some(ids.collect());
+    st.queues = args.iter().filter_map(queue_pair).collect();
 }
 
 pub(crate) fn peer_takes_fast(c: &RpcConn, method: u64) -> bool {
@@ -127,6 +128,7 @@ pub(crate) fn send_fast(s: &Stream, value: Value, b: Vec<u8>) -> Result<(), Call
     if b.len() > MAX_FAST_FRAME {
         return Err(too_large());
     }
+    let queue = fast_queue(&s.c, &s.e);
     let mut d = s.e.data.lock().unwrap();
     if !may_send_item(&d.st) {
         return Err(end_error(&s.e, &d));
@@ -135,11 +137,14 @@ pub(crate) fn send_fast(s: &Stream, value: Value, b: Vec<u8>) -> Result<(), Call
         let id = s.e.lane.number;
         let b = encode_fitting(&Frame::Item { id, value });
         let b = b.ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("item not encodable")))?;
-        queue_datagram(q, Some(id), pad_message(b, s.c.level));
+        queue_datagram(q, Some((id, queue)), pad_message(b, s.c.level));
         return Ok(());
     }
-    d.newest.item = Some((value, b));
-    if std::mem::replace(&mut d.newest.flushing, true) {
+    {
+        let waiting = &mut s.c.fast.lock().unwrap().bytes;
+        keep(&mut d.own.items, (value, b), queue, waiting);
+    }
+    if std::mem::replace(&mut d.own.flushing, true) {
         return Ok(());
     }
     drop(d);
@@ -156,24 +161,31 @@ enum Flushed {
     NoRoom,
 }
 
-/// Sends the newest item over the connection if it may go now. Only one at a time per call (`flushing`), so
-/// that the order stays.
+/// Sends the items that wait over the connection as far as they may go now. Only one at a time per call
+/// (`flushing`), so that the order stays.
 fn flush_fast(c: &RpcConn, e: &EntryRef) -> Flushed {
     loop {
         let room = has_room(c, &e.lane);
         let (value, b) = {
             let mut d = e.data.lock().unwrap();
+            let waiting = &mut c.fast.lock().unwrap().bytes;
             if !may_send_item(&d.st) {
-                d.newest.item = None;
+                while take(&mut d.own.items, waiting).is_some() {} // nobody takes them any more
             }
-            match d.newest.item {
+            if !d.own.items.is_empty() {
+                if d.st.out == 0 {
+                    return Flushed::NoCredit;
+                }
+                if !room {
+                    return Flushed::NoRoom;
+                }
+            }
+            match take(&mut d.own.items, waiting) {
+                Some(item) => item,
                 None => {
-                    d.newest.flushing = false;
+                    d.own.flushing = false;
                     return Flushed::All;
                 }
-                Some(_) if d.st.out == 0 => return Flushed::NoCredit,
-                Some(_) if !room => return Flushed::NoRoom,
-                Some(_) => d.newest.item.take().unwrap(),
             }
         };
         step_encoded(c, e, CallEvent::SendItem(value), b);
@@ -253,6 +265,7 @@ fn receive_datagram(c: &RpcConn, n: u64, pt: &[u8]) -> bool {
 
 /// Hands an item from a datagram to its call.
 pub(crate) fn take_fast(c: &RpcConn, e: &EntryRef, n: u64, value: Value) {
+    let room = MAX_FAST_ITEMS.max(fast_queue(c, e));
     let bad = {
         let mut d = e.data.lock().unwrap();
         let old = d.last_datagram.is_some_and(|last| n <= last);
@@ -262,7 +275,11 @@ pub(crate) fn take_fast(c: &RpcConn, e: &EntryRef, n: u64, value: Value) {
         d.last_datagram = Some(n); // items that still come over the stream are older
         let bad = input_fault(e, &value);
         if bad.is_none() {
-            if d.items.len() >= MAX_FAST_ITEMS {
+            let n = value_size(&value);
+            let full = |d: &EntryData| {
+                d.items.len() >= room || c.buffered.load(Ordering::SeqCst) + n > c.max_buffered
+            };
+            while !d.items.is_empty() && full(&d) {
                 d.items.pop_front();
                 let size = d.sizes.pop_front().unwrap_or(0);
                 release_bytes(c, &mut d, size);

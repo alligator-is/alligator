@@ -1062,3 +1062,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - `NOTIFY`s der Reihe nach (NO, 2026-12-29): In einem Rust-Knoten und in Go überholten sich Nachrichten ohne Antwort auf dem Weg zum Handler, über TCP und QUIC. Jetzt beginnt
   ihr Handler in allen drei Sprachen in der Reihenfolge, in der sie ankommen. In Rust und TypeScript gilt das, bis er zum ersten Mal wartet; in Go wartet er, bis der vorige
   derselben Verbindung fertig ist. Alte und neue Knoten verstehen sich. SPEC unverändert.
+- Kurze Schübe schneller Daten (FQ, 2026-12-29): Gehören mehrere Items zusammen, z. B. die Stücke eines Bildes, steht in der Beschreibung der Methode neben
+  `"delivery": "fast"` jetzt auch `"queue": 32`. So viele dürfen dann beim Sender und beim Empfänger warten; bisher ersetzte jedes neue Item das wartende. Der Speicher
+  je Verbindung bleibt begrenzt. Ohne die Angabe ändert sich nichts. Alte und neue Knoten verstehen sich, ein alter übergeht die Angabe. SPEC 0.201.

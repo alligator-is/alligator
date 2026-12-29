@@ -1,11 +1,13 @@
 //! Fast data (SPEC 5.7) in the test peer. Methods and flow as in js/src/bin/fast.ts (the table of
-//! methods 20–23 is there).
+//! methods 20–24 is there).
 
 use alligator::*;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::time::Duration;
 
 const LAST: i128 = 100;
+/// more than the 16 credits at the start
+const BURST: i128 = 24;
 const MS: Duration = Duration::from_millis(1);
 
 static LAST_MARK: AtomicU64 = AtomicU64::new(0);
@@ -79,6 +81,20 @@ pub fn methods() -> Vec<ServiceMethod> {
                 Ok(Value::Array(vec![of(&LAST_MARK), of(&MARKS)]))
             }),
         ),
+        ServiceMethod {
+            name: "pieces".into(),
+            id: 24,
+            describe: Some(Value::Map(vec![
+                (Value::Text("delivery".into()), Value::Text("fast".into())),
+                (Value::Text("queue".into()), Value::Int(32)),
+            ])),
+            handler: stream_handler(KIND_DUPLEX, |_c: Call, i: Input, o: Output| async move {
+                while let Some(v) = input_next(&i).await? {
+                    output_send(&o, v).await?;
+                }
+                Ok(Value::Null)
+            }),
+        },
     ]
 }
 
@@ -164,5 +180,49 @@ async fn flow(c: &RpcConn) -> Result<String, String> {
             break;
         }
     }
-    Ok(format!("datagrams={} missing={missing}", has_datagrams(c)))
+    let whole = pieces(c).await?;
+    let datagrams = has_datagrams(c);
+    Ok(format!(
+        "datagrams={datagrams} missing={missing} pieces={whole}"
+    ))
+}
+
+/// Sends bursts until the last item of one is back, and says how many of that burst came. The first burst
+/// does not count: datagrams may overtake the call.
+async fn pieces(c: &RpcConn) -> Result<u64, String> {
+    let p = duplex(c, "pieces", vec![]).await.map_err(e("pieces"))?;
+    let (whole, news) = (AtomicU64::new(0), tokio::sync::Notify::new());
+    let send = async {
+        let mut n = 0;
+        while whole.load(SeqCst) == 0 {
+            for _ in 0..BURST {
+                stream_send(&p, Value::Int(n))
+                    .await
+                    .map_err(e("pieces send"))?;
+                n += 1;
+            }
+            // without news its last item is lost
+            let _ = tokio::time::timeout(MS * 500, news.notified()).await;
+        }
+        stream_close_send(&p).map_err(e("pieces end"))
+    };
+    let read = async {
+        let (mut last, mut count) = (-1, 0);
+        while let Some(v) = stream_recv(&p).await.map_err(e("pieces"))? {
+            if number(&v) / BURST != last.max(0) / BURST {
+                count = 0;
+            }
+            grows("pieces", &mut last, &v)?;
+            count += 1;
+            if last % BURST == BURST - 1 && whole.load(SeqCst) == 0 {
+                if last > BURST {
+                    whole.store(count, SeqCst);
+                }
+                news.notify_one();
+            }
+        }
+        Ok::<(), String>(())
+    };
+    tokio::try_join!(send, read)?;
+    Ok(whole.into_inner())
 }

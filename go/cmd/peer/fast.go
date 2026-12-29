@@ -1,7 +1,7 @@
 package main
 
 // Fast data (SPEC 5.7) in the test peer. Methods and flow as in js/src/bin/fast.ts (the table of
-// methods 20–23 is there).
+// methods 20–24 is there).
 
 import (
 	"context"
@@ -15,12 +15,16 @@ import (
 	alligator "alligator.is/go"
 )
 
-const lastFast = 100
+const (
+	lastFast = 100
+	pieces   = 24 // more than the 16 credits at the start
+)
 
 var lastMark, marks atomic.Uint64
 
 func fastMethods() []alligator.ServiceMethod {
 	fast := map[string]any{"delivery": "fast"}
+	queued := map[string]any{"delivery": "fast", "queue": uint64(32)}
 	return []alligator.ServiceMethod{
 		{Name: "places", ID: 20, Kind: alligator.KindOutput, Describe: fast, Stream: func(ctx context.Context, _ alligator.Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
 			for i := uint64(0); ctx.Err() == nil; i++ {
@@ -51,6 +55,17 @@ func fastMethods() []alligator.ServiceMethod {
 		}},
 		{Name: "marks", ID: 23, Handler: func(context.Context, alligator.Request) (any, error) {
 			return []any{lastMark.Load(), marks.Load()}, nil
+		}},
+		{Name: "pieces", ID: 24, Kind: alligator.KindDuplex, Describe: queued, Stream: func(_ context.Context, _ alligator.Request, in iter.Seq2[any, error], out func(any) error) (any, error) {
+			for v, err := range in {
+				if err != nil {
+					return nil, err
+				}
+				if err := out(v); err != nil {
+					return nil, err
+				}
+			}
+			return nil, nil
 		}},
 	}
 }
@@ -157,5 +172,64 @@ func fastClient(ctx context.Context, c *alligator.RPCConn) (string, error) {
 			break
 		}
 	}
-	return fmt.Sprintf("datagrams=%t missing=%d", alligator.HasDatagrams(c), missing), nil
+	whole, err := fastPieces(ctx, c)
+	if err != nil {
+		return "", fmt.Errorf("pieces: %w", err)
+	}
+	return fmt.Sprintf("datagrams=%t missing=%d pieces=%d", alligator.HasDatagrams(c), missing, whole), nil
+}
+
+// fastPieces sends bursts until the last item of one is back, and says how many of that burst came. The first
+// burst does not count: datagrams may overtake the call.
+func fastPieces(ctx context.Context, c *alligator.RPCConn) (int, error) {
+	p, err := alligator.Duplex(ctx, c, "pieces")
+	if err != nil {
+		return 0, err
+	}
+	next, through := make(chan struct{}, 1), make(chan struct{})
+	sending := make(chan error, 1)
+	go func() {
+		for n := uint64(0); ; {
+			for range pieces {
+				if err := alligator.StreamSend(ctx, p, n); err != nil {
+					sending <- err
+					return
+				}
+				n++
+			}
+			select {
+			case <-through:
+				sending <- alligator.StreamCloseSend(p)
+				return
+			case <-next:
+			case <-time.After(500 * time.Millisecond): // its last item is lost
+			}
+		}
+	}()
+	last, count, whole := int64(-1), 0, 0
+	for {
+		v, err := alligator.StreamRecv(ctx, p)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		n, ok := v.(uint64)
+		if err != nil || !ok || int64(n) <= last {
+			return 0, fmt.Errorf("%v after %d, %w", v, last, err)
+		}
+		if n/pieces != uint64(max(last, 0))/pieces {
+			count = 0
+		}
+		last = int64(n)
+		count++
+		if n%pieces != pieces-1 || whole > 0 {
+			continue
+		}
+		if n < pieces {
+			next <- struct{}{}
+		} else {
+			whole = count
+			close(through)
+		}
+	}
+	return whole, <-sending
 }

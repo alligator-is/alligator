@@ -3,7 +3,8 @@
 use crate::callstate::{CallEvent, call_active, new_call_state};
 use crate::cbor::Value;
 use crate::describe_text::{describe_lang, descriptions_in};
-use crate::fast::{Newest, on_fast, tell_fast};
+use crate::fast::{Own, on_fast, tell_fast};
+use crate::fast_queue::tells_fast;
 use crate::frames::{Frame, decode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
 use crate::lanes::{LaneRef, break_off, end_soon, on_lane, own_lanes, wait_for_room};
@@ -199,6 +200,9 @@ pub(crate) fn new_entry(
         callee,
         method,
         fast: own.is_some_and(|s| s.fast.contains(&method)),
+        queue: own
+            .and_then(|s| s.queues.get(&method).copied())
+            .unwrap_or(1),
         input: own.and_then(|s| s.inputs.get(&method).cloned()),
         data: Mutex::new(EntryData {
             st: new_call_state(callee, kind, id),
@@ -216,7 +220,7 @@ pub(crate) fn new_entry(
             send_timeout: None,
             quiet: false,
             load: false,
-            newest: Newest::default(),
+            own: Own::default(),
             last_datagram: None,
         }),
         changed: watch::Sender::new(0),
@@ -464,7 +468,7 @@ pub(crate) fn handle_call(
         }
     }
     drop(st);
-    if e.fast && kind & KIND_INPUT != 0 {
+    if e.fast && tells_fast(kind, e.queue) {
         tell_fast(c);
     }
     for (r, message) in steps {

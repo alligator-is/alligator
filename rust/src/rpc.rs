@@ -6,7 +6,7 @@ use crate::audit::AuditLog;
 use crate::authorizer::{TokenBundle, token_ref};
 use crate::callstate::{AppEvent, CallEvent, CallPhase, CallState, CallStep, step_call};
 use crate::cbor::Value;
-use crate::fast::{FastState, Newest, read_datagrams};
+use crate::fast::{FastState, Own, read_datagrams};
 use crate::frames::Frame;
 use crate::hello::Hello;
 use crate::identity::PeerId;
@@ -233,8 +233,8 @@ pub(crate) struct EntryData {
     pub(crate) quiet: bool,
     /// callee: a call of the application, counted as `open` in `node.load.*` (12.5, PLANUNG BA7)
     pub(crate) load: bool,
-    /// an own fast item that waits, without datagrams (5.7)
-    pub(crate) newest: Newest,
+    /// the own fast items that wait, without datagrams (5.7)
+    pub(crate) own: Own,
     /// counter of the last datagram with an item for this call
     pub(crate) last_datagram: Option<u64>,
 }
@@ -248,6 +248,8 @@ pub(crate) struct Entry {
     pub(crate) method: u64,
     /// callee: an own method for fast data (5.7)
     pub(crate) fast: bool,
+    /// callee: how many of its fast items may wait
+    pub(crate) queue: usize,
     /// callee: schema of the items of the input stream (`input`, 7.2)
     pub(crate) input: Option<Value>,
     pub(crate) data: Mutex<EntryData>,

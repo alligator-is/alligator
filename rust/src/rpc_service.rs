@@ -3,11 +3,12 @@
 
 use crate::authorizer::TokenBundle;
 use crate::cbor::Value;
-use crate::fast::{MAX_FAST_METHODS, is_fast};
+use crate::fast::is_fast;
+use crate::fast_queue::{fast_args, queue_in};
 use crate::identity::PeerId;
 use crate::manifest::{
-    KIND_CALL, KIND_DUPLEX, KIND_INPUT, KIND_NOTIFY, KIND_OUTPUT, Method, decode_manifest,
-    encode_manifest, manifest_hash,
+    KIND_CALL, KIND_DUPLEX, KIND_INPUT, KIND_NOTIFY, Method, decode_manifest, encode_manifest,
+    manifest_hash,
 };
 use crate::rpc::{CODE_CONNECTION_LOST, CODE_INTERNAL, CODE_SCHEMA, FIRST_APP_ERROR_CODE, RpcConn};
 use crate::stream::{Stream, stream_recv, stream_send};
@@ -207,7 +208,9 @@ pub struct Service {
     /// Methods with `"delivery": "fast"` (5.7).
     pub fast: HashSet<u64>,
     /// Those of them that take fast data, for `$fast`.
-    pub(crate) fast_input: Vec<u64>,
+    pub(crate) fast_args: Vec<Value>,
+    /// `queue` of those that have one.
+    pub(crate) queues: HashMap<u64, usize>,
 }
 
 /// Methods whose open calls hold the connection without being a sign of life: no `$ping`
@@ -232,7 +235,7 @@ pub fn create_service_with(
     guests: &[u64],
 ) -> Result<Arc<Service>, crate::manifest::ManifestError> {
     let mut ms = Vec::new();
-    let (mut fast, mut fast_input) = (HashSet::new(), Vec::new());
+    let (mut fast, mut queues) = (HashSet::new(), HashMap::new());
     for m in &methods {
         // Check schemas already when creating (7.2): a broken schema would make every call
         // fail
@@ -260,8 +263,15 @@ pub fn create_service_with(
                 )));
             }
             fast.insert(m.id);
-            if kind != KIND_OUTPUT && fast_input.len() < MAX_FAST_METHODS {
-                fast_input.push(m.id);
+            if let Some(queue) = queue_in(m.describe.as_ref()) {
+                if kind == KIND_NOTIFY {
+                    // it is for the items of a stream
+                    return Err(crate::manifest::ManifestError::Schema(format!(
+                        "method {}: schema queue: kind",
+                        m.name
+                    )));
+                }
+                queues.insert(m.id, queue);
             }
         }
         ms.push(Method {
@@ -271,6 +281,7 @@ pub fn create_service_with(
         });
     }
     let manifest_bytes = encode_manifest(&ms)?;
+    let fast_args = fast_args(&methods);
     let mut describe = Vec::new();
     let mut handlers = HashMap::new();
     let mut args = HashMap::new();
@@ -325,6 +336,7 @@ pub fn create_service_with(
         guests: guests.iter().copied().collect(),
         dialed,
         fast,
-        fast_input,
+        fast_args,
+        queues,
     }))
 }

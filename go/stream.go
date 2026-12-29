@@ -67,8 +67,8 @@ func abort(ctx context.Context, s *Stream) error {
 }
 
 // StreamSend sends an ITEM. Without credit it waits until the other side sends CREDIT. Items of a method
-// with "delivery": "fast" never wait: a newer one takes the place of one that could not go out yet
-// (SPEC 5.7, fast.go).
+// with "delivery": "fast" never wait: a newer one takes the place of one that could not go out yet, unless
+// "queue" lets some more wait (SPEC 5.7, fast.go).
 // The callee checks its items against `item` (9.3): after the first violation every
 // send returns that *SchemaError and the call ends with 500.
 func StreamSend(ctx context.Context, s *Stream, v any) error {

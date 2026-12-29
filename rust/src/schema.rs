@@ -508,6 +508,15 @@ pub fn describe_fault(d: &Value) -> Option<String> {
     {
         return Some("delivery: value".into());
     }
+    if let Some(v) = get(d, "queue") {
+        let max = crate::fast_queue::MAX_FAST_QUEUE as i128;
+        if !matches!(v, Value::Int(n) if (1..=max).contains(n)) {
+            return Some("queue: range".into());
+        }
+        if get(d, "delivery").is_none() {
+            return Some("queue: delivery".into());
+        }
+    }
     for k in ["desc", "usage"] {
         if let Some(f) = get(d, k).and_then(|text| text_fault(text, &[])) {
             return Some(format!("{}: {}", schema_path_text(k, &f.path), f.reason));

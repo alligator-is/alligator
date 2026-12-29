@@ -5,7 +5,8 @@
 import { describeFault } from "./schema.ts";
 import type { Value } from "./cbor.ts";
 import { alligatorError, type AlligatorError } from "./errors.ts";
-import { isFast, MAX_FAST_METHODS } from "./fast.ts";
+import { fastArgs } from "./fast-queue.ts";
+import { isFast } from "./fast.ts";
 import type { PeerId } from "./identity.ts";
 import { decodeManifest, encodeManifest, KIND, manifestHash, type Method } from "./manifest.ts";
 import type { RpcConn } from "./rpc.ts";
@@ -69,8 +70,8 @@ export type Service = {
 	handlers: Map<number, ServiceMethod>;
 	/** As the methods give them, with the texts of every language; `descriptionsIn` picks one. */
 	describe: { [name: string]: Value };
-	/** IDs of the methods that take fast data (5.7), for `$fast`. */
-	fastInput: number[];
+	/** What `$fast` says of the methods (5.7). */
+	fastArgs: Value[];
 };
 
 /**
@@ -88,10 +89,10 @@ export function createService(methods: ServiceMethod[]): Service {
 		const bad = m.describe === undefined ? undefined : describeFault(m.describe);
 		if (bad) throw alligatorError("manifest", `method ${m.name}: schema ${bad}`);
 		if (isFast(m) && kind === KIND.call) throw alligatorError("manifest", `method ${m.name}: schema delivery: kind`); // its answer has to arrive (5.7)
+		if (kind === KIND.notify && m.describe?.["queue"] !== undefined) throw alligatorError("manifest", `method ${m.name}: schema queue: kind`); // it is for the items of a stream
 	}
-	const fastInput = methods.filter((m) => isFast(m) && m.kind !== KIND.output).map((m) => m.id);
 	const manifestBytes = encodeManifest(methods.map((m) => ({ name: m.name, id: m.id, kind: m.kind ?? KIND.call })));
 	const describe: { [name: string]: Value } = {};
 	for (const m of methods) if (m.describe) describe[m.name] = m.describe;
-	return { manifest: decodeManifest(manifestBytes), manifestBytes, manifestHash: manifestHash(manifestBytes), handlers: new Map(methods.map((m) => [m.id, m])), describe, fastInput: fastInput.slice(0, MAX_FAST_METHODS) };
+	return { manifest: decodeManifest(manifestBytes), manifestBytes, manifestHash: manifestHash(manifestBytes), handlers: new Map(methods.map((m) => [m.id, m])), describe, fastArgs: fastArgs(methods) };
 }

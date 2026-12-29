@@ -8240,3 +8240,26 @@ erlaubte Dauer (9.2). Folgen, die bei `ServiceMethod` stehen:
 - Was angekommen ist, wird auch nach dem Ende der Verbindung noch bearbeitet, wie vorher.
 
 Tests: `notifies_begin_in_order` (`rust/tests/quic_node.rs`), `before_the_future` und `at_once_and_in_order` (`rust/tests/notify.rs`), `rust/src/call_node_tests.rs`, `go/notify_order_test.go`, `js/src/notify-order.test.ts`. Alte und neue Knoten verstehen sich, zwischen ihnen ändert sich nichts.
+
+### FQ Kurze Schübe schneller Daten (angenommen und umgesetzt 2026-12-29, SPEC 0.201)
+
+Mit `"delivery": "fast"` (QU3) wartet je Aufruf und Richtung ein Item, ein neues ersetzt es. Das passt für Bewegungen und Messwerte. Wer mehrere Items auf einmal
+sendet, die zusammengehören, z. B. die Stücke eines Bildes, verlor damit alle bis auf das letzte, sobald der Weg kurz besetzt war, auch wenn keines auf der Leitung
+verloren ging.
+
+| Nr. | Frage | Entscheid |
+|---|---|---|
+| FQ1 | Wie viele Items dürfen warten? | Das sagt die Methode: `"queue": 1..256` neben `"delivery": "fast"`, nur bei Streams. Fehlt die Angabe, gilt 1, also genau das Bisherige. Die Zahl ist eine Obergrenze, kein Versprechen; nichts wird ausgehandelt. Über ihr verfällt das älteste, die Reihenfolge bleibt. Der Empfänger hält 16 Items wie bisher oder so viele wie eine größere `queue`, sonst verwürfe er, was der Sender aufgehoben hat. |
+| FQ2 | Wie viel Speicher darf das kosten? | 256 Items zu 1024 Byte in vielen Aufrufen wären unbegrenzt. Beim Sender warten darum je Verbindung höchstens 1 MiB schneller Items zusammen. Beim Empfänger zählen jetzt auch Items aus Datagrammen gegen das Byte-Budget (6.5); bisher zählten sie nur mit, begrenzt hat sie nichts außer den 16 je Aufruf. Wird es eng, verfallen die ältesten desselben Aufrufs. Das neueste jedes Aufrufs bleibt immer, damit ein Aufruf einen anderen nicht aushungert. |
+| FQ3 | Wie erfährt es der Aufrufer? | In `$fast`, nach den IDs, als Paar `[methode, queue]`. Die Alternative, die Beschreibung zu holen, kostet einen Aufruf mehr und käme zu spät. Eine Methode ohne Eingabe bekommt ein Paar ohne ID und nur über 16; mit ID hielte der Aufrufer sie für eine schnelle Eingabe. |
+| FQ4 | Wann ist ein Aufruf mit `queue` an der Reihe? | Jedes wartende Item zählt als ein Platz. Verfällt das älteste, übernimmt das neue dessen Platz. So kann ein Aufruf mit vielen Items die anderen nicht hinter sich schieben, und einer, der ständig ersetzt, kommt trotzdem dran. |
+
+**Nicht gemacht:** `NOTIFY`s behalten ihre 32 je Verbindung; sie gehören zu keinem Aufruf, den eine `queue` zählen könnte. Eine Bestätigung, dass ein Schub vollständig ist,
+gibt es nicht: Das prüft die Anwendung, z. B. mit nummerierten Stücken. Was wartet, wenn die Richtung endet, verfällt wie bisher.
+
+**Mit alten Knoten:** Nachgelesen und ausprobiert gegen `2.0.0-alpha.3` (Entwurf 0.190), in beide Richtungen, über TCP und QUIC. Ein alter Knoten übergeht `queue` in der
+Beschreibung und die Paare in `$fast`; bei ihm wartet ein Item. Von einem Schub aus 24 Items kamen über TCP zwischen neuen Knoten alle 24 an, mit einem alten 16 (so viele
+Credits gibt es am Anfang), und über QUIC zwischen neuen alle 24, mit einem alten 1 oder 2.
+
+Tests: `go/fast_queue_test.go`, `rust/src/fast_queue_tests.rs`, `rust/src/fast_queue_ways_tests.rs`, `js/src/fast-queue.test.ts`; über alle Sprachen die Methode `pieces` der Test-Peers
+(`interop/run.ts`, `interop/quic.ts`, dort auch über eine schlechte Leitung). `alligator node methods` zeigt `source fast queue 32`. Die Anleitung zu QUIC hat dafür einen Schritt.

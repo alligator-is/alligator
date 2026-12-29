@@ -1,9 +1,9 @@
 package alligator
 
 // Fast data (SPEC 5.7): items and NOTIFYs of a method with "delivery": "fast", of which only the newest
-// value counts. Over QUIC they go in datagrams, otherwise over the connection like all others; the sender
-// never waits, a new item takes the place of one that still waits. Same behaviour as js/src/fast.ts and
-// rust/src/fast.rs.
+// value counts, or with "queue" the newest few. Over QUIC they go in datagrams, otherwise over the connection
+// like all others; the sender never waits, a new item takes the place of one that still waits. Same behaviour
+// as js/src/fast.ts and rust/src/fast.rs. The items that wait: fast_queue.go.
 
 import (
 	"context"
@@ -22,7 +22,7 @@ const (
 	maxFastItems = 16
 	// maxFastNotes is how many NOTIFYs wait for the way out; then the oldest goes.
 	maxFastNotes = 32
-	// maxFastMethods is how many methods $fast names.
+	// maxFastMethods is how many entries $fast has.
 	maxFastMethods = 1024
 )
 
@@ -34,6 +34,8 @@ type fastState struct {
 	datagrams bool                  // both sides take datagrams
 	told      bool                  // own $fast sent
 	peer      map[uint64]bool       // from $fast of the other side; nil = none came
+	queues    map[uint64]int        // from there, too: "queue" of its methods
+	bytes     int                   // own items that wait, of all calls
 	calls     map[uint64]*callEntry // open calls by the number of their stream (QUIC)
 	sending   bool                  // sendDatagrams runs
 	waiting   []*datagram           // what waits for the way out
@@ -41,7 +43,7 @@ type fastState struct {
 	wake      chan struct{}
 }
 
-// datagram is an item or a NOTIFY that waits for the way out.
+// datagram is a NOTIFY that waits for the way out, or the turn of a call that has items.
 type datagram struct {
 	call  *callEntry // nil: a NOTIFY
 	frame []byte
@@ -85,10 +87,12 @@ func onFast(c *RPCConn, args []any) {
 	if c.fast.peer != nil {
 		return
 	}
-	c.fast.peer = map[uint64]bool{}
+	c.fast.peer, c.fast.queues = map[uint64]bool{}, map[uint64]int{}
 	for _, a := range args[:min(len(args), maxFastMethods)] {
 		if id, ok := a.(uint64); ok {
 			c.fast.peer[id] = true
+		} else if id, n, ok := queuePair(a); ok {
+			c.fast.queues[id] = n
 		}
 	}
 }
@@ -124,16 +128,16 @@ func sendFast(s *Stream, v any, b []byte) error {
 		if err != nil {
 			return ErrValue
 		}
-		if e.datagram != nil {
-			e.datagram.frame = b // the older one never went out
-			return nil
+		keepOwn(c, e, fastItem{frame: b})
+		if e.turns < len(e.own) { // otherwise an older one never went out, and this one gets its turn
+			e.turns++
+			queueDatagram(c, &datagram{call: e})
 		}
-		e.datagram = &datagram{call: e, frame: b}
-		queueDatagram(c, e.datagram)
 		return nil
 	}
+	keepOwn(c, e, fastItem{v, b})
 	busy := e.flushing
-	e.newest, e.flushing = &fastItem{v, b}, true
+	e.flushing = true
 	c.mu.Unlock()
 	if busy {
 		return nil
@@ -144,20 +148,15 @@ func sendFast(s *Stream, v any, b []byte) error {
 	return nil
 }
 
-// fastItem waits for a credit or for room, where there are no datagrams.
-type fastItem struct {
-	value any
-	frame []byte
-}
-
-// flushFast sends the newest item over the connection. Not nil: it waits until this channel closes. Only
-// one goroutine at a time per call (flushing), so that the order stays.
+// flushFast sends the items that wait over the connection. Not nil: they wait until this channel closes.
+// Only one goroutine at a time per call (flushing), so that the order stays.
 func flushFast(s *Stream) <-chan struct{} {
 	c, e := s.c, s.e
 	for {
 		c.mu.Lock()
-		if e.newest == nil || !MaySendItem(e.st) {
-			e.newest, e.flushing = nil, false
+		if len(e.own) == 0 || !MaySendItem(e.st) {
+			dropOwn(c, e)
+			e.flushing = false
 			c.mu.Unlock()
 			return nil
 		}
@@ -169,8 +168,7 @@ func flushFast(s *Stream) <-chan struct{} {
 			c.mu.Unlock()
 			return wait
 		}
-		item := e.newest
-		e.newest = nil
+		item := takeOwn(c, e)
 		r := stepEntry(c, e, CallEvent{Type: EvSendItem, Value: item.value})
 		c.mu.Unlock()
 		for _, f := range r.Send {
@@ -246,9 +244,12 @@ func nextDatagram(c *RPCConn) []byte {
 			c.fast.notes--
 			return d.frame
 		}
-		d.call.datagram = nil
-		if MaySendItem(d.call.st) { // otherwise the other side would only throw it away
-			return d.frame
+		d.call.turns--
+		if !MaySendItem(d.call.st) { // the other side would only throw them away
+			dropOwn(c, d.call)
+		}
+		if len(d.call.own) > 0 {
+			return takeOwn(c, d.call).frame
 		}
 	}
 	return nil
@@ -352,7 +353,8 @@ func takeFast(c *RPCConn, e *callEntry, n uint64, f Frame) []Frame {
 	if answer, bad := refuseInput(c, e, f); bad {
 		return answer
 	}
-	if len(e.items) >= maxFastItems {
+	size := ValueSize(f.Value)
+	for len(e.items) > 0 && (len(e.items) >= max(maxFastItems, fastQueue(c, e)) || c.buffered+size > c.cfg.MaxBufferedBytes) {
 		releaseBytes(c, e, e.sizes[0])
 		e.items[0] = nil
 		e.items, e.sizes = e.items[1:], e.sizes[1:]

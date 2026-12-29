@@ -290,6 +290,40 @@ Ausgabe:
 positions  source fast  where the players are
 ```
 
+### 7. Mehrere Items, die zusammengehören
+
+Manchmal gehören mehrere Items zusammen, zum Beispiel die Stücke eines Bildes. Dann reicht das neueste nicht. `queue` sagt, wie viele Items eines Aufrufs in jeder Richtung höchstens warten dürfen, von 1 bis 256; ohne die Angabe ist es eines. Kommen mehr, fällt das älteste weg. Das ist eine Obergrenze, kein Versprechen: Items können weiterhin fehlen, und wird der Speicher knapp, warten weniger. Nummeriere die Stücke, dann merkt der Empfänger, ob alle da sind. Endet der Stream, fällt weg, was noch wartet; lass ihn offen, bis alles angekommen ist. Nimm `queue` nicht größer als nötig, denn je mehr Items warten, desto älter sind sie bei der Ankunft. `queue` gibt es ab der Version nach `2.0.0-alpha.3`; ältere Knoten übergehen die Angabe.
+
+`main.rs`:
+
+```rust
+describe: Some(json_to_value(&json!({ "desc": "a picture in pieces", "delivery": "fast", "queue": 32 }))),
+```
+
+`main.go`:
+
+```go
+Describe: map[string]any{"desc": "a picture in pieces", "delivery": "fast", "queue": 32},
+```
+
+`methods.ts`:
+
+```ts
+describe: { desc: "a picture in pieces", delivery: "fast", queue: 32 },
+```
+
+Terminal 2:
+
+```sh
+alligator node methods --own
+```
+
+Ausgabe:
+
+```text
+picture  source fast queue 32  a picture in pieces
+```
+
 ## Ausprobieren
 
 ### Ohne UDP geht es über TCP

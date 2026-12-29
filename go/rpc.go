@@ -149,10 +149,11 @@ type callEntry struct {
 	// Fast data (fast.go): fast is that of the own method at the callee, method the ID at the caller.
 	fast         bool
 	method       uint64
-	datagram     *datagram // the own item that waits for the way out
-	newest       *fastItem // the same without datagrams
-	flushing     bool      // somebody sends newest
-	viaDatagram  bool      // an item came in a datagram, the last with the counter lastDatagram
+	queue        int        // callee: how many of its items may wait
+	own          []fastItem // the own items that wait for the way out (fast_queue.go)
+	turns        int        // how often the call is in fastState.waiting
+	flushing     bool       // without datagrams: somebody sends own
+	viaDatagram  bool       // an item came in a datagram, the last with the counter lastDatagram
 	lastDatagram uint64
 }
 

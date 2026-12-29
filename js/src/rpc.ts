@@ -196,6 +196,10 @@ export type RpcConn = {
 	fastTold?: boolean;
 	/** From `$fast` of the other side: its methods that take fast data. */
 	peerFast?: Set<number>;
+	/** From there, too: `queue` of its methods. */
+	peerQueues?: Map<number, number>;
+	/** Bytes of the own fast items that wait, of all calls. */
+	fastBytes?: number;
 	/** Called once when one side says `$goaway` (for the connection manager, VM13). */
 	onGoingAway?: () => void;
 	/** Settles once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10). */

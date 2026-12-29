@@ -18,6 +18,8 @@ import { parsePeerId } from "./identity.ts";
 
 /** The only value of `delivery` in the description of a method (7.2, 5.7). */
 export const DELIVERY_FAST = "fast";
+/** The largest `queue` in the description of a method (7.2, 5.7). */
+export const MAX_FAST_QUEUE = 256;
 
 /** Position in a value: field names and array or tuple indexes from the outside in. */
 export type SchemaPath = Array<string | number>;
@@ -339,6 +341,11 @@ export function describeFault(d: Value): string | undefined {
 	}
 	const delivery = get(d, "delivery");
 	if (delivery !== undefined && delivery !== DELIVERY_FAST) return "delivery: value";
+	const queue = get(d, "queue");
+	if (queue !== undefined) {
+		if (!isInt(queue) || queue < 1 || queue > MAX_FAST_QUEUE) return "queue: range";
+		if (delivery === undefined) return "queue: delivery";
+	}
 	for (const k of ["desc", "usage"]) {
 		const text = get(d, k);
 		const f = text === undefined ? undefined : textFault(text, []);

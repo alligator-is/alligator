@@ -48,7 +48,8 @@ function abortStream(s: Stream, signal?: AbortSignal): Error {
 
 /**
  * Sends an ITEM. Without credit it waits until the remote side sends CREDIT (SPEC 6.3). Items of a method
- * with `delivery: "fast"` never wait: a newer one takes the place of one that could not go out yet (5.7).
+ * with `delivery: "fast"` never wait: a newer one takes the place of one that could not go out yet, unless
+ * `queue` lets some more wait (5.7).
  */
 export async function streamSend(s: Stream, value: Value, signal?: AbortSignal): Promise<void> {
 	const e = s.entry;

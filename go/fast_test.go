@@ -86,11 +86,15 @@ func newFastNode(t *testing.T) *fastNode {
 
 // overAllWays runs a test over TCP, over QUIC and over QUIC to a peer that takes no datagrams.
 func overAllWays(t *testing.T, test func(t *testing.T, n *fastNode, c, s *RPCConn)) {
+	overAllWaysWith(t, newFastNode, test)
+}
+
+func overAllWaysWith(t *testing.T, make func(t *testing.T) *fastNode, test func(t *testing.T, n *fastNode, c, s *RPCConn)) {
 	for _, way := range []string{"tcp", "quic", "quic without datagrams"} {
 		t.Run(way, func(t *testing.T) {
 			testOverQUIC = way != "tcp"
 			defer func() { testOverQUIC = false }()
-			n := newFastNode(t)
+			n := make(t)
 			node := startNode(t, n.svc, RPCConfig{}, Limits{})
 			c := dialNode(t, node, mustService(t, nil), RPCConfig{})
 			s := accepted(node, c)

@@ -15,6 +15,7 @@ mod invite;
 mod invite_device;
 mod invite_dial;
 mod json_edit;
+mod kind_text;
 mod known_keys;
 mod messages;
 mod network_renew;

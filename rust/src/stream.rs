@@ -68,8 +68,8 @@ pub(crate) fn end_error(e: &Entry, d: &EntryData) -> CallError {
 }
 
 /// Sends an ITEM. Without credit it waits until the other side sends CREDIT (SPEC 6.3). Items of a method
-/// with `"delivery": "fast"` never wait: a newer one takes the place of one that could not go out yet
-/// (SPEC 5.7, fast.rs).
+/// with `"delivery": "fast"` never wait: a newer one takes the place of one that could not go out yet, unless
+/// `queue` lets some more wait (SPEC 5.7, fast.rs).
 /// The callee checks the item against `item` first (9.3); after a violation every send
 /// returns the same error.
 pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
