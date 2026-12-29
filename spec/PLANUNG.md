@@ -1561,6 +1561,11 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   länger, prüft der Knoten für diesen Peer eine Sekunde lang nichts mehr und antwortet `429` (9.2, HL20). Der Rechner von GitHub stand bei der ersten Prüfung so lange still, die zweite galt damit als
   abgelehnt. Unter Last nachgestellt: 4 von 240 Läufen. Der Test setzt die Bremse jetzt vor jeder Frage zurück, wie `authorizer.rs` schon immer; ebenso die Tests mit mehreren Fragen in `token_rules`
   (Rust und Go). In TypeScript stellt keiner dieser Tests mehrere Fragen.
+- **CI35 Der Lauf in der Nacht weiter rot, `limits classic: relay rust, host ts, guest go` (2026-12-29, behoben):** Mit CI32 kam der Lauf zum ersten Mal bis zu den Einladungen. Dort wies ein Relay in
+  Rust einen Peer mit Recht mit `relay busy` ab, weil die Plätze für Gäste voll waren. Rust begann zu lesen, bevor es vermerkt hatte, dass die Tokens aus dem HELLO noch fehlen. Kam der erste
+  Aufruf genau dann, stellte der Knoten ihn nicht zurück (8.7), und der Peer zählte als Gast. Einem echten Gast fehlte in derselben Lücke die Pause der Frist (8.10): Die Verbindung brach nach 10 s
+  ab. Jetzt beginnt Rust erst danach zu lesen, wie Go und TypeScript schon immer. Zwei Tests in Rust halten den Start genau dort an (`start_access_tests.rs`) und scheitern mit
+  der alten Reihenfolge; ein dritter prüft, dass eine beim Start geschlossene Verbindung ganz verschwindet. Lokal scheiterte vorher 1 von 24 Läufen, jetzt keiner von 96. Am Protokoll ändert sich nichts.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

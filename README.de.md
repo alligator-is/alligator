@@ -1075,3 +1075,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schneller wieder direkt nach einem Netzwechsel (CI32, 2026-12-29): Wechselte ein Rechner das Netz, wusste sein Router je nach Linux der Gegenseite noch 6 bis 7 min nichts
   vom Ende der alten Verbindung, und die neue blieb so lange beim Relay, manchmal 30 min. Knoten in Go und Rust unter Linux beenden eine Verbindung, deren Gegenseite nicht mehr
   antwortet, jetzt mit einem Reset; die direkte steht nach gut 3 min. Es genügt, die Gegenseite zu aktualisieren. Am Protokoll ändert sich nichts.
+- Ein Relay in Rust erkennt Rechte auch beim ersten Aufruf (CI35, 2026-12-29): Rief ein Knoten sofort nach dem Verbinden an, hielt ihn ein Relay in Rust selten für einen Gast und
+  wies ihn ab, wenn die Plätze für Gäste voll waren. Jetzt wartet der Aufruf immer, bis die Rechte geladen sind, wie in Go und TypeScript. Am Protokoll ändert sich nichts.

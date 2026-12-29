@@ -214,7 +214,7 @@ pub struct Access {
     /// any case (8.8).
     pub look: Duration,
     pub ask: Duration,
-    conns: Mutex<HashMap<Vec<u8>, usize>>,
+    pub(crate) conns: Mutex<HashMap<Vec<u8>, usize>>,
     /// `trustGroupsFrom` of node.json (PLANUNG GZ6): roots whose tokens may confirm groups of
     /// peers; `None` = all trusted roots, empty = none.
     trust_groups_from: Mutex<Option<Vec<Vec<u8>>>>,

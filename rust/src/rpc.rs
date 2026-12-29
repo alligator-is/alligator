@@ -536,6 +536,10 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if admitted {
         audit_open(&c); // open mode and the local transport admit at once
     }
+    // before anything is read: otherwise the first call can overtake the note that the tokens of the
+    // peer still have to come, and counts as one of a guest (PLANUNG CI35)
+    start_access(&c);
+    start_revocation_poll(&c);
     let reader = tokio::spawn(read_loop(c.clone(), read, conn.first));
     let writer = tokio::spawn(write_loop(c.clone(), c.lane.clone(), Out::Conn(write)));
     if let Some(s) = &c.streams {
@@ -545,7 +549,13 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             tokio::spawn(read_datagrams(c.clone(), s.datagrams.clone(), opener));
         }
     }
-    c.state.lock().unwrap().reader = Some(reader.abort_handle());
+    {
+        let mut st = c.state.lock().unwrap();
+        match st.closed {
+            true => reader.abort(), // closed meanwhile, e.g. with nobody to admit
+            false => st.reader = Some(reader.abort_handle()),
+        }
+    }
     if let Some(t) = cfg.idle_timeout {
         tokio::spawn(idle_loop(c.clone(), t));
     }
@@ -555,8 +565,6 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if c.initiator {
         tokio::spawn(first_message(c.clone()));
     }
-    start_access(&c);
-    start_revocation_poll(&c);
     c
 }
 

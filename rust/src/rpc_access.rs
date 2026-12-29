@@ -893,6 +893,10 @@ pub(crate) fn audit_call(c: &RpcConn, name: &str) {
 }
 
 #[cfg(test)]
+#[path = "start_access_tests.rs"]
+mod start_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::hello::Hello;
