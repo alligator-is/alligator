@@ -14,13 +14,14 @@ use crate::quic::{
     QUIC_LINGER, QUIC_STREAMS, QuicRecv, QuicSend, QuicStreams, accept_quic_stream, break_quic,
     close_quic, open_quic_stream, quic_closed, recv_quic, send_quic,
 };
+use crate::reset::RunningStream;
 use crate::rpc::{EntryRef, RpcConn, State, close_rpc, own_id, rpc_closed, rpc_done};
 use crate::rpc::{step_done, step_locked};
 use crate::rpc_access::audit_conn;
 use crate::rpc_inbound::receive;
 use crate::rpc_outbound::not_sent;
 use crate::rpc_service::CallError;
-use crate::transport::{BoxStream, TransportError, write_frame};
+use crate::transport::{TransportError, write_frame};
 use crate::waiting::take_waiting;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -59,7 +60,7 @@ pub(crate) type LaneRef = Arc<Lane>;
 
 /// Where the writer of a lane writes.
 pub(crate) enum Out {
-    Conn(WriteHalf<BoxStream>),
+    Conn(WriteHalf<RunningStream>),
     Call(QuicSend),
 }
 

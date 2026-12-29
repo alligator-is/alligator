@@ -422,6 +422,7 @@ func shutdown(c *RPCConn) {
 		if over {
 			CloseQUIC(c.SC.Streams) // nobody waits for a last byte
 		}
+		resetIfGone(c.SC.Conn)
 		c.SC.Conn.Close()
 		if c.admitTimer != nil {
 			c.admitTimer.Stop()

@@ -1072,3 +1072,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Überholte Items annehmen (FQ5, 2026-12-29): Über QUIC können sich schnelle Items überholen, und der Empfänger warf ein überholtes weg. Mit `"ordered": false` in der
   Beschreibung der Methode kommt es trotzdem an, zum Beispiel ein Stück eines Bildes. Braucht das Programm die Reihenfolge, nummeriert es die Items selbst. Ohne die
   Angabe ändert sich nichts. Alte und neue Knoten verstehen sich. SPEC 0.202.
+- Schneller wieder direkt nach einem Netzwechsel (CI32, 2026-12-29): Wechselte ein Rechner das Netz, wusste sein Router je nach Linux der Gegenseite noch 6 bis 7 min nichts
+  vom Ende der alten Verbindung, und die neue blieb so lange beim Relay, manchmal 30 min. Knoten in Go und Rust unter Linux beenden eine Verbindung, deren Gegenseite nicht mehr
+  antwortet, jetzt mit einem Reset; die direkte steht nach gut 3 min. Es genügt, die Gegenseite zu aktualisieren. Am Protokoll ändert sich nichts.

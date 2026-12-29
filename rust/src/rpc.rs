@@ -21,6 +21,7 @@ use crate::outbox::{
     send_frame, write_loop,
 };
 use crate::quic::{QuicStreams, quic_datagram_opener, quic_remote};
+use crate::reset::RunningStream;
 use crate::revocations::RevocationStore;
 use crate::rpc_inbound::read_loop;
 use crate::transport::SecureConn;
@@ -431,7 +432,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         .into_iter()
         .map(|b| (token_ref(&b.token), b))
         .collect();
-    let (read, write) = tokio::io::split(conn.stream);
+    let (read, write) = tokio::io::split(RunningStream(conn.stream));
     let streams = conn.streams;
     let (max_outbound, max_aborting) = match streams {
         Some(_) => {

@@ -2,7 +2,7 @@
  * NAT test environment in Docker Desktop (PLANUNG 67 step 4b.6, D1; step 4f.8): real NATs with
  * iptables in network namespaces of one container.
  *
- *   node interop/docker-nat.ts [only <text>] [jobs <n>]    all scenarios, about 2 minutes
+ *   node interop/docker-nat.ts [only <text>] [jobs <n>]    all scenarios, about 5 minutes
  *   node interop/docker-nat.ts idle [<minutes>]            bytes while idle, 10 minutes
  *   node interop/docker-nat.ts invite [only <text>] [jobs <n>] [runs <n>] [release]
  *                                                          invitations (step 4c.9)

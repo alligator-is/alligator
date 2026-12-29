@@ -19,6 +19,7 @@ use crate::manifest::{
 use crate::noise::decrypt;
 use crate::outbox::{encode_fitting, send_all};
 use crate::quic::quic_closed;
+use crate::reset::RunningStream;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
     CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, RpcConn, close_rpc,
@@ -34,7 +35,6 @@ use crate::rpc_service::{
     handler_kind, sendable_code, stream_handler,
 };
 use crate::stream::{Stream, check_result};
-use crate::transport::BoxStream;
 use crate::transport::{TransportError, read_frame};
 use crate::waiting::{hold_call, hold_frame, take_waiting};
 use std::any::Any;
@@ -47,7 +47,7 @@ use tokio::sync::watch;
 
 /// Next message; `None`: the connection has ended, or ends soon. Only protocol errors go into the audit
 /// log: length 0 or decryption (transport), frames (protocol); not the end of the connection.
-async fn next_message(c: &RpcConn, read: &mut ReadHalf<BoxStream>) -> Option<Vec<u8>> {
+async fn next_message(c: &RpcConn, read: &mut ReadHalf<RunningStream>) -> Option<Vec<u8>> {
     let pt = match read_frame(read).await {
         Ok(ct) => decrypt(&mut c.transport.lock().unwrap(), &ct).ok(),
         Err(TransportError::Connection) => None,
@@ -72,7 +72,7 @@ async fn next_message(c: &RpcConn, read: &mut ReadHalf<BoxStream>) -> Option<Vec
 /// `first`: the message that has been read already (`SecureConn::first`).
 pub(crate) async fn read_loop(
     c: RpcConn,
-    mut read: ReadHalf<BoxStream>,
+    mut read: ReadHalf<RunningStream>,
     mut first: Option<Vec<u8>>,
 ) {
     loop {

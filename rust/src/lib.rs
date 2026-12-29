@@ -137,6 +137,7 @@ pub mod renewals;
 mod renewals_file;
 mod renewals_make;
 mod renewals_ring;
+mod reset;
 mod revocation_log;
 pub mod revocations;
 pub mod roots;

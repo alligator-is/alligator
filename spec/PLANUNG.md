@@ -1536,10 +1536,19 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **CI31 Widerruf genau während der Prüfung in der DHT (2026-12-28, bei CI30 gefunden, behoben):** Mit `"verify"` nimmt ein Knoten nur auf, wer `node.dht.join` aufrufen darf. Kam der Widerruf zwischen der
   Prüfung dieses Rechts und der Aufnahme, blieb der andere trotzdem aufgenommen, bis sein Token endete, höchstens einen Tag. Go und Rust fragen beim Aufnehmen jetzt noch einmal; in TypeScript liegt nichts
   dazwischen. Methoden aufrufen konnte der andere damit nicht: Jeder Aufruf wird für sich geprüft. Am Protokoll ändert sich nichts.
-- **CI32 Der Lauf in der Nacht rot, „Netzwechsel: A go“ (2026-12-28, behoben):** Nach einem Wechsel des Netzes gelang Hole Punching in den 240 s des Tests nicht, die Verbindung blieb beim
+- **CI32 Der Lauf in der Nacht rot, „Netzwechsel: A go“ (2026-12-28, behoben am 2026-12-29):** Nach einem Wechsel des Netzes gelang Hole Punching in den 240 s des Tests nicht, die Verbindung blieb beim
   Relay. Der Router von A kannte noch die alte Verbindung vom selben Port und schickte die neue deshalb falsch weiter. Wie lange er sie behält, hängt davon ab, ob das Ende der alten bei ihm ankommt:
   sonst bis zu 5 min nach dem letzten Paket, hier gemessen 132 s. Der zweite Versuch nach 3 min kam dann noch zu früh, und weil nur die ersten 3 min als „nach dem Wechsel“ galten, folgte der dritte
-  erst nach 30 min. Jetzt sind es 6 min, der dritte Versuch kommt also nach etwa 6 min (NW3). Der Test wartet so lange. SPEC 12.1, 0.193.
+  erst nach 30 min. Jetzt sind es 6 min, der dritte Versuch kommt also nach etwa 6 min (NW3). SPEC 12.1, 0.193.
+  Das reichte nicht: In der Nacht darauf scheiterte auch der dritte Versuch. Der Grund liegt nicht in Go (A), sondern bei B, das die alte Verbindung beendet. Es sagt `$goaway`, wartet und schließt; A
+  gibt es unter der alten Adresse aber nicht mehr. Linux wiederholt dann rund 100 s lang, was nie bestätigt wurde. Mit Linux 6.6 (Docker Desktop) geht dabei auch das Ende (FIN) hinaus, und der Router
+  von A vergisst die Verbindung nach rund 130 s. Mit 7.3 bleibt es hinter dem `$goaway` liegen: Der Router hält sie für offen, noch 5 min ab der letzten Wiederholung. GitHub läuft auf
+  `ubuntu-26.04`, und die Zeiten im Log passen dazu. In einer kleinen VM mit 7.3 nachgestellt: Eintrag im Router weg nach 352 bis 401 s, dritter Versuch nach 385 bis 400 s, 3 von 5 Läufen rot wie auf GitHub.
+  Jetzt endet eine Verbindung über TCP mit einem Reset, wenn die Gegenseite drei Wiederholungen nacheinander nicht bestätigt hat (Go `reset_linux.go`, Rust `reset.rs`; nur Linux sagt das). Das ist das harte
+  Schließen aus 6.6, am Protokoll ändert sich nichts; wer nur langsam ist, bekommt weiter alles. Der Router vergisst die Verbindung damit nach 10 s, und der zweite Versuch nach gut 3 min gelingt:
+  10 von 10 Läufen mit 6.6 und 7.3, in beiden Richtungen, alle nach rund 198 s.
+  TypeScript braucht es nicht, es locht nie vom lauschenden Port aus. Der Test wartet wieder höchstens 240 s und prüft auch A Rust mit B Go; je ein Test in Go und Rust unter Linux. Ist B ein älterer Knoten,
+  bleibt es bei 6 bis 7 min oder, wenn der dritte Versuch zu früh kommt, bei 30 min.
 - **CI33 Derselbe Lauf, „keep sym: A rust hält B ts“ (2026-12-28, behoben):** A fand B 20 s lang nicht und wäre auch danach noch lange ohne Verbindung geblieben. Was zum
   Log passt: A fragte das Relay nach B, kaum dass B dort verbunden war. Da hatte B noch keine Reservierung, sein Record war also leer. Das Relay speicherte ihn und antwortete
   auf jede weitere Frage damit, bis er nach einer Stunde ablief. Dasselbe galt für jeden verbundenen Peer, dessen Adressen sich ändern. Jetzt fragt der Knoten einen verbundenen Peer
