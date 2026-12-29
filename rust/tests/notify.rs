@@ -24,7 +24,8 @@ struct Probe {
 }
 
 /// event (kind 4) and seen (kind 0) report their argument; slow (kind 4) waits for
-/// `release` or the abort; crash (kind 4) crashes.
+/// `release` or the abort; crash (kind 4) crashes. asks and early (kind 4) do so before their future:
+/// asks reports how many calls are open, early crashes.
 fn notify_service(p: Arc<Probe>) -> Arc<Service> {
     let m = |name: &str, id: u64, handler: Handler| ServiceMethod {
         name: name.into(),
@@ -32,7 +33,7 @@ fn notify_service(p: Arc<Probe>) -> Arc<Service> {
         handler,
         describe: None,
     };
-    let (p1, p2, p3) = (p.clone(), p.clone(), p);
+    let (p1, p2, p3, p4) = (p.clone(), p.clone(), p.clone(), p);
     create_service(vec![
         m(
             "event",
@@ -74,6 +75,19 @@ fn notify_service(p: Arc<Probe>) -> Arc<Service> {
             "crash",
             33,
             notify_handler(|_c: Call| async { panic!("x") }),
+        ),
+        m(
+            "asks",
+            34,
+            notify_handler(move |c: Call| {
+                let _ = p4.seen.send(Value::Int(open_calls(&c.conn) as i128));
+                async { Ok(Value::Null) }
+            }),
+        ),
+        m(
+            "early",
+            35,
+            notify_handler(|_c: Call| -> std::future::Ready<_> { panic!("x") }),
         ),
     ])
     .unwrap()
@@ -193,6 +207,25 @@ async fn notify_without_reply() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     close_rpc(&c);
     assert_eq!(next(&mut ended).await, "aborted");
+}
+
+/// What a handler does before its future runs where the connection is read: it may ask the connection for
+/// something, counts as open already, and its crash only frees its place.
+#[tokio::test]
+async fn before_the_future() {
+    let (p, mut seen, _ended) = probe();
+    let svc = notify_service(p);
+    let addr = start(svc.clone(), 1).await;
+    let sc = dial_sc(&addr, svc.manifest_hash.clone()).await;
+    let c = serve_rpc(sc, Some(svc), RpcConfig::default());
+    for _ in 0..3 {
+        notify(&c, "early", vec![]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        notify(&c, "asks", vec![]).await.unwrap();
+        assert_eq!(next(&mut seen).await, Value::Int(1));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    close_rpc(&c);
 }
 
 #[tokio::test]

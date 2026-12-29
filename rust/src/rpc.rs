@@ -263,8 +263,8 @@ pub(crate) struct State {
     /// IDs of incoming calls that are being checked. They count as open: over QUIC other calls are
     /// read at the same time.
     pub(crate) starting: Vec<u64>,
-    /// running handlers for NOTIFY; they count like open calls (SPEC 6.5)
-    pub(crate) notes: HashMap<u64, AbortHandle>,
+    /// running handlers for NOTIFY; they count like open calls (SPEC 6.5). `None`: it is just starting
+    pub(crate) notes: HashMap<u64, Option<AbortHandle>>,
     pub(crate) next_note: u64,
     pub(crate) closed: bool,
     /// being drained (SPEC 5.2) or going away: no new own calls
@@ -625,7 +625,7 @@ pub fn close_rpc(c: &RpcConn) {
             r.abort();
         }
         for (_, h) in st.notes.drain() {
-            h.abort();
+            h.inspect(AbortHandle::abort);
         }
         st.out
             .values()

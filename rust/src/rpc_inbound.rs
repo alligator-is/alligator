@@ -37,6 +37,7 @@ use crate::transport::BoxStream;
 use crate::transport::{TransportError, read_frame};
 use crate::waiting::{hold_call, hold_frame, take_waiting};
 use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Mutex};
 use tokio::io::ReadHalf;
 use tokio::sync::watch;
@@ -607,23 +608,35 @@ pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
     if bad.is_some() {
         return; // wrong arguments: drop silently (6.2, 9.3)
     }
-    let mut st = c.state.lock().unwrap();
-    if st.closed || st.inbound.len() + st.starting.len() + st.notes.len() >= c.max_inbound {
-        return;
-    }
-    let n = st.next_note;
-    st.next_note += 1;
-    let fut = f(Call {
+    let n = {
+        let mut st = c.state.lock().unwrap();
+        if st.closed || st.inbound.len() + st.starting.len() + st.notes.len() >= c.max_inbound {
+            return;
+        }
+        let n = st.next_note;
+        st.next_note += 1;
+        st.notes.insert(n, None);
+        n
+    };
+    let call = Call {
         peer: c.peer.clone(),
         method: name.clone(),
         args,
         conn: c.clone(),
         node: Default::default(),
         guest: None,
-    });
-    let task = tokio::spawn(fut);
-    st.notes.insert(n, task.abort_handle());
-    drop(st);
+    };
+    // Here and not in the task, so that the order stays (NO1). Without the lock, because the handler may ask
+    // the connection for something; its crash must not end the task that reads.
+    let fut = catch_unwind(AssertUnwindSafe(|| f(call)));
+    let task = tokio::spawn(fut.unwrap_or_else(|p| Box::pin(async { resume_unwind(p) })));
+    {
+        let mut st = c.state.lock().unwrap();
+        if st.closed {
+            return task.abort();
+        }
+        st.notes.insert(n, Some(task.abort_handle()));
+    }
     audit_call(c, &name);
     if c.service.fast.contains(&method) {
         tell_fast(c);

@@ -16,10 +16,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
 
 const ROOT: [u8; 32] = [7; 32];
 const BOTH: &str = r#""/ip4/127.0.0.1/tcp/0", "/ip4/127.0.0.1/udp/0/quic-v1""#;
-const EVERYTHING: &str = r#"right("echo"); right_prefix("admin."); right_prefix("node.");"#;
+const EVERYTHING: &str =
+    r#"right("echo"); right_prefix("note"); right_prefix("admin."); right_prefix("node.");"#;
 
 fn token(holder: &PeerId, code: &str) -> TokenBundle {
     let h: String = holder.0.iter().map(|b| format!("{b:02x}")).collect();
@@ -51,7 +53,7 @@ async fn node(seed: u8, listen: &str, more: &str) -> Node {
     node_with(seed, listen, more, RunOptions::default()).await
 }
 
-async fn node_with(seed: u8, listen: &str, more: &str, o: RunOptions) -> Node {
+async fn node_with(seed: u8, listen: &str, more: &str, mut o: RunOptions) -> Node {
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let nr = COUNT.fetch_add(1, SeqCst);
     let dir = std::env::temp_dir().join(format!("alligator-quicnode-{}-{nr}", std::process::id()));
@@ -81,11 +83,8 @@ async fn node_with(seed: u8, listen: &str, more: &str, o: RunOptions) -> Node {
             |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
         ),
     };
-    let o = RunOptions {
-        methods: vec![echo],
-        dial_loopback: true,
-        ..o
-    };
+    o.methods.push(echo);
+    o.dial_loopback = true;
     let n = run_node(&path, o).await.unwrap();
     Node { n, dir }
 }
@@ -164,6 +163,62 @@ async fn nodes_talk_over_quic() {
     echo_over(&c).await;
     let now = node_conns(&a.n, &b.n.peer_id);
     assert!(now.iter().any(|c| remote_addr(c) == Some(first)));
+}
+
+/// What a handler of NOTIFY does before it returns its future happens in the order in which they came, also
+/// in a node, where each one gets `c.node` first (PLANUNG NO1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn notifies_begin_in_order() {
+    const BURSTS: u64 = 30;
+    const BURST: u64 = 20;
+    let (began, mut came) = mpsc::unbounded_channel();
+    let note = |name: &str, id, describe| {
+        let began = began.clone();
+        ServiceMethod {
+            name: name.into(),
+            id,
+            describe,
+            handler: notify_handler(move |c: Call| {
+                let _ = began.send(c.args[0].clone());
+                async { Ok(Value::Null) }
+            }),
+        }
+    };
+    let fast = json_value(&serde_json::json!({"delivery": "fast"}));
+    let o = RunOptions {
+        methods: vec![note("note", 9, None), note("note.fast", 10, Some(fast))],
+        ..RunOptions::default()
+    };
+    let (a, b) = (node(1, BOTH, "").await, node_with(2, BOTH, "", o).await);
+    let id = b.n.peer_id.clone();
+    let mut late = vec![];
+    for (way, addr) in [("tcp", tcp_addr(&b.n)), ("quic", quic_addr(&b.n))] {
+        let (c, _) = connect_via(&a.n, &id, &[addr]).await;
+        assert_eq!(has_datagrams(&c), way == "quic");
+        echo_over(&c).await; // a NOTIFY before the admission is dropped (8.10)
+        for name in ["note", "note.fast"] {
+            let mut newest = 0;
+            let mut overtaken = 0;
+            for i in 0..=BURSTS * BURST {
+                notify(&c, name, vec![Value::Int(i.into())]).await.unwrap();
+                if i % BURST > 0 {
+                    continue;
+                }
+                // no more at once than the other side takes; the first one also brings `$fast`
+                for _ in 0..if i == 0 { 1 } else { BURST } {
+                    let v = tokio::time::timeout(Duration::from_secs(5), came.recv()).await;
+                    let Ok(Some(Value::Int(n))) = v else {
+                        panic!("{way} {name}: {v:?}");
+                    };
+                    overtaken += u32::from(n < newest);
+                    newest = newest.max(n);
+                }
+            }
+            late.push((way, name, overtaken));
+        }
+        hang_up(&a.n, &c).await;
+    }
+    assert!(late.iter().all(|(_, _, n)| *n == 0), "{late:?}");
 }
 
 #[tokio::test]

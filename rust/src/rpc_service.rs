@@ -141,7 +141,10 @@ pub async fn output_send(o: &Output, value: Value) -> Result<(), CallError> {
     stream_send(&o.s, value).await
 }
 
-/// Builds a handler for NOTIFY (kind 4); its result is dropped.
+/// Builds a handler for NOTIFY (kind 4); its result is dropped. The futures of several NOTIFYs run at the
+/// same time and overtake each other. What `f` does before it returns its future happens in the order in
+/// which they arrive, but the connection reads nothing else meanwhile: put a value into a queue there, for
+/// example, and do not write `|c| async move { … }` if the order counts.
 pub fn notify_handler<F, Fut>(f: F) -> Handler
 where
     F: Fn(Call) -> Fut + Send + Sync + 'static,

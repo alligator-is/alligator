@@ -8196,3 +8196,30 @@ bekommen, erst mit der nächsten Abfrage, bis zu 15 Minuten später. Wer eine Ei
 sähe nur einen Abbruch statt `403`. `$revocations` geht auch für einen ehemals Zugelassenen weiter, denn Widerrufe sollen jeden erreichen.
 
 Alte und neue Knoten verstehen sich. Ein neuer Knoten sagt nur früher `403` als ein alter.
+
+### NO `NOTIFY`s der Reihe nach (2026-12-29, SPEC unverändert)
+
+Beobachtet mit alpha.3 unter Windows: Schnelle `NOTIFY`s über QUIC kamen vollständig, aber durcheinander beim Handler an, bis etwa zehn Plätze verschoben. Verdacht: Datagramme
+überholen sich, dann gingen auch Items schneller Streams verloren, denn ein kleinerer Zähler wird verworfen (5.7).
+
+**Der Verdacht stimmt nicht.** Gemessen an jeder Station: verschlüsselt, gesendet, am Socket gelesen, von `s2n-quic` abgegeben. Überall dieselbe Reihenfolge, auch in beide
+Richtungen zugleich und unter voller Last (0 von 28 800). Von den Items schneller Streams wurde keines wegen seines Zählers verworfen (0 von rund 40 000, im ganzen Knoten 5000 von
+5000 angekommen).
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| NO1 | **Rust, im laufenden Knoten:** Damit ein Handler `c.node` bekommt (SA1), umhüllt `method_with_node` (`rust/src/call_node.rs`) ihn. Die Hülle rief ihn erst in seiner Task auf, und die Tasks mehrerer `NOTIFY`s laufen gleichzeitig auf mehreren Threads. Mit QUIC hat das nichts zu tun: Es betraf jedes `NOTIFY`, auch über TCP. Ohne Knoten (`serve_rpc`) und in TypeScript war die Reihenfolge richtig. | **Behoben:** Läuft der Knoten, beginnt der Handler sofort. Was er tut, bevor er sein Future zurückgibt, geschieht in der Reihenfolge der Ankunft. |
+| NO2 | **Ohne Knoten** rief `handle_notify` den Handler auf, während die Verbindung gesperrt war. Fragte er sie vor dem Future etwas (z. B. `open_calls`), blockierte er sich selbst; stürzte er dort ab, riss er die Verbindung mit. Mit NO1 hätte das auch jeden Knoten getroffen. | **Behoben:** Aufruf ohne Sperre, sein Platz (6.5) ist vorher belegt, ein Absturz wird wie einer im Future gemeldet. |
+| NO3 | **Beginn einer Verbindung:** Bis `$fast` da ist, gehen schnelle `NOTIFY`s über den Stream, danach in Datagrammen. Die ersten Datagramme können die letzten auf dem Stream überholen, einmal je Verbindung. | Bleibt: 5.7 verspricht für schnelle `NOTIFY`s keine Reihenfolge, und verloren geht dabei keines. |
+| NO4 | **Go** startet jeden Handler in einer eigenen Goroutine, auf jeder Verbindung. | Offen, siehe `PLANUNG.md`. |
+
+| Vertauscht | vorher | nachher |
+|---|---|---|
+| zwei Knoten, je 600 `NOTIFY`s, 4 Läufe: über TCP | 125 bis 171, schnelle 87 bis 125 | 0 (20 Läufe) |
+| dieselben über QUIC | 119 bis 143, schnelle 3 bis 11 | 0 (20 Läufe) |
+| Schübe von 20 schnellen `NOTIFY`s alle 16 ms über QUIC, 1200 Stück | 477 bis 531 | 0, bei einem Teil der Läufe 6 bis 18 im ersten Schub (NO3) |
+
+**Was weiter gilt:** Die Futures laufen gleichzeitig. Mit `|c| async move { … }` beginnt alles erst dort, also ohne Reihenfolge; das steht jetzt bei `notify_handler`. Während der
+Knoten noch startet, warten `NOTIFY`s ebenfalls je für sich. Wer die Reihenfolge braucht, nimmt am einfachsten einen Stream: Dort stimmt sie in allen drei Sprachen.
+
+Tests: `notifies_begin_in_order` (`rust/tests/quic_node.rs`), `before_the_future` (`rust/tests/notify.rs`). Alte und neue Knoten verstehen sich, zwischen ihnen ändert sich nichts.

@@ -41,12 +41,19 @@ pub(crate) type SlotNode = (Weak<Manager>, Arc<Names>);
 /// The node of the slot, once its start is over; empty if it failed or the node is gone.
 async fn slot_node(mut slot: NodeSlot) -> NodeRef {
     match slot.wait_for(|n| n.is_some()).await {
-        Ok(n) => NodeRef(n.as_ref().and_then(|(mgr, names)| {
-            let (mgr, names) = (mgr.upgrade()?, names.clone());
-            Some(NodeCore { mgr, names })
-        })),
+        Ok(n) => NodeRef(n.as_ref().and_then(node_core)),
         Err(_) => NodeRef(None),
     }
+}
+
+fn node_core((mgr, names): &SlotNode) -> Option<NodeCore> {
+    let (mgr, names) = (mgr.upgrade()?, names.clone());
+    Some(NodeCore { mgr, names })
+}
+
+/// The node of the slot if its start is over; `None`: it is still starting, or it failed.
+fn started_node(slot: &NodeSlot) -> Option<NodeRef> {
+    slot.borrow().as_ref().map(|n| NodeRef(node_core(n)))
 }
 
 /// The method with the node of the slot in each of its calls.
@@ -61,6 +68,11 @@ pub(crate) fn method_with_node(mut m: ServiceMethod, slot: &NodeSlot) -> Service
             })
         })),
         Handler::Notify(f) => Handler::Notify(Arc::new(move |mut c: Call| {
+            // not only in the future: those run at the same time, and the order would be lost (NO1)
+            if let Some(n) = started_node(&slot) {
+                c.node = n;
+                return f(c);
+            }
             let (f, slot) = (f.clone(), slot.clone());
             Box::pin(async move {
                 c.node = slot_node(slot).await;
