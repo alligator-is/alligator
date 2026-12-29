@@ -74,9 +74,20 @@ type AuthorizerLimits struct {
 // DefaultAuthorizerLimits are the recommendations from SPEC 9.2.
 var DefaultAuthorizerLimits = AuthorizerLimits{Facts: 1000, Iterations: 100, TimeMs: 5, TokenSize: 4096, TokenBlocks: 8, TokensPerPeer: 8}
 
-// TokenBundle is a presented token with seal and ML-DSA key of the root (8.11).
+// MaxBundleMandates: at most this many mandates come along with a token.
+const MaxBundleMandates = 4
+
+// BundleMandate is a mandate as it comes along with a token of the partner (8.13), in profile pq with the
+// ML-DSA key of its issuer.
+type BundleMandate struct {
+	Mandate, IssuerPQKey []byte
+}
+
+// TokenBundle is a presented token with seal and ML-DSA key of the root (8.11); one of a partner with its
+// mandates (8.13).
 type TokenBundle struct {
 	Token, Seal, RootPQKey []byte
+	Mandates               []BundleMandate
 }
 
 type azRoot struct {
@@ -98,6 +109,10 @@ type storedToken struct {
 	// end: Unix second from which on it holds no more, if ends (TokenEndOf).
 	end  int64
 	ends bool
+	// rootEnd: what its root has signed about that, if rootEnds (tokenExpiry); no other block counts for
+	// MaxDays (8.12).
+	rootEnd  int64
+	rootEnds bool
 }
 
 // groupEntry: groups of a token that passed evaluation, with its root (PLANUNG GZ5).
@@ -134,9 +149,12 @@ type Authorizer struct {
 	// localFacts do not count against limits.Facts (9.2).
 	localFacts int
 	limits     AuthorizerLimits
-	revoked    map[string]bool
-	peers      map[string][]*storedToken
-	cache      map[string]decisionEntry
+	// revoked IDs (hex), each with the roots (hex) that have revoked it (PLANUNG DK23).
+	revoked map[string]map[string]bool
+	// mandates that came along with tokens (8.13).
+	mandates []heldMandate
+	peers    map[string][]*storedToken
+	cache    map[string]decisionEntry
 	// groupCache: groups per peer, 60 s like decisions (PLANUNG GZ5).
 	groupCache map[string]groupCacheEntry
 	// busy: checks per peer that ended because of time or cost much, in a window of BusyWindow (9.2,
@@ -178,7 +196,7 @@ func NewAuthorizer(o AuthorizerOptions) (*Authorizer, error) {
 		return nil, err
 	}
 	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, rights: groupRights(o.Access), scoped: map[string][]biscuit.Policy{}, localFacts: len(o.Access), limits: DefaultAuthorizerLimits,
-		revoked: map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}, groupCache: map[string]groupCacheEntry{}, busy: map[string]busyChecks{}}
+		revoked: map[string]map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}, groupCache: map[string]groupCacheEntry{}, busy: map[string]busyChecks{}}
 	if o.Limits != nil {
 		az.limits = *o.Limits
 	}
@@ -189,7 +207,7 @@ func NewAuthorizer(o AuthorizerOptions) (*Authorizer, error) {
 		az.roots = append(az.roots, newAzRoot(id, nil))
 	}
 	for _, r := range o.Revoked {
-		az.revoked[hex.EncodeToString(r)] = true
+		az.noteRevoked(hex.EncodeToString(r), everybody)
 	}
 	return az, nil
 }
@@ -202,17 +220,12 @@ func newAzRoot(id, pqKey []byte) *azRoot {
 	return &azRoot{id: bytes.Clone(id), key: ed25519.PublicKey(bytes.Clone(id[off : off+32])), pqKey: bytes.Clone(pqKey)}
 }
 
-// RootPQKeyOf returns the ML-DSA-65 key of a root, if known (own root,
+// RootPQKeyOf returns the ML-DSA-65 key of a root or partner, if known (own root,
 // configured or from the first valid token, 8.11).
 func RootPQKeyOf(az *Authorizer, id []byte) []byte {
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	for _, r := range az.roots {
-		if bytes.Equal(r.id, id) {
-			return bytes.Clone(r.pqKey)
-		}
-	}
-	return nil
+	return az.rootPQKey(id)
 }
 
 // SetRootPQKey sets the ML-DSA-65 key of a known root (e.g. from
@@ -259,7 +272,7 @@ func AddRoot(az *Authorizer, id, pqKey []byte) bool {
 		}
 	}
 	az.roots = append(az.roots, newAzRoot(id, pqKey))
-	az.clearCaches()
+	az.dropRevoked() // those of a partner may count for more now
 	return true
 }
 
@@ -310,7 +323,7 @@ func SetRootScope(az *Authorizer, id []byte, scope *RootScope) bool {
 			}
 			r.scope = &s
 		}
-		az.clearCaches()
+		az.dropRevoked() // its revocations may count for more now
 		return true
 	}
 	return false
@@ -328,15 +341,15 @@ func RootScopeOf(az *Authorizer, id []byte) *RootScope {
 	return nil
 }
 
-// scopedGroups returns the groups of a token that count (PLANUNG BR9): with a restricted root
-// only those in its scope.
-func scopedGroups(t *storedToken) []string {
-	if t.root.scope == nil {
+// scopedGroups returns the groups of a token that count (PLANUNG BR9): with a restricted root or a
+// partner only those in its scope.
+func scopedGroups(t *storedToken, root *azRoot) []string {
+	if root.scope == nil {
 		return t.groups
 	}
 	var out []string
 	for _, g := range t.groups {
-		if slices.Contains(t.root.scope.Groups, g) {
+		if slices.Contains(root.scope.Groups, g) {
 			out = append(out, g)
 		}
 	}
@@ -404,17 +417,25 @@ func VerifySeal(rootID, rootPQKey, revocationID0, seal []byte) bool {
 	return mldsa.Verify(pk, msg, seal, &mldsa.Options{Context: sealContext}) == nil
 }
 
-// AddToken checks a presented token and stores it for the peer (8.2, 8.7, 8.8, 8.11).
-// Result: ok, duplicate, precheck:size|blocks|version|format, root, seal, revoked, holder, limit.
+// AddToken checks a presented token and stores it for the peer (8.2, 8.7, 8.8, 8.11), with the mandates
+// it brings (8.13). Result: ok, duplicate, precheck:size|blocks|version|format, root, mandate, seal,
+// revoked, holder, limit.
 func AddToken(az *Authorizer, peer []byte, t TokenBundle) string {
+	return addTokenAt(az, peer, t, time.Now())
+}
+
+func addTokenAt(az *Authorizer, peer []byte, t TokenBundle, now time.Time) string {
 	az.mu.Lock()
 	defer az.mu.Unlock()
 	p := hex.EncodeToString(peer)
-	st, r := az.verifyToken(peer, t, az.peers[p])
+	// One whose mandates are over takes no slot, and it may come again with a new one (8.13).
+	list := slices.DeleteFunc(slices.Clone(az.peers[p]), func(x *storedToken) bool { return len(az.entriesFor(x.root.id, now)) == 0 })
+	st, fresh, r := az.verifyToken(peer, t, list, now)
 	if st == nil {
 		return r
 	}
-	az.peers[p] = append(az.peers[p], st)
+	az.takeMandates(fresh, now)
+	az.peers[p] = append(list, st)
 	az.clearPeerCache(p)
 	return "ok"
 }
@@ -424,7 +445,7 @@ func AddToken(az *Authorizer, peer []byte, t TokenBundle) string {
 func CheckToken(az *Authorizer, peer []byte, t TokenBundle) string {
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	if st, r := az.verifyToken(peer, t, nil); st == nil {
+	if st, _, r := az.verifyToken(peer, t, nil, time.Now()); st == nil {
 		return r
 	}
 	return "ok"
@@ -466,25 +487,33 @@ func CheckForeignToken(az *Authorizer, rootID, peer []byte, t TokenBundle) strin
 	return "ok"
 }
 
-func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToken) (*storedToken, string) {
+// verifyToken gives the token that passed every check, and the mandates that came along and are new.
+func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToken, now time.Time) (*storedToken, []heldMandate, string) {
 	if _, err := TokenPrecheck(t.Token, TokenLimits{MaxSize: az.limits.TokenSize, MaxBlocks: az.limits.TokenBlocks}); err != nil {
 		for code, e := range map[string]error{"size": ErrTokenSize, "blocks": ErrTokenBlocks, "version": ErrTokenVersion} {
 			if errors.Is(err, e) {
-				return nil, "precheck:" + code
+				return nil, nil, "precheck:" + code
 			}
 		}
-		return nil, "precheck:format"
+		return nil, nil, "precheck:format"
 	}
 	ref := hex.EncodeToString(TokenRef(t.Token))
 	if slices.ContainsFunc(list, func(x *storedToken) bool { return x.ref == ref }) {
-		return nil, "duplicate"
+		return nil, nil, "duplicate"
 	}
 	if len(list) >= az.limits.TokensPerPeer {
-		return nil, "limit"
+		return nil, nil, "limit"
 	}
 	tok, root := signedBy(t.Token, az.roots)
+	var fresh []heldMandate
+	if tok != nil && root == nil {
+		root, fresh = az.findPartner(tok, t, now)
+	}
 	if root == nil {
-		return nil, "root"
+		if t.Mandates != nil {
+			return nil, nil, "mandate"
+		}
+		return nil, nil, "root"
 	}
 	var ids []string
 	for _, id := range tok.RevocationIds() {
@@ -492,19 +521,19 @@ func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToke
 	}
 	// The same blocks can be written with other bytes, and so with another ref (8.7, PLANUNG TK6).
 	if slices.ContainsFunc(list, func(x *storedToken) bool { return slices.Equal(x.revocationIDs, ids) }) {
-		return nil, "duplicate"
+		return nil, nil, "duplicate"
 	}
-	if slices.ContainsFunc(ids, func(id string) bool { return az.revoked[id] }) {
-		return nil, "revoked"
+	if slices.ContainsFunc(ids, func(id string) bool { return az.isRevoked(id, root.id) }) {
+		return nil, nil, "revoked"
 	}
 	if az.profile == ProfilePQ {
 		key := t.RootPQKey
 		if key == nil {
-			key = root.pqKey
+			key = az.rootPQKey(root.id)
 		}
 		rev0, _ := hex.DecodeString(ids[0])
 		if RootIDProfile(root.id) != "pq" || t.Seal == nil || key == nil || !VerifySeal(root.id, key, rev0, t.Seal) {
-			return nil, "seal"
+			return nil, nil, "seal"
 		}
 		if root.pqKey == nil {
 			root.pqKey = bytes.Clone(key)
@@ -513,21 +542,22 @@ func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToke
 	// Only tokens of this peer take a slot and admit it (8.10).
 	holders, err := TokenHolders(t.Token)
 	if err != nil {
-		return nil, "precheck:format"
+		return nil, nil, "precheck:format"
 	}
 	if !slices.ContainsFunc(holders, func(h []byte) bool { return bytes.Equal(h, peer) }) {
-		return nil, "holder"
+		return nil, nil, "holder"
 	}
 	syms, err := TokenSymbols(t.Token)
 	if err != nil {
-		return nil, "precheck:format"
+		return nil, nil, "precheck:format"
 	}
 	groups, err := TokenGroups(t.Token)
 	if err != nil {
-		return nil, "precheck:format"
+		return nil, nil, "precheck:format"
 	}
 	end, ends := TokenEndOf(t.Token)
-	return &storedToken{ref: ref, root: root, biscuit: tok, revocationIDs: ids, usesArg: slices.Contains(syms, "arg"), groups: groups, end: end, ends: ends}, "ok"
+	rootEnd, rootEnds := tokenExpiry(t.Token)
+	return &storedToken{ref: ref, root: root, biscuit: tok, revocationIDs: ids, usesArg: slices.Contains(syms, "arg"), groups: groups, end: end, ends: ends, rootEnd: rootEnd.Unix(), rootEnds: rootEnds}, fresh, "ok"
 }
 
 func (az *Authorizer) clearPeerCache(p string) {
@@ -552,40 +582,6 @@ func RemovePeer(az *Authorizer, peer []byte) {
 	p := hex.EncodeToString(peer)
 	delete(az.peers, p)
 	az.clearPeerCache(p)
-}
-
-// ForgetRevoked forgets revoked IDs whose entry was deleted after until (8.8): the
-// token has expired anyway then, and the list does not grow forever.
-func ForgetRevoked(az *Authorizer, ids [][]byte) {
-	if len(ids) == 0 {
-		return
-	}
-	az.mu.Lock()
-	defer az.mu.Unlock()
-	for _, id := range ids {
-		delete(az.revoked, hex.EncodeToString(id))
-	}
-	az.clearCaches()
-}
-
-// Revoke takes in revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8).
-func Revoke(az *Authorizer, ids [][]byte) {
-	az.mu.Lock()
-	defer az.mu.Unlock()
-	for _, id := range ids {
-		az.revoked[hex.EncodeToString(id)] = true
-	}
-	for p, list := range az.peers {
-		keep := slices.DeleteFunc(list, func(x *storedToken) bool {
-			return slices.ContainsFunc(x.revocationIDs, func(id string) bool { return az.revoked[id] })
-		})
-		if len(keep) == 0 {
-			delete(az.peers, p)
-		} else {
-			az.peers[p] = keep
-		}
-	}
-	az.clearCaches()
 }
 
 // PeerTokenCount is the number of tokens a peer has presented.
@@ -693,7 +689,7 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 		if len(az.cache) >= MaxDecisionCache {
 			clear(az.cache)
 		}
-		az.cache[key] = decisionEntry{allow, cacheUntil(list, c.Now)}
+		az.cache[key] = decisionEntry{allow, az.cacheUntil(list, c.Now)}
 	}
 	return Decision{Allow: allow, Busy: busy && !allow}
 }
@@ -723,15 +719,17 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 		limited = counted(az, peer, func() bool {
 			limited := false
 			for _, t := range az.peers[p] {
-				groups := scopedGroups(t)
-				if len(groups) == 0 {
-					continue
-				}
-				switch az.runWithin(t, facts, groupPolicy, now, full) {
-				case "allow":
-					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
-				case "limit", "busy":
-					limited = true
+				for _, root := range az.rulesFor(t, now) {
+					groups := scopedGroups(t, root)
+					if len(groups) == 0 {
+						continue
+					}
+					switch az.runGroups(t, facts, full) {
+					case "allow":
+						entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
+					case "limit", "busy":
+						limited = true
+					}
 				}
 			}
 			return limited
@@ -740,7 +738,7 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 			if len(az.groupCache) >= MaxDecisionCache {
 				clear(az.groupCache)
 			}
-			az.groupCache[p] = groupCacheEntry{entries, cacheUntil(az.peers[p], now)}
+			az.groupCache[p] = groupCacheEntry{entries, az.cacheUntil(az.peers[p], now)}
 		}
 	}
 	out := []string{}
@@ -767,15 +765,15 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 	defer az.mu.Unlock()
 	out, facts := []string{}, az.groupFacts(peer, now)
 	for _, b := range bundles {
-		st, r := az.verifyToken(peer, b, nil)
+		st, _, r := az.verifyToken(peer, b, nil, now)
 		if r != "ok" {
 			continue
 		}
-		groups := scopedGroups(st)
-		if len(groups) == 0 {
-			continue
-		}
-		if counted(az, peer, func() string { return az.runWithin(st, facts, groupPolicy, now, az.isFull(peer)) }) == "allow" {
+		for _, root := range az.rulesFor(st, now) {
+			groups := scopedGroups(st, root)
+			if len(groups) == 0 || counted(az, peer, func() string { return az.runGroups(st, facts, az.isFull(peer)) }) != "allow" {
+				continue
+			}
 			for _, g := range groups {
 				if !slices.Contains(out, g) {
 					out = append(out, g)

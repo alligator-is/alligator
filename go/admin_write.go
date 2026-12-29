@@ -418,7 +418,7 @@ func addNodeRoot(n *NodeSetup, id, pqKey []byte, scope *RootScope) (bool, error)
 		}
 	}
 	if store := n.RPC.Revocations; store != nil {
-		Revoke(n.Authorizer, AddRevocationRoot(store, RevocationRootConfig{RootID: id, RootPQKey: pqKey}, time.Now()))
+		RevokeBy(n.Authorizer, revokedBy(AddRevocationRoot(store, RevocationRootConfig{RootID: id, RootPQKey: pqKey}, time.Now())))
 	}
 	if !slices.ContainsFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) }) {
 		n.Roots = append(n.Roots, bytes.Clone(id))
@@ -690,7 +690,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			}
 			switch r, rev := AddRevocation(store, entry, time.Now()); r {
 			case "ok":
-				Revoke(az, [][]byte{rev.RevocationID})
+				RevokeBy(az, revokedBy([]Revocation{rev}))
 			case "known":
 			default:
 				return nil, badRequest("revocation rejected: %s", r)

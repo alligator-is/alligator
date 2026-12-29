@@ -37,6 +37,7 @@ pub(crate) fn token_arg(t: &str) -> TokenBundle {
             token: hex_decode(t).unwrap_or_else(|| fail("token invalid")),
             seal: None,
             root_pq_key: None,
+            mandates: Vec::new(),
         }
     }
 }

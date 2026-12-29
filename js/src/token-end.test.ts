@@ -11,7 +11,7 @@ import { fromHex } from "./bytes.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND } from "./manifest.ts";
-import { createRoot, inspectToken, issueToken } from "./roots.ts";
+import { attenuateToken, createRoot, inspectToken, issueToken } from "./roots.ts";
 import { closeRpc, CODE, createService, describe, invokeName, isCallError, openStreamName, presentTokens, type RpcConn, serveRpc, streamRecv } from "./rpc.ts";
 import { connectHello } from "./transport.ts";
 
@@ -139,10 +139,19 @@ test("an expired token admits nobody (8.10, RE2)", async (t) => {
 });
 
 test("a root with maxDays admits only with a token that ends in time (8.12, RE2)", async (t) => {
-	for (const [days, ok] of [[5, true], [20, false]] as const) {
+	const until = (days: number) => new Date(Date.now() + days * DAY);
+	const long = await token(["echo"], until(20));
+	const cases: Array<[string, TokenBundle, boolean]> = [
+		["5 days", await token(["echo"], until(5)), true],
+		["20 days", long, false],
+		// the holder shortens it itself: tomorrow it could do so again
+		["20 days, a copy with 5", { token: await attenuateToken(long.token, root.rootId, { expires: until(5) }) }, false],
+	];
+	for (const [what, tok, ok] of cases) {
 		const x = await setup(t);
 		x.a.authorizer.roots[0]!.scope = { prefixes: [""], groups: [], maxDays: 7 };
-		assert.equal(addToken(x.a.authorizer, client, await token(["echo"], new Date(Date.now() + days * DAY))), "ok");
-		assert.equal(tokenAdmits(x.a.authorizer, client), ok, `${days} days`);
+		assert.equal(addToken(x.a.authorizer, client, tok), "ok");
+		assert.equal(tokenAdmits(x.a.authorizer, client), ok, what);
+		assert.equal(authorize(x.a.authorizer, { peer: client, method: "echo", kind: 0, now: new Date() }).allow, ok, what);
 	}
 });

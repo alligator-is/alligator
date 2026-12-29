@@ -462,6 +462,7 @@ async fn main() {
                         token: hex_decode(&t).unwrap_or_else(|| fail("token invalid")),
                         seal: None,
                         root_pq_key: None,
+                        mandates: Vec::new(),
                     }
                 }
             })

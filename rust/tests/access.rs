@@ -51,6 +51,7 @@ fn token(holder: &PeerId, rights: &[&str]) -> TokenBundle {
         token: t.to_vec().unwrap(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     }
 }
 

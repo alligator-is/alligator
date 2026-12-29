@@ -5,8 +5,8 @@
 
 use super::{
     Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW, BusyChecks, CallFacts, Outcome, Question,
-    StoredToken, TokenBundle, counted, counted_too, evaluate, holder_code, is_full, is_spent,
-    run_within, verify_token,
+    StoredToken, TokenBundle, any_rule, counted, counted_too, evaluate, holder_code, is_full,
+    is_revoked, is_spent, run, verify_token,
 };
 use crate::cbor::Value;
 use std::time::Instant;
@@ -79,7 +79,9 @@ pub fn token_grant(
 pub fn token_grant_holds(az: &Authorizer, g: &TokenGrant, now: i64) -> bool {
     g.tokens.iter().any(|t| {
         // a run limit reached under load takes nothing away that has been given
-        !t.revocation_ids.iter().any(|id| az.revoked.contains(id))
+        !t.revocation_ids
+            .iter()
+            .any(|id| is_revoked(az, id, &t.root))
             && at(az, &g.peer, &g.method, t, now) != Outcome::Deny
     })
 }
@@ -94,8 +96,9 @@ pub fn bundle_allows(
     now: i64,
     roots: &[Vec<u8>],
 ) -> bool {
-    verify_token(az, peer, t, false)
-        .is_ok_and(|t| roots.contains(&t.root) && at(az, peer, method, &t, now) == Outcome::Allow)
+    verify_token(az, peer, t, None, now).is_ok_and(|(t, _)| {
+        roots.contains(&t.root) && at(az, peer, method, &t, now) == Outcome::Allow
+    })
 }
 
 /// A call without its caller and time, for [`holds_valid_token`].
@@ -112,7 +115,7 @@ pub struct CallOf {
 /// each other, each its part of it, so that a slow one does not hide a good one behind it (9.2, PLANUNG
 /// NS13).
 pub fn holds_valid_token(az: &Authorizer, peer: &[u8], now: i64, calls: &[CallOf]) -> bool {
-    let code = |at| holder_code(az, peer, at);
+    let code = holder_code(az, peer, now);
     let tokens = az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]);
     let allows = |t: &StoredToken, c: &CallOf, q: &mut Question| {
         let call = CallFacts {
@@ -136,7 +139,7 @@ pub fn holds_valid_token(az: &Authorizer, peer: &[u8], now: i64, calls: &[CallOf
         let mut holds = |f: &dyn Fn(&mut Question) -> bool| {
             !is_spent(&own) && counted_too(az, peer, full, Some(&mut own), |q| f(q))
         };
-        holds(&|q| run_within(az, t, &code, now, q) == Outcome::Allow)
+        holds(&|q| any_rule(az, t, now, |_| run(az, t, &code, 0, q)) == Outcome::Allow)
             || calls.iter().any(|c| holds(&|q| allows(t, c, q)))
     })
 }

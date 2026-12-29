@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog, startAuditTimer } from "./audit.ts";
-import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revokeBy, rootPqKeyOf, setRootPqKey, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { tokenHolders } from "./biscuit.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { keepPeer, peerEntries } from "./config-check.ts";
@@ -23,7 +23,7 @@ import { createIdentity, type Identity, parsePeerIdText, type PeerId, peerIdText
 import type { Limits } from "./limits.ts";
 import { networkKeys, type NodeKeys } from "./node-keys.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations.ts";
+import { createRevocationStore, loadRootPqKeys, storedRevocations } from "./revocations.ts";
 import type { RpcConfig, RpcConn } from "./rpc.ts";
 import { createAddressBook } from "./addrrecord.ts";
 import { type KeyTodo, loadKeyTodo } from "./key-todo.ts";
@@ -257,7 +257,7 @@ export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now
 		{ dir: join(dir, "revocations") },
 	);
 	store.keysDir = keysDir;
-	revoke(authorizer, revokedIds(store));
+	revokeBy(authorizer, storedRevocations(store));
 	const held = loadHeld(heldDir(n.path)).filter((b) => isHolder(b, identity.peerId));
 	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000, trustGroupsFrom: c.trustGroupsFrom?.map(parseRootIdText) ?? null });
 	const audit = createAuditLog({ dir: join(dir, "audit"), ...c.log });

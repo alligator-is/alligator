@@ -126,6 +126,15 @@ Eintrag in `node.json`; es genügt, dass er dem eigenen Root vertraut.
 | DK17 | Was der Befehl sich merkt | Neben dem Root eine Liste der ausgestellten Vollmachten wie die der Widerrufe. `partner revoke <root-id>` widerruft damit **alle** eines Partners, auch die verlängerte; sonst bliebe eine vergessene gültig. |
 | DK18 | Liste des Partners | Seine Widerrufe treffen **nur seine eigenen Tokens**, nie die eines anderen Roots. Kommt mit Teil (b). |
 | DK19 | ML-DSA-Schlüssel des Ausstellers | Im Profil `pq` kennt ein Knoten den Schlüssel eines Roots erst nach dessen erstem Token (8.11). Die Vollmacht bringt ihn deshalb mit; er muss zum Hash in der Root-ID passen. |
+| DK20 | Weg zum Knoten (b) | Das Bündel eines Tokens (`$token`, `tokens/`, `held/`, `alt1…`) bekommt am Ende eine Liste: `[token, ? seal, ? root-pq-key, ? [1*4 [mandate, ? issuer-pq-key]]]`. Eine Liste statt Bytes, darum eindeutig auch ohne Siegel. Ein älterer Knoten lehnt das Bündel ab, also zählt das Token dort nicht (DK9). |
+| DK21 | Wann ein Knoten sie aufnimmt | Nur zusammen mit einem gültigen Token dieses Partners, das der Vorlegende selbst besitzt, und nur wenn der Root des Tokens nicht in `roots` steht. Reihenfolge: Form, Aussteller, Zeit, Widerruf, Signatur des Tokens, dann die der Vollmacht. Gemerkt wird sie nur im Speicher: Nach einem Neustart kommt sie mit dem Bündel aus `tokens/` wieder und wird ganz geprüft. Zählt keine, ist das Ergebnis `mandate` (Audit-Log). |
+| DK22 | Jede Frage neu | Aussteller, Zeit und Widerruf prüft der Knoten bei jeder Entscheidung (Aufruf, Gruppen, Zulassung, laufende Streams), nicht nur beim Aufnehmen. Gemerkte Antworten enden mit `until`. Wird der Aussteller entfernt oder bekommt er einen Bereich, zählt sie sofort nicht mehr. |
+| DK23 | Wessen Widerruf zählt | Zu DK18, für alle Roots: Ein Widerruf trifft Tokens und Vollmachten des Roots, der ihn unterschrieben hat; der eines Roots ohne Bereich trifft alle. Der Authorizer merkt sich darum zu jeder Kennung, wer sie widerrufen hat. |
+| DK24 | Liste des Partners holen | Mit der ersten Vollmacht nimmt der Speicher der Widerrufe den Root des Partners auf, liest seine Datei und fragt sofort nach. Zählt keine Vollmacht mehr, vergisst er ihn; die Datei bleibt (11.4). |
+| DK25 | Was der Partner nie bekommt | Er steht nie in `roots`: Er zählt nicht für das Weitergeben des Netzschlüssels durch einen Admin (2.6), stellt keine Vollmacht aus und erscheint nicht in `trustGroupsFrom`, wenn dort eine Liste steht. |
+| DK26 | Vollmacht verlängert (gefunden beim Bau) | Die Referenz eines Tokens geht nur über das Token, nicht über die Vollmacht. Ein Knoten mit der alten im Speicher hätte die neue darum nie geholt. Zählt für ein gespeichertes Token keine mehr, fragt er den Peer noch einmal. Ein Token ohne Vollmacht belegt keinen Platz und darf mit einer neuen wiederkommen. |
+| DK27 | Eine fremde Liste füllt keinen Knoten | Der Partner bestimmt, wie viel in seiner Liste steht. Höchstens 10 000 Einträge je Partner, weitere bekommen `full` und kommen wieder, wenn Platz ist. |
+| DK28 | Höchstdauer | Für `maxDays` zählt nur noch der Ablauf im Authority-Block, also was der Root unterschrieben hat, auch für Roots in `roots` (MD1). Ein Block des Inhabers könnte aus einem langen Token jeden Tag ein neues kurzes machen, und bei einer Vollmacht ist `maxDays` die einzige Grenze, falls der Widerruf des Partners einen Knoten nicht erreicht. Die zweite Auswertung entfällt. |
 
 Ablauf: Der Partner schickt seine Root-ID. `alligator partner allow <root-id> --group org:partner --prefix shop. --days 90` schreibt die Vollmacht in eine Datei, die er bekommt. Er stellt
 Tokens aus wie immer und nennt dabei die Datei. `alligator partner revoke <datei>` beendet alles.
@@ -133,7 +142,8 @@ Tokens aus wie immer und nennt dabei die Datei. `alligator partner revoke <datei
 **Warum keine Kette im Token:** Go kann sie nicht lesen, `holder` bräuchte neue Regeln, das Siegel (8.11) müsste jedes Glied decken, und Rechte aus fremden Blöcken sind die Art von Fehler, die ZB1
 war. Die Vollmacht nutzt den Bereich, den Widerruf und das Siegel, die es schon gibt.
 
-**Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript, **fertig** (2026-12-29, SPEC 8.13, 0.203: `js/src/mandate.ts`, `go/mandate.go`, `rust/src/mandate.rs`); (b) Vorlegen, Speichern und Widerruf im Knoten, dazu ein Lauf über alle drei Sprachen; (c) Befehl und Anleitung; (d) Anzeige in der App.
+**Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript, **fertig** (2026-12-29, SPEC 8.13, 0.203: `js/src/mandate.ts`, `go/mandate.go`, `rust/src/mandate.rs`); (b) Vorlegen, Speichern und Widerruf im Knoten, **fertig** (2026-12-29, SPEC 0.204: `js/src/authorizer-partner.ts`, `go/authorizer_partner.go`, `rust/src/authorizer_partner.rs`, `vectors/partner.json`, `interop/partner.ts` über alle drei Sprachen); (c) Befehl und Anleitung; (d) Anzeige in der App; (e) eine eigene Prüfung des Ganzen,
+bevor es mit der nächsten Alpha hinausgeht (entschieden vom Nutzer, 2026-12-29); Funde daraus zuerst beheben.
 
 ### MV1 Methoden umbenennen und weiterentwickeln (offen, 2026-12-22)
 

@@ -393,6 +393,7 @@ async fn node(n: u8, dht: J, code: &str) -> Node {
         token: token.clone(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     };
     save_held(&held_dir(&path), &bundle).unwrap();
     std::fs::write(dir.0.join("node.seed"), hex::encode([n; 32]) + "\n").unwrap();

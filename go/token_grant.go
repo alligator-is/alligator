@@ -10,8 +10,6 @@ import (
 	"encoding/hex"
 	"slices"
 	"time"
-
-	"github.com/eclipse-biscuit/biscuit-go/v2"
 )
 
 // TokenGrant is a right of a peer: Until is when its tokens end, at most the time asked for;
@@ -63,7 +61,7 @@ func NewTokenGrant(az *Authorizer, peer []byte, method string, now time.Time, ah
 		az.mu.Lock()
 		defer az.mu.Unlock()
 		return slices.ContainsFunc(tokens, func(t *storedToken) bool {
-			revoked := slices.ContainsFunc(t.revocationIDs, func(id string) bool { return az.revoked[id] })
+			revoked := slices.ContainsFunc(t.revocationIDs, func(id string) bool { return az.isRevoked(id, t.root.id) })
 			// a run limit reached under load takes nothing away that has been given
 			return !revoked && at(t, now.Unix()) != "deny"
 		})
@@ -74,20 +72,21 @@ func NewTokenGrant(az *Authorizer, peer []byte, method string, now time.Time, ah
 // evaluate is what one token says about a call, inside counted: allow, deny, limit or busy. full as with
 // run. The caller holds az.mu.
 func (az *Authorizer) evaluate(t *storedToken, c CallFacts, full bool) string {
+	return az.anyRule(t, c.Now, func(root *azRoot) string { return az.evaluateAs(root, t, c, full) })
+}
+
+// evaluateAs is what a token says about a call, by the scope of root: that of its root, or that of a
+// mandate.
+func (az *Authorizer) evaluateAs(root *azRoot, t *storedToken, c CallFacts, full bool) string {
 	takeover := IsTakeoverMethod(c.Method)
-	i := slices.IndexFunc(az.roots, func(r *azRoot) bool { return bytes.Equal(r.id, t.root.id) })
-	if i < 0 || (takeover && !az.adminRemote) {
+	if takeover && !az.adminRemote {
 		return "deny"
-	}
-	facts := func(now time.Time) (biscuit.ParsedBlock, error) {
-		c.Now = now
-		return az.callBlock(c)
 	}
 	local := az.local
 	if takeover {
 		local = az.strict
 	}
-	if root := az.roots[i]; root.scope != nil {
+	if root.scope != nil {
 		// PLANUNG ZB1, TK1: a restricted root grants direct rights only within its prefixes and group
 		// rights only outside admin.* and as access.datalog says; never the takeover methods.
 		direct, groups := ScopeRules(*root.scope, c.Method, az.rights)
@@ -99,7 +98,11 @@ func (az *Authorizer) evaluate(t *storedToken, c CallFacts, full bool) string {
 			return "deny"
 		}
 	}
-	return az.runWithin(t, facts, local, c.Now, full)
+	facts, err := az.callBlock(c)
+	if err != nil {
+		return "deny"
+	}
+	return az.run(t, facts, local, 0, full)
 }
 
 // ask is evaluate for a question of its own: it asks the limit before and counts what it cost.
@@ -125,7 +128,7 @@ func unscopedRoots(az *Authorizer) [][]byte {
 func bundleAllows(az *Authorizer, peer []byte, t TokenBundle, method string, now time.Time, roots [][]byte) bool {
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	st, r := az.verifyToken(peer, t, nil)
+	st, _, r := az.verifyToken(peer, t, nil, now)
 	if r != "ok" || !hasID(roots, st.root.id) {
 		return false
 	}
@@ -145,7 +148,9 @@ func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFac
 		// at least two: a single one may have ended because the computer was busy
 		own := busyChecks{n: BusyChecks - max(2, BusyChecks/len(list)), took: BusyWindow/BusyShare - BusyWindow/BusyShare/time.Duration(len(list))}
 		holds := func(f func() string) bool { return !isSpent(own) && countedToo(az, peer, &own, f) == "allow" }
-		return holds(func() string { return az.runWithin(t, facts, groupPolicy, now, full) }) || slices.ContainsFunc(calls, func(c CallFacts) bool {
+		return holds(func() string {
+			return az.anyRule(t, now, func(*azRoot) string { return az.runGroups(t, facts, full) })
+		}) || slices.ContainsFunc(calls, func(c CallFacts) bool {
 			c.Peer, c.Now = peer, now
 			return holds(func() string { return az.evaluate(t, c, full) })
 		})
@@ -159,12 +164,29 @@ func tokenHere(az *Authorizer, peer, ref []byte, now time.Time) (root []byte, gr
 	defer az.mu.Unlock()
 	r, list := hex.EncodeToString(ref), az.peers[hex.EncodeToString(peer)]
 	i := slices.IndexFunc(list, func(t *storedToken) bool { return t.ref == r })
-	if i < 0 || counted(az, peer, func() string {
-		return az.runWithin(list[i], az.groupFacts(peer, now), groupPolicy, now, az.isFull(peer))
-	}) != "allow" {
+	if i < 0 {
 		return nil, nil, false
 	}
-	return bytes.Clone(list[i].root.id), slices.Clone(scopedGroups(list[i])), true
+	t := list[i]
+	ok = counted(az, peer, func() bool {
+		ok, full, facts := false, az.isFull(peer), az.groupFacts(peer, now)
+		for _, root := range az.rulesFor(t, now) {
+			if az.runGroups(t, facts, full) != "allow" {
+				continue
+			}
+			ok = true
+			for _, g := range scopedGroups(t, root) {
+				if !slices.Contains(groups, g) {
+					groups = append(groups, g)
+				}
+			}
+		}
+		return ok
+	})
+	if !ok {
+		return nil, nil, false
+	}
+	return bytes.Clone(t.root.id), groups, true
 }
 
 func hasID(list [][]byte, id []byte) bool {

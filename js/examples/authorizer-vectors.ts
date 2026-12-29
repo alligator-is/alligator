@@ -453,7 +453,7 @@ if (process.argv.includes("--extend-days")) {
 		d_in: mine(`right("compute.in"); ${to(7, 300)}`),
 		d_out: mine(`right("compute.out"); ${to(7, 301)}`),
 		d_none: mine('right("compute.none");'),
-		// the holder has shortened it with a block of its own
+		// shortened by the holder with a block of its own: only what the root has signed counts
 		d_short: mine(`right("compute.short"); ${to(90)}`, [to(5)]),
 		d_equal: mine(`right("compute.equal"); check if time($t), $t <= ${later(6 * DAY)};`),
 		// an expiry in a text is none

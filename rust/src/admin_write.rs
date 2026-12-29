@@ -5,7 +5,8 @@
 
 use crate::access::{Access, set_trust_groups_from};
 use crate::authorizer::{
-    AddResult, add_root, check_token, remove_root, revoke, set_access, set_root_scope, token_ref,
+    AddResult, RevokedBy, add_root, check_token, remove_root, revoke_by, set_access,
+    set_root_scope, token_ref,
 };
 use crate::cbor::Value;
 use crate::config::{
@@ -625,7 +626,7 @@ pub fn add_node_root(
             .join(format!("{hex}.pq"));
         write_atomic(&file, k).map_err(|e| internal(&e.to_string()))?;
     }
-    let ids = add_revocation_root(
+    let stored = add_revocation_root(
         &mut revocations.lock().unwrap(),
         RevocationRootConfig {
             root_id: id.to_vec(),
@@ -633,7 +634,8 @@ pub fn add_node_root(
         },
         now_secs(),
     );
-    revoke(&mut access.authorizer.lock().unwrap(), &ids);
+    let stored: Vec<_> = stored.iter().map(RevokedBy::from).collect();
+    revoke_by(&mut access.authorizer.lock().unwrap(), &stored);
     if !n.roots.iter().any(|r| r == id) {
         n.roots.push(id.to_vec());
     }
@@ -779,10 +781,7 @@ fn revocations_put(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
     let (r, rev) = add_revocation(&mut x.revocations.lock().unwrap(), entry, now_secs());
     match (r, rev) {
         (RevocationResult::Ok, Some(rev)) => {
-            revoke(
-                &mut x.access.authorizer.lock().unwrap(),
-                &[rev.revocation_id],
-            );
+            revoke_by(&mut x.access.authorizer.lock().unwrap(), &[(&rev).into()]);
             Ok(Value::Null)
         }
         (RevocationResult::Known, _) => Ok(Value::Null),

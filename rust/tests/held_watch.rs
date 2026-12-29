@@ -37,6 +37,7 @@ fn token(own: u8, rights: &[&str], until: i64) -> TokenBundle {
         token: t.token,
         seal: t.seal,
         root_pq_key: t.root_pq_key,
+        mandates: Vec::new(),
     }
 }
 

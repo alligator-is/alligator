@@ -4,16 +4,17 @@
 use crate::access::{access_opened, bundle_from_value, bundle_value, store_get, store_put};
 use crate::audit::{audit, now_ms};
 use crate::authorizer::{
-    CallFacts, TokenBundle, add_token, authorize, root_pq_key, token_admits, token_ref,
-    tokens_per_peer,
+    Authorizer, CallFacts, RevokedBy, TokenBundle, add_token, authorize, forget_revoked,
+    partner_roots, revoke_by, root_pq_key, token_admits, token_ref, tokens_per_peer,
 };
 use crate::cbor::Value;
 use crate::goaway::refuse_hopeless;
 use crate::manifest::{FIRST_APP_METHOD_ID, KIND_CALL, METHOD_PRESENT, METHOD_TOKEN};
 use crate::manifest::{KIND_OUTPUT, METHOD_REVOCATIONS};
 use crate::revocations::{
-    MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
-    learn_root_pq_keys, prune_revocations, refetch_after_clock, revocations_since, revoked_ids,
+    MAX_REVOCATIONS_PER_POLL, Revocation, RevocationResult, RevocationStore, add_revocation,
+    all_revocations, learn_root_pq_keys, prune_revocations, refetch_after_clock, revocations_since,
+    set_partner_roots,
 };
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_NOT_FOUND, CODE_TOO_MANY, INVITE_REST_MAX, InviteQuery,
@@ -456,35 +457,45 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
         let (c, a, peer) = (c.clone(), a.clone(), peer.0.clone());
         set.spawn(async move {
             let stored = store_get(&mut a.store.lock().unwrap(), &r);
-            let fetched = stored.is_none();
-            let b = match stored {
-                Some(b) => b,
-                None => {
+            let known = stored.map(|b| {
+                let code = add_token(&mut a.authorizer.lock().unwrap(), &peer, &b).code();
+                (b, code)
+            });
+            // Not there, or stored without a mandate that still counts: the peer may have a newer one (8.13).
+            let (b, code) = match known {
+                Some((b, code)) if code != "mandate" && code != "root" => (b, code),
+                known => {
                     let asked = invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]);
-                    let Ok(asked) = tokio::time::timeout_at(until, asked).await else {
+                    let Ok(Ok(asked)) = tokio::time::timeout_at(until, asked).await else {
+                        if let Some((_, code)) = known {
+                            audit_conn(&c, "token", code);
+                        }
                         return;
                     };
-                    let Some(b) = asked.ok().as_ref().and_then(bundle_from_value) else {
+                    let Some(b) = bundle_from_value(&asked).filter(|_| !rpc_closed(&c)) else {
                         return;
                     };
-                    b
+                    if token_ref(&b.token) != r {
+                        audit_conn(&c, "token", "hash");
+                        return;
+                    }
+                    let code = add_token(&mut a.authorizer.lock().unwrap(), &peer, &b).code();
+                    if code == "ok" {
+                        let _ = store_put(&mut a.store.lock().unwrap(), &b);
+                    }
+                    (b, code)
                 }
             };
-            if rpc_closed(&c) {
+            if code != "ok" {
+                if code != "duplicate" {
+                    audit_conn(&c, "token", code);
+                }
                 return;
             }
-            if token_ref(&b.token) != r {
-                audit_conn(&c, "token", "hash");
-                return;
+            if !b.mandates.is_empty() {
+                learn_partners(&c);
             }
-            let res = add_token(&mut a.authorizer.lock().unwrap(), &peer, &b);
-            let code = res.code();
-            if code == "ok" && fetched {
-                let _ = store_put(&mut a.store.lock().unwrap(), &b);
-            } else if code != "ok" && code != "duplicate" {
-                audit_conn(&c, "token", code);
-            }
-            if code == "ok" && b.root_pq_key.is_some() {
+            if b.root_pq_key.is_some() || !b.mandates.is_empty() {
                 learn_pq_keys(&c);
             }
         });
@@ -500,18 +511,49 @@ fn learn_pq_keys(c: &RpcConn) {
         return;
     };
     // Order as in poll_revocations: first the store, then the authorizer
-    let ids = {
+    let found = {
         let mut st = s.lock().unwrap();
         let az = a.authorizer.lock().unwrap();
         learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id))
     };
-    revoke_new(c, &ids);
+    revoke_new(c, &found);
+}
+
+/// Keeps the revocations of the partners that have a mandate now (8.13, PLANUNG DK24). A token its partner
+/// has revoked before drops out at once, if this node has its list; otherwise it asks for it.
+fn learn_partners(c: &RpcConn) {
+    let (Some(s), Some(a)) = (&c.revocations, &c.access) else {
+        return;
+    };
+    let is_new = {
+        let mut st = s.lock().unwrap();
+        sync_partners(&mut st, &mut a.authorizer.lock().unwrap())
+    };
+    if is_new {
+        let c = c.clone();
+        tokio::spawn(async move { poll_revocations(&c, false).await });
+    }
+}
+
+/// `true` if there is a new one.
+fn sync_partners(s: &mut RevocationStore, az: &mut Authorizer) -> bool {
+    let now = now_secs();
+    let change = set_partner_roots(s, partner_roots(az, now), now);
+    forget_revoked(az, &revoked_by(&change.gone));
+    if !change.added.is_empty() {
+        revoke_by(az, &revoked_by(&change.added));
+    }
+    change.is_new
+}
+
+fn revoked_by(list: &[Revocation]) -> Vec<RevokedBy> {
+    list.iter().map(RevokedBy::from).collect()
 }
 
 /// The authorizer learns new revocations of the store.
-fn revoke_new(c: &RpcConn, ids: &[Vec<u8>]) {
-    if let (false, Some(a)) = (ids.is_empty(), &c.access) {
-        crate::authorizer::revoke(&mut a.authorizer.lock().unwrap(), ids);
+fn revoke_new(c: &RpcConn, list: &[Revocation]) {
+    if let (false, Some(a)) = (list.is_empty(), &c.access) {
+        revoke_by(&mut a.authorizer.lock().unwrap(), &revoked_by(list));
     }
 }
 
@@ -685,15 +727,16 @@ pub(crate) async fn poll_revocations_of(c: &RpcConn, force: bool, only: Option<&
         let mut st = s.lock().unwrap();
         refetch_after_clock(&mut st, now_secs());
         // Forget deleted entries (past `until`) in the authorizer as well (8.8)
-        let before: std::collections::HashSet<Vec<u8>> = revoked_ids(&st).into_iter().collect();
+        let known = |s: &RevocationStore| -> std::collections::HashSet<RevokedBy> {
+            all_revocations(s).map(RevokedBy::from).collect()
+        };
+        let before = known(&st);
         prune_revocations(&mut st, now_secs());
-        let after: std::collections::HashSet<Vec<u8>> = revoked_ids(&st).into_iter().collect();
-        let gone: Vec<Vec<u8>> = before.difference(&after).cloned().collect();
-        if let (Some(a), false) = (&c.access, gone.is_empty()) {
-            crate::authorizer::forget_revoked(&mut a.authorizer.lock().unwrap(), &gone);
-        }
+        let gone: Vec<RevokedBy> = before.difference(&known(&st)).cloned().collect();
         if let Some(a) = &c.access {
-            let az = a.authorizer.lock().unwrap();
+            let mut az = a.authorizer.lock().unwrap();
+            forget_revoked(&mut az, &gone);
+            sync_partners(&mut st, &mut az);
             learned = learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id));
         }
         st.roots.keys().cloned().collect()
@@ -739,8 +782,8 @@ struct RootPoll<'a> {
     before: Option<Instant>,
     /// Runs beside another poll of the root, whose state is not this one's to change.
     beside: bool,
-    /// Revocation IDs of new entries.
-    added: Vec<Vec<u8>>,
+    /// New entries.
+    added: Vec<Revocation>,
     answer: PollAnswer,
 }
 
@@ -806,14 +849,14 @@ impl Drop for RootPoll<'_> {
     }
 }
 
-/// Reads one answer to `$revocations` and adds the IDs of new entries to `added`. 404 counts: the
+/// Reads one answer to `$revocations` and adds new ones to `added`. 404 counts: the
 /// other side does not offer `$revocations`. Leaving early cancels the call.
 async fn poll_root(
     c: &RpcConn,
     s: &Mutex<RevocationStore>,
     id: &[u8],
     since: u64,
-    added: &mut Vec<Vec<u8>>,
+    added: &mut Vec<Revocation>,
 ) -> PollAnswer {
     let failed = |e: CallError| match e.code {
         CODE_NOT_FOUND => PollAnswer::Counts,
@@ -840,9 +883,10 @@ async fn poll_root(
             return PollAnswer::Useless;
         };
         match add_revocation(&mut s.lock().unwrap(), &b, now_secs()) {
-            (RevocationResult::Ok, Some(r)) => added.push(r.revocation_id),
+            (RevocationResult::Ok, Some(r)) => added.push(r),
             // a node stores only what it has checked
             (RevocationResult::Invalid, _) => return PollAnswer::Useless,
+            (RevocationResult::Full, _) => return PollAnswer::Counts,
             _ => {}
         }
     }

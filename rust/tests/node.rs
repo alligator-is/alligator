@@ -36,6 +36,7 @@ fn token(root: &[u8; 32], code: &str) -> (TokenBundle, Vec<u8>) {
         token: b.to_vec().unwrap(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     };
     (t, rev)
 }

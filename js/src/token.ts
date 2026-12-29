@@ -7,8 +7,14 @@ import { base32Decode, base32Encode, lowerText, trimText } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 
-/** A presented token with seal and ML-DSA key of the root (profile `pq`, 8.11). */
-export type TokenBundle = { token: Uint8Array; seal?: Uint8Array; rootPqKey?: Uint8Array };
+/** A mandate as it comes along with a token of the partner (8.13), in profile `pq` with the ML-DSA key of its issuer. */
+export type BundleMandate = { mandate: Uint8Array; issuerPqKey?: Uint8Array };
+
+/** At most this many mandates come along with a token. */
+export const MAX_BUNDLE_MANDATES = 4;
+
+/** A presented token with seal and ML-DSA key of the root (profile `pq`, 8.11); one of a partner with its mandates (8.13). */
+export type TokenBundle = { token: Uint8Array; seal?: Uint8Array; rootPqKey?: Uint8Array; mandates?: BundleMandate[] };
 
 /** `token-ref = BLAKE2s-256(token-bytes)[0..16]` (8.7). */
 export function tokenRef(token: Uint8Array): Uint8Array {
@@ -20,19 +26,27 @@ export function tokenRefsOf(bundles: TokenBundle[]): Uint8Array[] {
 	return bundles.map((b) => tokenRef(b.token));
 }
 
-/** `[token-bytes, ? seal, ? root-pq-key]` as with `$token` (7.1, 8.11). */
+/** `[token-bytes, ? seal, ? root-pq-key, ? [mandates]]` as with `$token` (7.1, 8.11, 8.13); the list is no `bstr`, so its place is clear. */
 export function bundleValue(b: TokenBundle): Value {
 	const v: Value[] = [b.token];
 	if (b.seal) v.push(b.seal);
 	if (b.seal && b.rootPqKey) v.push(b.rootPqKey);
+	if (b.mandates?.length) v.push(b.mandates.map((m) => (m.issuerPqKey ? [m.mandate, m.issuerPqKey] : [m.mandate])));
 	return v;
 }
 
+const isBytesList = (v: Value | undefined, max: number): v is Uint8Array[] => Array.isArray(v) && v.length >= 1 && v.length <= max && v.every((x) => x instanceof Uint8Array);
+
 /** Reads the response of `$token`; `undefined` if it does not fit. */
 export function bundleFromValue(v: Value): TokenBundle | undefined {
-	if (!Array.isArray(v) || v.length < 1 || v.length > 3 || !v.every((x) => x instanceof Uint8Array)) return undefined;
-	const [token, seal, rootPqKey] = v as Uint8Array[];
-	return { token: token!, ...(seal ? { seal } : {}), ...(rootPqKey ? { rootPqKey } : {}) };
+	if (!Array.isArray(v)) return undefined;
+	const list = Array.isArray(v[v.length - 1]) ? (v[v.length - 1] as Value[]) : undefined;
+	const parts = list ? v.slice(0, -1) : v;
+	if (!isBytesList(parts, 3)) return undefined;
+	if (list && (list.length < 1 || list.length > MAX_BUNDLE_MANDATES || !list.every((m) => isBytesList(m, 2)))) return undefined;
+	const [token, seal, rootPqKey] = parts;
+	const mandates = (list as Uint8Array[][] | undefined)?.map(([mandate, issuerPqKey]) => ({ mandate: mandate!, ...(issuerPqKey ? { issuerPqKey } : {}) }));
+	return { token: token!, ...(seal ? { seal } : {}), ...(rootPqKey ? { rootPqKey } : {}), ...(mandates ? { mandates } : {}) };
 }
 
 // Text form (SPEC 11.2)
@@ -40,14 +54,12 @@ export function bundleFromValue(v: Value): TokenBundle | undefined {
 const TOKEN_TEXT_PREFIX = "alt1";
 
 /**
- * `"alt1" ‖ base32(CBOR [token-bytes, ? seal, ? root-pq-key])`. Without `rootPqKey` (or with
- * `withKey: false`) the key is missing; that is only allowed if the recipient already knows it (11.2).
+ * `"alt1" ‖ base32(CBOR [token-bytes, ? seal, ? root-pq-key, ? [mandates]])`. Without `rootPqKey` (or with
+ * `withKey: false`) the keys are missing; that is only allowed if the recipient already knows them (11.2).
  */
 export function tokenText(t: TokenBundle, opts: { withKey?: boolean } = {}): string {
-	const arr: Value[] = [t.token];
-	if (t.seal) arr.push(t.seal);
-	if (t.seal && t.rootPqKey && opts.withKey !== false) arr.push(t.rootPqKey);
-	return TOKEN_TEXT_PREFIX + base32Encode(encodeValue(arr));
+	const b = opts.withKey === false ? { ...t, rootPqKey: undefined, mandates: t.mandates?.map(({ mandate }) => ({ mandate })) } : t;
+	return TOKEN_TEXT_PREFIX + base32Encode(encodeValue(bundleValue(b)));
 }
 
 /**
@@ -57,9 +69,7 @@ export function tokenText(t: TokenBundle, opts: { withKey?: boolean } = {}): str
 export function parseTokenText(s: string): TokenBundle {
 	const l = lowerText(trimText(s));
 	const raw = l.startsWith(TOKEN_TEXT_PREFIX) ? base32Decode(l.slice(TOKEN_TEXT_PREFIX.length)) : undefined;
-	const v = raw ? decodeValue(raw) : undefined;
-	const ok = Array.isArray(v) && v.length >= 1 && v.length <= 3 && v.every((x) => x instanceof Uint8Array);
-	if (!ok) throw alligatorError("token-text", "invalid text form of token");
-	const [token, seal, rootPqKey] = v as Uint8Array[];
-	return { token: token!, ...(seal ? { seal } : {}), ...(rootPqKey ? { rootPqKey } : {}) };
+	const b = raw ? bundleFromValue(decodeValue(raw)) : undefined;
+	if (!b) throw alligatorError("token-text", "invalid text form of token");
+	return b;
 }

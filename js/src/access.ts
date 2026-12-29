@@ -10,7 +10,8 @@
  */
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addToken, authorize, type Authorizer, forgetRevoked, removePeer, revoke, rootPqKeyOf, tokenAdmits, type TokenBundle, tokenRef } from "./authorizer.ts";
+import { addToken, authorize, type Authorizer, forgetRevoked, removePeer, revokeBy, rootPqKeyOf, tokenAdmits, type TokenBundle, tokenRef } from "./authorizer.ts";
+import { partnerRoots } from "./authorizer-partner.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 
@@ -176,4 +177,4 @@ export function accessClosed(a: Access, peer: Uint8Array): void {
 }
 
 // the call layer reaches access and authorizer only through here (WS21)
-installRpcParts({ access: { accessOpened, accessClosed, storeGet, storePut, authorize, tokenAdmits, addToken, revoke, forgetRevoked, rootPqKeyOf } });
+installRpcParts({ access: { accessOpened, accessClosed, storeGet, storePut, authorize, tokenAdmits, addToken, revokeBy, forgetRevoked, rootPqKeyOf, partnerRoots } });

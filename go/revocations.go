@@ -193,7 +193,13 @@ type revRoot struct {
 	pending        [][]byte
 	pendingMax     uint64
 	pendingGapless uint64
+	// partner: known only through a mandate (8.13), forgotten with the last one (setPartnerRoots).
+	partner bool
 }
+
+// MaxPartnerRevocations: at most this many entries of a partner are kept (8.13): its list may not fill
+// this node.
+const MaxPartnerRevocations = 10_000
 
 func newRevRoot(r RevocationRootConfig) *revRoot {
 	return &revRoot{id: bytes.Clone(r.RootID), pqKey: r.RootPQKey, entries: map[uint64]revEntry{}, seen: map[uint64]bool{}}
@@ -345,12 +351,13 @@ func loadRevRoot(dir string, root *revRoot, now time.Time) {
 
 // AddRevocationRoot adds a root (admin.roots.add) and loads its file, if
 // present (11.4: files of removed roots are kept). Returns the stored
-// revocation IDs. A known pq root still waiting for its ML-DSA key takes over
+// revocations. A known pq root still waiting for its ML-DSA key takes over
 // the given key at once (like LearnRootPQKeys).
-func AddRevocationRoot(s *RevocationStore, r RevocationRootConfig, now time.Time) [][]byte {
+func AddRevocationRoot(s *RevocationStore, r RevocationRootConfig, now time.Time) []Revocation {
 	s.mu.Lock()
 	key := hex.EncodeToString(r.RootID)
-	if _, ok := s.roots[key]; ok {
+	if known := s.roots[key]; known != nil {
+		known.partner = false // now a root of its own
 		s.mu.Unlock()
 		if r.RootPQKey == nil {
 			return nil
@@ -363,16 +370,56 @@ func AddRevocationRoot(s *RevocationStore, r RevocationRootConfig, now time.Time
 		})
 	}
 	defer s.mu.Unlock()
+	return s.addRoot(r, now).revocations()
+}
+
+// addRoot adds a root that is not there yet, with its file. The caller holds s.mu.
+func (s *RevocationStore) addRoot(r RevocationRootConfig, now time.Time) *revRoot {
 	root := newRevRoot(r)
-	s.roots[key] = root
+	s.roots[hex.EncodeToString(r.RootID)] = root
 	if s.dir != "" {
 		loadRevRoot(s.dir, root, now)
 	}
-	var ids [][]byte
-	for _, e := range root.entries {
-		ids = append(ids, e.r.RevocationID)
+	return root
+}
+
+func (r *revRoot) revocations() []Revocation {
+	out := make([]Revocation, 0, len(r.entries))
+	for _, e := range r.entries {
+		out = append(out, e.r)
 	}
-	return ids
+	return out
+}
+
+// setPartnerRoots keeps the revocations of exactly these partners besides the roots (8.13, PLANUNG DK24):
+// takes on new ones with their files and forgets those without a mandate; their files stay in place. Gives
+// the revocations that count from now on, those that no longer do, and whether a partner is new.
+func setPartnerRoots(s *RevocationStore, partners []RevocationRootConfig, now time.Time) (added, gone []Revocation, isNew bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, root := range s.roots {
+		if root.partner && !slices.ContainsFunc(partners, func(p RevocationRootConfig) bool { return bytes.Equal(p.RootID, root.id) }) {
+			gone = append(gone, root.revocations()...)
+			delete(s.roots, key)
+		}
+	}
+	for _, p := range partners {
+		if s.roots[hex.EncodeToString(p.RootID)] != nil {
+			continue
+		}
+		root := s.addRoot(p, now)
+		root.partner, isNew = true, true
+		added = append(added, root.revocations()...)
+	}
+	return added, gone, isNew
+}
+
+func revokedBy(list []Revocation) []RevokedBy {
+	out := make([]RevokedBy, len(list))
+	for i, r := range list {
+		out[i] = RevokedBy{r.RootID, r.RevocationID}
+	}
+	return out
 }
 
 // RemoveRevocationRoot forgets a root (admin.roots.remove); its file is kept.
@@ -396,6 +443,9 @@ func addToRoot(root *revRoot, entry []byte, now time.Time) (string, Revocation) 
 			return "conflict", r
 		}
 		return "known", r
+	}
+	if root.partner && len(root.entries) >= MaxPartnerRevocations {
+		return "full", r // it comes again once there is room
 	}
 	root.maxSeq = max(root.maxSeq, r.Seq)
 	if revExpired(r, now) {
@@ -443,7 +493,8 @@ func sortedSeqs(root *revRoot, since uint64) []uint64 {
 }
 
 // AddRevocation checks and stores an entry: ok, known, conflict (this seq is there for another
-// revocation: the root has lost its list, PLANUNG RE5), expired, root or invalid.
+// revocation: the root has lost its list, PLANUNG RE5), expired, root, full (a partner has too many, 8.13)
+// or invalid.
 // On ok the revocation ID belongs into the authorizer.
 func AddRevocation(s *RevocationStore, entry []byte, now time.Time) (string, Revocation) {
 	p, ok := revocationEntryPayload(entry)
@@ -464,15 +515,22 @@ func AddRevocation(s *RevocationStore, entry []byte, now time.Time) (string, Rev
 	return res, r
 }
 
-// RevokedIDs: all stored revocation IDs (for the authorizer at startup).
-func RevokedIDs(s *RevocationStore) [][]byte {
+// StoredRevocations: all stored revocations (for the authorizer at startup).
+func StoredRevocations(s *RevocationStore) []Revocation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out [][]byte
+	var out []Revocation
 	for _, root := range s.roots {
-		for _, e := range root.entries {
-			out = append(out, e.r.RevocationID)
-		}
+		out = append(out, root.revocations()...)
+	}
+	return out
+}
+
+// RevokedIDs: the IDs of all stored revocations.
+func RevokedIDs(s *RevocationStore) [][]byte {
+	var out [][]byte
+	for _, r := range StoredRevocations(s) {
+		out = append(out, r.RevocationID)
 	}
 	return out
 }
@@ -576,12 +634,12 @@ func startRevocationPoll(c *RPCConn) {
 
 // LearnRootPQKeys adopts ML-DSA-65 keys the store does not know yet (profile
 // pq), e.g. from the authorizer, which learned them with the first valid token (8.11),
-// stores them in KeysDir and checks the pending entries from the file. Returns their
-// revocation IDs; the caller passes them to the authorizer.
-func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) [][]byte {
+// stores them in KeysDir and checks the pending entries from the file. Returns these
+// revocations; the caller passes them to the authorizer.
+func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) []Revocation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var ids [][]byte
+	var found []Revocation
 	now := time.Now()
 	for _, r := range s.roots {
 		if !r.waitsForKey() {
@@ -600,12 +658,12 @@ func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) [][]b
 		r.gapless = max(r.gapless, r.pendingGapless)
 		for _, e := range r.pending {
 			if res, rev := addToRoot(r, e, now); res == "ok" {
-				ids = append(ids, rev.RevocationID)
+				found = append(found, rev)
 			}
 		}
 		r.pending, r.pendingMax, r.pendingGapless = nil, 0, 0
 	}
-	return ids
+	return found
 }
 
 // PollRevocations polls the other side for new revocations, for every root whose last
@@ -628,26 +686,27 @@ func pollRevocations(ctx context.Context, c *RPCConn, force bool, only []byte) i
 	}
 	RefetchAfterClock(s, time.Now())
 	// Forget deleted entries (until passed) in the authorizer too (8.8)
-	before := map[string][]byte{}
-	for _, id := range RevokedIDs(s) {
-		before[string(id)] = id
+	before := map[string]Revocation{}
+	for _, r := range StoredRevocations(s) {
+		before[string(r.RootID)+string(r.RevocationID)] = r
 	}
 	PruneRevocations(s, time.Now())
-	for _, id := range RevokedIDs(s) {
-		delete(before, string(id))
+	for _, r := range StoredRevocations(s) {
+		delete(before, string(r.RootID)+string(r.RevocationID))
 	}
 	a := c.cfg.Access
 	if a != nil && len(before) > 0 {
-		ForgetRevoked(a.Authorizer, slices.Collect(maps.Values(before)))
+		ForgetRevoked(a.Authorizer, revokedBy(slices.Collect(maps.Values(before))))
 	}
 	count := 0
-	revoked := func(ids [][]byte) {
-		count += len(ids)
-		if len(ids) > 0 && a != nil {
-			Revoke(a.Authorizer, ids)
+	revoked := func(list []Revocation) {
+		count += len(list)
+		if len(list) > 0 && a != nil {
+			RevokeBy(a.Authorizer, revokedBy(list))
 		}
 	}
 	if a != nil {
+		syncPartners(s, a.Authorizer)
 		revoked(LearnRootPQKeys(s, func(id []byte) []byte { return RootPQKeyOf(a.Authorizer, id) }))
 	}
 	s.mu.Lock()
@@ -695,11 +754,11 @@ func pollRevocations(ctx context.Context, c *RPCConn, force bool, only []byte) i
 	return count
 }
 
-// pollRoot reads one answer to $revocations and gives the IDs of the new entries, also when the answer
+// pollRoot reads one answer to $revocations and gives the new entries, also when the answer
 // ends early. counts: as a poll of this root; unknown: the other side does not know the root; useless:
 // not there in time or with an invalid entry; failed: any other error. 404 counts: the other side does
 // not offer $revocations.
-func pollRoot(ctx context.Context, c *RPCConn, s *RevocationStore, rootID []byte, since uint64) (added [][]byte, answer string) {
+func pollRoot(ctx context.Context, c *RPCConn, s *RevocationStore, rootID []byte, since uint64) (added []Revocation, answer string) {
 	limit, cancel := context.WithTimeout(ctx, s.answerMs)
 	defer cancel()
 	failed := func(err error) string {
@@ -727,7 +786,9 @@ func pollRoot(ctx context.Context, c *RPCConn, s *RevocationStore, rootID []byte
 		entry, _ := v.([]byte)
 		switch res, r := AddRevocation(s, entry, time.Now()); res {
 		case "ok":
-			added = append(added, r.RevocationID)
+			added = append(added, r)
+		case "full":
+			return added, "counts"
 		case "invalid":
 			return added, "useless" // a node stores only what it has verified
 		}

@@ -3,12 +3,14 @@
 //! js/src/access.ts and go/access.go.
 //!
 //! - The store keeps presented tokens under their `token-ref` (`tokens/<ref>`, CBOR
-//!   `[token-bytes, ? seal, ? root-pq-key]`), at most `max` entries; the least recently
+//!   `[token-bytes, ? seal, ? root-pq-key, ? [mandates]]`), at most `max` entries; the least recently
 //!   used ones are dropped. Without a directory, in memory only.
 //! - Access belongs to the node and applies to all connections: authorizer, mode,
 //!   store and the number of connections per peer (tokens apply per peer, 8.5).
 
-use crate::authorizer::{Authorizer, TokenBundle, remove_peer, token_ref};
+use crate::authorizer::{
+    Authorizer, BundleMandate, MAX_BUNDLE_MANDATES, TokenBundle, remove_peer, token_ref,
+};
 use crate::cbor::{Value, decode_value, encode_value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -35,7 +37,8 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// `[token-bytes, ? seal, ? root-pq-key]` as for `$token` (7.1, 8.11).
+/// `[token-bytes, ? seal, ? root-pq-key, ? [mandates]]` as for `$token` (7.1, 8.11, 8.13); the list is no
+/// `bstr`, so its place is clear.
 pub fn bundle_value(b: &TokenBundle) -> Value {
     let mut v = vec![Value::Bytes(b.token.clone())];
     if let Some(s) = &b.seal {
@@ -44,26 +47,57 @@ pub fn bundle_value(b: &TokenBundle) -> Value {
             v.push(Value::Bytes(k.clone()));
         }
     }
+    if !b.mandates.is_empty() {
+        let one = |m: &BundleMandate| {
+            let parts = [Some(&m.mandate), m.issuer_pq_key.as_ref()];
+            Value::Array(
+                parts
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(Value::Bytes)
+                    .collect(),
+            )
+        };
+        v.push(Value::Array(b.mandates.iter().map(one).collect()));
+    }
     Value::Array(v)
 }
 
 /// Reads the reply of `$token`; `None` if it does not fit.
 pub fn bundle_from_value(v: &Value) -> Option<TokenBundle> {
     let Value::Array(a) = v else { return None };
-    if a.is_empty() || a.len() > 3 {
-        return None;
-    }
-    let mut bs = Vec::new();
-    for x in a {
-        let Value::Bytes(b) = x else { return None };
-        bs.push(b.clone());
-    }
-    let mut it = bs.into_iter();
+    let (parts, mandates) = match a.as_slice() {
+        [parts @ .., Value::Array(list)] if (1..=MAX_BUNDLE_MANDATES).contains(&list.len()) => {
+            (parts, list.as_slice())
+        }
+        parts => (parts, &[][..]),
+    };
+    let one = |m: &Value| {
+        let Value::Array(m) = m else { return None };
+        let mut it = byte_strings(m, 2)?.into_iter();
+        Some(BundleMandate {
+            mandate: it.next()?,
+            issuer_pq_key: it.next(),
+        })
+    };
+    let mut it = byte_strings(parts, 3)?.into_iter();
     Some(TokenBundle {
         token: it.next()?,
         seal: it.next(),
         root_pq_key: it.next(),
+        mandates: mandates.iter().map(one).collect::<Option<_>>()?,
     })
+}
+
+/// 1 to `most` byte strings.
+fn byte_strings(a: &[Value], most: usize) -> Option<Vec<Vec<u8>>> {
+    let one = |v: &Value| match v {
+        Value::Bytes(b) => Some(b.clone()),
+        _ => None,
+    };
+    let fits = (1..=most).contains(&a.len());
+    fits.then(|| a.iter().map(one).collect())?
 }
 
 fn is_ref_file(name: &str) -> bool {

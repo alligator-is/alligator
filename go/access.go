@@ -43,7 +43,8 @@ type TokenStore struct {
 	mem   map[string][]byte        // only without a directory
 }
 
-// BundleValue is [token-bytes, ? seal, ? root-pq-key] as with $token (7.1, 8.11).
+// BundleValue is [token-bytes, ? seal, ? root-pq-key, ? [mandates]] as with $token (7.1, 8.11, 8.13); the
+// list is no bstr, so its place is clear.
 func BundleValue(b TokenBundle) []any {
 	v := []any{b.Token}
 	if b.Seal != nil {
@@ -52,24 +53,59 @@ func BundleValue(b TokenBundle) []any {
 			v = append(v, b.RootPQKey)
 		}
 	}
+	if len(b.Mandates) > 0 {
+		list := make([]any, len(b.Mandates))
+		for i, m := range b.Mandates {
+			if m.IssuerPQKey != nil {
+				list[i] = []any{m.Mandate, m.IssuerPQKey}
+			} else {
+				list[i] = []any{m.Mandate}
+			}
+		}
+		v = append(v, list)
+	}
 	return v
+}
+
+// bytesList reads 1 to most byte strings; the result has most places.
+func bytesList(v any, most int) ([][]byte, bool) {
+	a, ok := v.([]any)
+	if !ok || len(a) < 1 || len(a) > most {
+		return nil, false
+	}
+	out := make([][]byte, most)
+	for i, x := range a {
+		if out[i], ok = x.([]byte); !ok {
+			return nil, false
+		}
+	}
+	return out, true
 }
 
 // BundleFromValue reads the answer of $token; false if it does not fit.
 func BundleFromValue(v any) (TokenBundle, bool) {
-	a, ok := v.([]any)
-	if !ok || len(a) < 1 || len(a) > 3 {
+	a, _ := v.([]any)
+	var mandates []BundleMandate
+	if len(a) > 0 {
+		if list, ok := a[len(a)-1].([]any); ok {
+			if len(list) < 1 || len(list) > MaxBundleMandates {
+				return TokenBundle{}, false
+			}
+			for _, x := range list {
+				m, ok := bytesList(x, 2)
+				if !ok {
+					return TokenBundle{}, false
+				}
+				mandates = append(mandates, BundleMandate{m[0], m[1]})
+			}
+			a = a[:len(a)-1]
+		}
+	}
+	bs, ok := bytesList(a, 3)
+	if !ok {
 		return TokenBundle{}, false
 	}
-	bs := make([][]byte, 3)
-	for i, x := range a {
-		b, ok := x.([]byte)
-		if !ok {
-			return TokenBundle{}, false
-		}
-		bs[i] = b
-	}
-	return TokenBundle{Token: bs[0], Seal: bs[1], RootPQKey: bs[2]}, true
+	return TokenBundle{Token: bs[0], Seal: bs[1], RootPQKey: bs[2], Mandates: mandates}, true
 }
 
 var refFile = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -502,32 +538,43 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			b, ok := StoreGet(a.Store, ref)
-			fetched := false
-			if !ok {
+			b, stored := StoreGet(a.Store, ref)
+			res := ""
+			if stored {
+				res = AddToken(a.Authorizer, []byte(c.Peer), b)
+			}
+			// Not there, or stored without a mandate that still counts: the peer may have a newer one (8.13).
+			fetch := !stored || res == "mandate" || res == "root"
+			if fetch {
 				v, err := Invoke(ctx, c, MethodToken, []any{ref})
 				if err != nil {
+					if stored {
+						auditConn(c, "token", res)
+					}
 					return
 				}
-				if b, ok = BundleFromValue(v); !ok {
+				var ok bool
+				if b, ok = BundleFromValue(v); !ok || Closed(c) {
 					return
 				}
-				fetched = true
+				if !bytes.Equal(TokenRef(b.Token), ref) {
+					auditConn(c, "token", "hash")
+					return
+				}
+				res = AddToken(a.Authorizer, []byte(c.Peer), b)
 			}
-			if Closed(c) {
-				return
-			}
-			if !bytes.Equal(TokenRef(b.Token), ref) {
-				auditConn(c, "token", "hash")
-				return
-			}
-			res := AddToken(a.Authorizer, []byte(c.Peer), b)
-			if res == "ok" && fetched {
+			if res == "ok" && fetch {
 				StorePut(a.Store, b)
 			} else if res != "ok" && res != "duplicate" {
 				auditConn(c, "token", res)
 			}
-			if res == "ok" && b.RootPQKey != nil {
+			if res != "ok" {
+				return
+			}
+			if b.Mandates != nil {
+				learnPartners(c)
+			}
+			if b.RootPQKey != nil || b.Mandates != nil {
 				learnPQKeys(c)
 			}
 		}()
@@ -543,9 +590,30 @@ func learnPQKeys(c *RPCConn) {
 	if s == nil || a == nil {
 		return
 	}
-	if ids := LearnRootPQKeys(s, func(id []byte) []byte { return RootPQKeyOf(a.Authorizer, id) }); len(ids) > 0 {
-		Revoke(a.Authorizer, ids)
+	if found := LearnRootPQKeys(s, func(id []byte) []byte { return RootPQKeyOf(a.Authorizer, id) }); len(found) > 0 {
+		RevokeBy(a.Authorizer, revokedBy(found))
 	}
+}
+
+// learnPartners keeps the revocations of the partners that have a mandate now (8.13, PLANUNG DK24). A
+// token its partner has revoked before drops out at once, if this node has its list; otherwise it asks
+// for it.
+func learnPartners(c *RPCConn) {
+	s, a := c.cfg.Revocations, c.cfg.Access
+	if s != nil && a != nil && syncPartners(s, a.Authorizer) {
+		go PollRevocations(context.Background(), c, false)
+	}
+}
+
+// syncPartners: true if there is a new one.
+func syncPartners(s *RevocationStore, az *Authorizer) bool {
+	now := time.Now()
+	added, gone, isNew := setPartnerRoots(s, partnerRoots(az, now), now)
+	ForgetRevoked(az, revokedBy(gone))
+	if len(added) > 0 {
+		RevokeBy(az, revokedBy(added))
+	}
+	return isNew
 }
 
 // showsTokens: does the peer get to see the tokens of this node (8.7, PLANUNG GZ14)? Only whom this

@@ -255,6 +255,7 @@ pub fn issue_code(root: &Root, code: &str) -> Result<TokenBundle, IssueError> {
             token,
             seal: None,
             root_pq_key: None,
+            mandates: Vec::new(),
         });
     };
     let ids = t.revocation_identifiers();
@@ -266,6 +267,7 @@ pub fn issue_code(root: &Root, code: &str) -> Result<TokenBundle, IssueError> {
         token,
         seal: Some(seal),
         root_pq_key: Some(m.public_key.clone()),
+        mandates: Vec::new(),
     })
 }
 

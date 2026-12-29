@@ -345,6 +345,7 @@ async fn revocation_within_one_interval() {
         token: b.to_vec().unwrap(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     };
     let server: &'static PeerId = Box::leak(Box::new(id(&S2)));
     let hello = Hello {

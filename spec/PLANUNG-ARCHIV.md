@@ -5882,6 +5882,8 @@ unabhängig voneinander, Admin-API danach, Interop zuletzt.
   - Der Ablauf steht als Check im Token, in beliebiger Form. Ihn herauszulesen hieße Datalog verstehen; stattdessen läuft dieselbe
     Auswertung noch einmal mit einer späteren Zeit. Das kostet eine zweite Auswertung, nur bei Roots mit `maxDays`, und das
     Ergebnis kommt wie immer in den Cache (8.5).
+  - **Geändert mit 0.204 (DK28):** Es zählt nur der Ablauf im Authority-Block, gelesen wie bei der Zulassung; die zweite Auswertung
+    ist weg. Eine Kopie, die der Inhaber selbst verkürzt, zählt nicht mehr: Er könnte sie jeden Tag neu machen.
   - Setzen: `alligator node roots add|scope … --max-days 7`, in der App bei den Hauptschlüsseln, oder in `node.json`.
   - Grenze: Ein Aussteller, der täuschen will, kann viele Tokens im Voraus ausstellen. Dagegen hilft nur, ihm nicht zu vertrauen.
 

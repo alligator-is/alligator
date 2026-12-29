@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, peerGroups, type TokenBundle, removePeer, revoke, setRootScope, sweepBusyChecks, tokenGrant } from "./authorizer.ts";
+import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, peerGroups, type TokenBundle, removePeer, revoke, revokeBy, setRootScope, sweepBusyChecks, tokenGrant } from "./authorizer.ts";
 import { tokenGroups } from "./biscuit.ts";
 import { attenuateToken, createRoot, inspectToken, issueToken } from "./roots.ts";
 import { fromHex, toHex } from "./bytes.ts";
@@ -84,9 +84,10 @@ test("revocation forgotten after until (8.8)", async () => {
 	const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: [fromHex(root0)], access: parseAccess(v.access), limits: { ...v.limits, tokensPerPeer: 8 } });
 	const p1 = fromHex(v.peers.P1!);
 	const ids = (await inspectToken(bundle("basis").token, fromHex(root0))).blocks.map((b) => b.revocationId);
-	revoke(az, ids);
+	const list = ids.map((revocationId) => ({ rootId: fromHex(root0), revocationId }));
+	revokeBy(az, list);
 	assert.notEqual(addToken(az, p1, bundle("basis")), "ok");
-	forgetRevoked(az, ids);
+	forgetRevoked(az, list);
 	assert.equal(az.revoked.size, 0);
 	assert.equal(addToken(az, p1, bundle("basis")), "ok");
 });

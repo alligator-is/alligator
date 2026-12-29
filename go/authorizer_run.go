@@ -87,19 +87,24 @@ func argTerm(v any) biscuit.Term {
 	return nil
 }
 
-// signedBy reads a token that has passed the precheck and gives the one of roots that signed it; nil:
-// none of them, or the library cannot read it.
+// signedBy reads a token that has passed the precheck and gives the one of roots that signed it; no root:
+// none of them; no token: the library cannot read it.
 func signedBy(token []byte, roots []*azRoot) (*biscuit.Biscuit, *azRoot) {
 	tok, err := guarded(func() (*biscuit.Biscuit, error) { return biscuit.Unmarshal(token) })
 	if err != nil {
 		return nil, nil
 	}
 	for _, r := range roots {
-		if _, err := guarded(func() (biscuit.Authorizer, error) { return tok.Authorizer(r.key) }); err == nil {
+		if isSignedBy(tok, r) {
 			return tok, r
 		}
 	}
-	return nil, nil
+	return tok, nil
+}
+
+func isSignedBy(tok *biscuit.Biscuit, r *azRoot) bool {
+	_, err := guarded(func() (biscuit.Authorizer, error) { return tok.Authorizer(r.key) })
+	return err == nil
 }
 
 // busyChecks are the checks of a peer that ended because of time or cost much: the start of the first,

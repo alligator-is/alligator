@@ -9,8 +9,8 @@ use crate::access::{
 };
 use crate::audit::{AuditLog, AuditOptions, create_audit_log, start_audit_timer};
 use crate::authorizer::{
-    AuthorizerLimits, TokenBundle, add_own_root, add_root, new_authorizer, revoke, root_pq_key,
-    set_admin_remote, set_root_pq_key, token_ref,
+    AuthorizerLimits, RevokedBy, TokenBundle, add_own_root, add_root, new_authorizer, revoke_by,
+    root_pq_key, set_admin_remote, set_root_pq_key, token_ref,
 };
 use crate::cbor::{decode_value, encode_value};
 use crate::config::{AccessFact, LoadedNode, RootScope, limit, listen_host_port};
@@ -22,8 +22,8 @@ use crate::manifest::{ManifestCache, create_manifest_cache};
 use crate::node_keys::{NodeKeys, create_node_keys, network_keys};
 use crate::noise::HandshakeConfig;
 use crate::revocations::{
-    REVOCATION_POLL, RevocationRootConfig, RevocationStore, create_revocation_store,
-    load_root_pq_keys, revoked_ids,
+    REVOCATION_POLL, RevocationRootConfig, RevocationStore, all_revocations,
+    create_revocation_store, load_root_pq_keys,
 };
 use crate::rpc::{CallError, RpcConfig, RpcConn};
 use std::path::{Path, PathBuf};
@@ -427,7 +427,8 @@ pub fn node_from_config_with(
     )
     .map_err(|e| e.to_string())?;
     revs.keys_dir = Some(keys_dir);
-    revoke(&mut az, &revoked_ids(&revs));
+    let revoked: Vec<_> = all_revocations(&revs).map(RevokedBy::from).collect();
+    revoke_by(&mut az, &revoked);
     let store = create_token_store(Some(dir.join("tokens")), DEFAULT_TOKEN_STORE_SIZE)
         .map_err(|e| e.to_string())?;
     let audit = create_audit_log(

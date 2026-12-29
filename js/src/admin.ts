@@ -15,7 +15,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hwValue } from "./balance.ts";
 import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, readAuditDay, watchAudit } from "./audit.ts";
-import { addRoot, checkForeignToken, checkToken, clearGroupCache, removeRoot, revoke, setAccess, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addRoot, checkForeignToken, checkToken, clearGroupCache, removeRoot, revokeBy, setAccess, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { isInt, isUint, type Value } from "./cbor.ts";
@@ -614,7 +614,7 @@ export function addNodeRoot(n: NodeSetup, id: Uint8Array, pqKey?: Uint8Array, sc
 	}
 	if (pqKey) writeAtomic(join(dirname(n.path), "roots", `${toHex(id)}.pq`), pqKey);
 	const store = n.rpc.revocations;
-	if (store) revoke(n.authorizer, addRevocationRoot(store, { rootId: id, rootPqKey: pqKey }));
+	if (store) revokeBy(n.authorizer, addRevocationRoot(store, { rootId: id, rootPqKey: pqKey }));
 	if (!n.roots.some((r) => equalBytes(r, id))) n.roots.push(id.slice());
 	return true;
 }
@@ -831,7 +831,7 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				const entry = bytesArg(args(c, 1, "[entry]")[0], "entry");
 				if (!store) throw callError(CODE.internal, "no revocation store");
 				const r = addRevocation(store, entry);
-				if (r.result === "ok") revoke(az, [r.revocation!.revocationId]);
+				if (r.result === "ok") revokeBy(az, [r.revocation!]);
 				else if (r.result !== "known") throw bad(`revocation rejected: ${r.result}`);
 				return null;
 			},

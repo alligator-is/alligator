@@ -45,6 +45,7 @@ fn files(n: u8, extra: J) -> (Dir, String) {
         token: token.build(&key).unwrap().to_vec().unwrap(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     };
     save_held(&held_dir(&path), &token).unwrap();
     std::fs::write(dir.0.join("node.seed"), hex::encode([n; 32]) + "\n").unwrap();

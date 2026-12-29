@@ -281,6 +281,7 @@ fn a_pq_root_and_a_peer_of_profile_pq_sign() {
         token: vec![1, 2],
         seal: Some(vec![3]),
         root_pq_key: Some(vec![4]),
+        mandates: Vec::new(),
     };
     let mut r = create_key_ring("start");
     let change = RenewalChange {

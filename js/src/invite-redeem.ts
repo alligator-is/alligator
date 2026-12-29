@@ -7,7 +7,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue } from "./access.ts";
 import { audit } from "./audit.ts";
-import { checkForeignToken, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { checkForeignToken, revokeBy, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { tokenRevocationIds } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
@@ -299,7 +299,7 @@ export function revokeRedemptions(n: NodeSetup, r: InviteRecord, which: (x: Invi
 				continue;
 			}
 			const res = addRevocation(store, signRevocation(root, ++seq, ids[0]!, x.until));
-			if (res.result === "ok") revoke(n.authorizer, [res.revocation!.revocationId]);
+			if (res.result === "ok") revokeBy(n.authorizer, [res.revocation!]);
 			count++;
 		}
 	}

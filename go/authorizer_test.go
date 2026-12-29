@@ -135,7 +135,7 @@ func TestAuthorizerVectors(t *testing.T) {
 					}
 				case s.Add != nil:
 					tk := v.Tokens[s.Add.Token]
-					got := AddToken(az, unhexT(t, v.Peers[s.Add.Peer]), TokenBundle{unhexT(t, tk.Token), unhexOrNil(t, tk.Seal), unhexOrNil(t, tk.RootPQKey)})
+					got := AddToken(az, unhexT(t, v.Peers[s.Add.Peer]), TokenBundle{Token: unhexT(t, tk.Token), Seal: unhexOrNil(t, tk.Seal), RootPQKey: unhexOrNil(t, tk.RootPQKey)})
 					if got != s.Expect {
 						t.Errorf("step %d: add %s = %s, expected %v", i+1, s.Add.Token, got, s.Expect)
 					}
@@ -214,7 +214,7 @@ func TestOwnRoot(t *testing.T) {
 	p1 := unhexT(t, v.Peers["P1"])
 	tok := func(name string) TokenBundle {
 		x := v.Tokens[name]
-		return TokenBundle{unhexT(t, x.Token), unhexOrNil(t, x.Seal), unhexOrNil(t, x.RootPQKey)}
+		return TokenBundle{Token: unhexT(t, x.Token), Seal: unhexOrNil(t, x.Seal), RootPQKey: unhexOrNil(t, x.RootPQKey)}
 	}
 	classic, _ := NewAuthorizer(AuthorizerOptions{Profile: ProfileClassic, Node: unhexT(t, v.Node)})
 	if got := AddToken(classic, p1, tok("basis")); got != "root" {

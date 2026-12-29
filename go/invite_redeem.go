@@ -443,7 +443,7 @@ func revokeRedemptions(n *NodeSetup, r *InviteRecord, which func(InviteRedemptio
 				return count, err
 			}
 			if res, rev := AddRevocation(store, entry, time.Now()); res == "ok" {
-				Revoke(n.Authorizer, [][]byte{rev.RevocationID})
+				RevokeBy(n.Authorizer, revokedBy([]Revocation{rev}))
 			}
 			count++
 		}

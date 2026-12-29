@@ -6,6 +6,9 @@
 #[path = "token_grant.rs"]
 mod token_grant;
 pub use token_grant::*;
+#[path = "authorizer_partner.rs"]
+mod partner;
+pub use partner::*;
 
 use crate::biscuit::{
     TokenError, TokenLimits, token_groups, token_holders, token_precheck, token_symbols,
@@ -74,14 +77,25 @@ pub const DEFAULT_AUTHORIZER_LIMITS: AuthorizerLimits = AuthorizerLimits {
     tokens_per_peer: 8,
 };
 
-/// A presented token with seal and ML-DSA key of the root (profile `pq`, 8.11).
+/// A mandate as it comes along with a token of the partner (8.13), in profile `pq` with the ML-DSA key of
+/// its issuer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BundleMandate {
+    pub mandate: Vec<u8>,
+    pub issuer_pq_key: Option<Vec<u8>>,
+}
+
+/// A presented token with seal and ML-DSA key of the root (profile `pq`, 8.11); one of a partner with its
+/// mandates (8.13).
 #[derive(Debug, Clone, Default)]
 pub struct TokenBundle {
     pub token: Vec<u8>,
     pub seal: Option<Vec<u8>>,
     pub root_pq_key: Option<Vec<u8>>,
+    pub mandates: Vec<BundleMandate>,
 }
 
+#[derive(Clone)]
 struct AzRoot {
     id: Vec<u8>,
     key: PublicKey,
@@ -173,6 +187,8 @@ struct StoredToken {
     groups: Vec<String>,
     /// Unix second from which on it holds no more ([`token_end_of`]).
     end: Option<i64>,
+    /// What its root has signed about that (`authority_end`): no other block counts for `maxDays` (8.12).
+    root_end: Option<i64>,
 }
 
 /// Groups of a token that passed evaluation, with its root (PLANUNG GZ5).
@@ -194,7 +210,10 @@ pub struct Authorizer {
     /// Do not count against `limits.facts` (9.2).
     local_facts: u64,
     limits: AuthorizerLimits,
-    revoked: HashSet<Vec<u8>>,
+    /// Revoked IDs, each with the roots that have revoked it (PLANUNG DK23).
+    revoked: HashMap<Vec<u8>, HashSet<Vec<u8>>>,
+    /// Mandates that came along with tokens (8.13).
+    mandates: Vec<HeldMandate>,
     peers: HashMap<Vec<u8>, Vec<StoredToken>>,
     cache: HashMap<(Vec<u8>, String), (bool, i64)>,
     /// Groups per peer, 60 s like decisions (PLANUNG GZ5).
@@ -232,7 +251,7 @@ pub fn new_authorizer(
     for id in roots {
         az_roots.push(az_root(id).ok_or_else(|| AuthorizerError("invalid root ID".into()))?);
     }
-    Ok(Authorizer {
+    let mut az = Authorizer {
         profile,
         node: node.to_vec(),
         roots: az_roots,
@@ -242,13 +261,16 @@ pub fn new_authorizer(
         own_roots: Vec::new(),
         local_facts: access.len() as u64,
         limits,
-        revoked: revoked.iter().cloned().collect(),
+        revoked: HashMap::new(),
+        mandates: Vec::new(),
         peers: HashMap::new(),
         cache: HashMap::new(),
         group_cache: HashMap::new(),
         busy: Mutex::new(HashMap::new()),
         version: 0,
-    })
+    };
+    revoke(&mut az, revoked);
+    Ok(az)
 }
 
 fn az_root(id: &[u8]) -> Option<AzRoot> {
@@ -270,7 +292,7 @@ pub fn set_root_scope(az: &mut Authorizer, id: &[u8], scope: Option<&RootScope>)
         return false;
     };
     r.scope = scope.cloned();
-    clear_caches(az);
+    drop_revoked(az); // its revocations may count for more now
     true
 }
 
@@ -284,14 +306,9 @@ pub(crate) fn unscoped_roots(az: &Authorizer) -> impl Iterator<Item = &Vec<u8>> 
     az.roots.iter().filter(|r| r.scope.is_none()).map(|r| &r.id)
 }
 
-/// Groups of a token that count (PLANUNG BR9): with a restricted root only those in its scope.
-fn scoped_groups(az: &Authorizer, t: &StoredToken) -> Vec<String> {
-    match az
-        .roots
-        .iter()
-        .find(|r| r.id == t.root)
-        .and_then(|r| r.scope.as_ref())
-    {
+/// Groups of a token that count (PLANUNG BR9): with a restricted root or a partner only those in its scope.
+fn scoped_groups(t: &StoredToken, root: &AzRoot) -> Vec<String> {
+    match &root.scope {
         None => t.groups.clone(),
         Some(s) => t
             .groups
@@ -319,7 +336,7 @@ pub fn add_root(az: &mut Authorizer, id: &[u8]) -> bool {
     }
     if !az.roots.iter().any(|x| x.id == id) {
         az.roots.push(r);
-        clear_caches(az);
+        drop_revoked(az); // those of a partner may count for more now
     }
     true
 }
@@ -360,12 +377,6 @@ pub fn add_own_root(az: &mut Authorizer, seed: &[u8; 32]) -> Option<Vec<u8>> {
     Some(id)
 }
 
-/// ML-DSA-65 key of a root, if known (own root, set, or from the first
-/// valid token, 8.11).
-pub fn root_pq_key(az: &Authorizer, id: &[u8]) -> Option<Vec<u8>> {
-    az.roots.iter().find(|r| r.id == id)?.pq_key.clone()
-}
-
 /// Sets the ML-DSA-65 key of a root (read from `roots/<root-id>.pq`); `false`
 /// if the root is missing or the key does not match the hash in the root ID.
 pub fn set_root_pq_key(az: &mut Authorizer, id: &[u8], key: &[u8]) -> bool {
@@ -393,6 +404,8 @@ pub enum AddResult {
     Duplicate,
     Precheck(TokenError),
     Root,
+    /// It brings mandates (8.13), but none counts for the root that signed it.
+    Mandate,
     Seal,
     Revoked,
     Holder,
@@ -410,6 +423,7 @@ impl AddResult {
             AddResult::Precheck(TokenError::Version) => "precheck:version",
             AddResult::Precheck(TokenError::Format) => "precheck:format",
             AddResult::Root => "root",
+            AddResult::Mandate => "mandate",
             AddResult::Seal => "seal",
             AddResult::Revoked => "revoked",
             AddResult::Holder => "holder",
@@ -418,28 +432,50 @@ impl AddResult {
     }
 }
 
-/// Checks a presented token and stores it for the peer (8.2, 8.7, 8.8, 8.11).
+/// Checks a presented token and stores it for the peer (8.2, 8.7, 8.8, 8.11), with the mandates it brings
+/// (8.13).
 pub fn add_token(az: &mut Authorizer, peer: &[u8], t: &TokenBundle) -> AddResult {
-    match verify_token(az, peer, t, true) {
-        Ok(stored) => {
-            if let Some(k) = &t.root_pq_key
-                && let Some(r) = az.roots.iter_mut().find(|r| r.id == stored.root)
-                && r.pq_key.is_none()
-            {
+    add_token_at(az, peer, t, now_secs())
+}
+
+/// [`add_token`] at a time (seconds since 1970).
+pub fn add_token_at(az: &mut Authorizer, peer: &[u8], t: &TokenBundle, now: i64) -> AddResult {
+    // One whose mandates are over takes no slot, and it may come again with a new one (8.13).
+    let own = az.peers.get(peer).into_iter().flatten();
+    let list: Vec<_> = own
+        .filter(|x| !entries_for(az, &x.root, now).is_empty())
+        .collect();
+    let (stored, fresh) = match verify_token(az, peer, t, Some(&list), now) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let keep: Vec<_> = list.iter().map(|x| x.token_ref.clone()).collect();
+    take_mandates(az, fresh, now);
+    if let Some(k) = &t.root_pq_key {
+        let partners = az.mandates.iter_mut().map(|h| &mut h.root);
+        for r in az.roots.iter_mut().chain(partners) {
+            if r.id == stored.root && r.pq_key.is_none() {
                 r.pq_key = Some(k.clone()); // checked in verify_token (8.11)
             }
-            az.peers.entry(peer.to_vec()).or_default().push(stored);
-            clear_peer_cache(az, peer);
-            AddResult::Ok
         }
-        Err(r) => r,
     }
+    let list = az.peers.entry(peer.to_vec()).or_default();
+    list.retain(|x| keep.contains(&x.token_ref));
+    list.push(stored);
+    clear_peer_cache(az, peer);
+    AddResult::Ok
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Checks a token like `add_token` without storing it (`admin.tokens.put` with the own
 /// peer ID).
 pub fn check_token(az: &Authorizer, peer: &[u8], t: &TokenBundle) -> AddResult {
-    match verify_token(az, peer, t, false) {
+    match verify_token(az, peer, t, None, now_secs()) {
         Ok(_) => AddResult::Ok,
         Err(r) => r,
     }
@@ -487,12 +523,17 @@ pub fn check_foreign_token(
     }
 }
 
+/// A token that passed every check, and the mandates that came along and are new.
+type Verified = (StoredToken, Vec<(HeldMandate, Option<Vec<u8>>)>);
+
+/// `list`: the tokens of the peer, if this one is to take a slot beside them.
 fn verify_token(
     az: &Authorizer,
     peer: &[u8],
     t: &TokenBundle,
-    slot: bool,
-) -> Result<StoredToken, AddResult> {
+    list: Option<&[&StoredToken]>,
+    now: i64,
+) -> Result<Verified, AddResult> {
     let limits = TokenLimits {
         max_size: az.limits.token_size,
         max_blocks: az.limits.token_blocks,
@@ -501,37 +542,44 @@ fn verify_token(
         return Err(AddResult::Precheck(e));
     }
     let r = token_ref(&t.token);
-    let list = az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]);
-    if slot && list.iter().any(|x| x.token_ref == r) {
+    let slot = list.is_some();
+    let list = list.unwrap_or_default();
+    if list.iter().any(|x| x.token_ref == r) {
         return Err(AddResult::Duplicate);
     }
     if slot && list.len() >= az.limits.tokens_per_peer {
         return Err(AddResult::Limit);
     }
-    let Some((az_root, biscuit)) = az
-        .roots
-        .iter()
-        .find_map(|root| Biscuit::from(&t.token, root.key).ok().map(|b| (root, b)))
-    else {
-        return Err(AddResult::Root);
+    let opened = az.roots.iter().find_map(|root| {
+        Some(FoundPartner {
+            biscuit: Biscuit::from(&t.token, root.key).ok()?,
+            root: root.clone(),
+            fresh: Vec::new(),
+        })
+    });
+    let Some(found) = opened.or_else(|| find_partner(az, t, now)) else {
+        return Err(match t.mandates.is_empty() {
+            true => AddResult::Root,
+            false => AddResult::Mandate,
+        });
     };
-    let root = az_root.id.clone();
+    let (root, biscuit) = (found.root.id, found.biscuit);
     let ids = biscuit.revocation_identifiers();
     // The same blocks can be written with other bytes, and so with another ref (8.7, PLANUNG TK6).
-    if slot && list.iter().any(|x| x.revocation_ids == ids) {
+    if list.iter().any(|x| x.revocation_ids == ids) {
         return Err(AddResult::Duplicate);
     }
-    if ids.iter().any(|id| az.revoked.contains(id)) {
+    if ids.iter().any(|id| is_revoked(az, id, &root)) {
         return Err(AddResult::Revoked);
     }
     if az.profile == Profile::Pq {
         let (Some(seal), Some(id0)) = (&t.seal, ids.first()) else {
             return Err(AddResult::Seal);
         };
-        let Some(key) = t.root_pq_key.as_ref().or(az_root.pq_key.as_ref()) else {
+        let Some(key) = t.root_pq_key.clone().or_else(|| root_pq_key(az, &root)) else {
             return Err(AddResult::Seal);
         };
-        if root_id_profile(&root) != "pq" || !verify_seal(&root, key, id0, seal) {
+        if root_id_profile(&root) != "pq" || !verify_seal(&root, &key, id0, seal) {
             return Err(AddResult::Seal);
         }
     }
@@ -550,7 +598,7 @@ fn verify_token(
     let Ok(weight) = token_weight(&t.token) else {
         return Err(AddResult::Precheck(TokenError::Format));
     };
-    Ok(StoredToken {
+    let token = StoredToken {
         token_ref: r,
         root,
         biscuit,
@@ -559,7 +607,9 @@ fn verify_token(
         weight,
         groups,
         end: crate::token_end::token_end_of(&t.token),
-    })
+        root_end: crate::token_end::authority_end(&t.token),
+    };
+    Ok((token, found.fresh))
 }
 
 fn clear_peer_cache(az: &mut Authorizer, peer: &[u8]) {
@@ -579,28 +629,6 @@ pub fn remove_peer(az: &mut Authorizer, peer: &[u8]) {
     clear_peer_cache(az, peer);
 }
 
-/// Forgets revoked IDs whose entry was deleted after `until` (8.8): the token has
-/// expired by then anyway, and the list does not grow forever.
-pub fn forget_revoked(az: &mut Authorizer, ids: &[Vec<u8>]) {
-    for id in ids {
-        az.revoked.remove(id);
-    }
-    if !ids.is_empty() {
-        clear_caches(az);
-    }
-}
-
-/// Adds revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8).
-pub fn revoke(az: &mut Authorizer, ids: &[Vec<u8>]) {
-    az.revoked.extend(ids.iter().cloned());
-    let revoked = &az.revoked;
-    for list in az.peers.values_mut() {
-        list.retain(|t| !t.revocation_ids.iter().any(|id| revoked.contains(id)));
-    }
-    az.peers.retain(|_, list| !list.is_empty());
-    clear_caches(az);
-}
-
 /// At most this many tokens per peer (9.2).
 pub fn tokens_per_peer(az: &Authorizer) -> usize {
     az.limits.tokens_per_peer
@@ -615,11 +643,22 @@ pub fn token_here(
     now: i64,
 ) -> Option<(Vec<u8>, Vec<String>)> {
     let t = az.peers.get(peer)?.iter().find(|t| t.token_ref == r)?;
-    let code = |at| holder_code(az, peer, at);
-    if counted(az, peer, |q| run_within(az, t, &code, now, q)) != Outcome::Allow {
+    let code = holder_code(az, peer, now);
+    let good = counted(az, peer, |q| {
+        let mut good = rules_for(az, t, now);
+        good.retain(|_| run(az, t, &code, 0, q) == Outcome::Allow);
+        good
+    });
+    if good.is_empty() {
         return None;
     }
-    Some((t.root.clone(), scoped_groups(az, t)))
+    let mut groups: Vec<String> = Vec::new();
+    for g in good.iter().flat_map(|root| scoped_groups(t, root)) {
+        if !groups.contains(&g) {
+            groups.push(g);
+        }
+    }
+    Some((t.root.clone(), groups))
 }
 
 /// Number of tokens a peer has presented.
@@ -627,30 +666,22 @@ pub fn peer_token_count(az: &Authorizer, peer: &[u8]) -> usize {
     az.peers.get(peer).map_or(0, Vec::len)
 }
 
-/// Does a token of the peer admit it (8.10, PLANUNG RE2)? One that has ended does not. For a root with
-/// `max_days` (8.12) it has to end within these days, in the form [`token_end_of`] reads. `now` in
-/// seconds since 1970.
+/// Does a token of the peer admit it (8.10, PLANUNG RE2)? One that has ended does not, nor one of a partner
+/// without a mandate that counts (8.13), nor one that holds for longer than its root may give (8.12).
+/// `now` in seconds since 1970.
 pub fn token_admits(az: &Authorizer, peer: &[u8], now: i64) -> bool {
-    az.peers.get(peer).into_iter().flatten().any(|t| {
-        if t.end.is_some_and(|e| e <= now) {
-            return false;
-        }
-        let root = az.roots.iter().find(|r| r.id == t.root);
-        match root.and_then(|r| r.scope.as_ref()?.max_days) {
-            None => true,
-            Some(days) => {
-                let latest = now + i64::from(days) * 86_400 + MAX_DAYS_GRACE_SECS;
-                t.end.is_some_and(|e| e <= latest)
-            }
-        }
-    })
+    let mut tokens = az.peers.get(peer).into_iter().flatten();
+    tokens.any(|t| t.end.is_none_or(|e| e > now) && !rules_for(az, t, now).is_empty())
 }
 
-/// Until when an answer from these tokens may be kept: not beyond the next one that ends (8.5, PLANUNG
-/// RE3).
-fn cache_until(list: &[StoredToken], now: i64) -> i64 {
-    let ends = list.iter().filter_map(|t| t.end).filter(|e| *e > now);
-    ends.fold(now + DECISION_CACHE_SECS, i64::min)
+/// Until when an answer from these tokens may be kept: not beyond the next one that ends, or the next
+/// mandate (8.5, PLANUNG RE3, DK22).
+fn cache_until(az: &Authorizer, list: &[StoredToken], now: i64) -> i64 {
+    let mandates = az.mandates.iter().filter(|_| !list.is_empty());
+    let ends = list.iter().filter_map(|t| t.end);
+    ends.chain(mandates.map(|h| h.mandate.until as i64))
+        .filter(|e| *e > now)
+        .fold(now + DECISION_CACHE_SECS, i64::min)
 }
 
 /// A call as the authorizer sees it (8.3); `now` in seconds since 1970 (UTC).
@@ -814,35 +845,6 @@ fn run(az: &Authorizer, t: &StoredToken, code: &str, extra: u64, q: &mut Questio
     Outcome::Busy
 }
 
-/// This much longer (seconds) than `maxDays` a token may hold: the clocks of the issuer and the node
-/// differ (8.12).
-pub const MAX_DAYS_GRACE_SECS: i64 = 5 * 60;
-
-/// `run` at `now` (seconds), and for a token of a root with `maxDays` (8.12, PLANUNG MD1) once more for
-/// the time after these days: a token that still holds then is valid for too long and counts for
-/// nothing. Asking about a later time instead of reading the expiry: any form of it counts, also in an
-/// added block.
-fn run_within(
-    az: &Authorizer,
-    t: &StoredToken,
-    code: &dyn Fn(i64) -> String,
-    now: i64,
-    q: &mut Question,
-) -> Outcome {
-    let o = run(az, t, &code(now), 0, q);
-    let scope = az.roots.iter().find(|r| r.id == t.root);
-    let days = scope.and_then(|r| r.scope.as_ref()?.max_days);
-    let Some(days) = days.filter(|_| o == Outcome::Allow) else {
-        return o;
-    };
-    let later = now + i64::from(days) * 86_400 + MAX_DAYS_GRACE_SECS;
-    match run(az, t, &code(later), 0, q) {
-        Outcome::Allow => Outcome::Deny,
-        Outcome::Deny => Outcome::Allow,
-        o => o,
-    }
-}
-
 /// Runs `f`, one question about the tokens of `peer`, and counts what it cost: always if a check in
 /// it ended because of time, otherwise from `COSTLY_SHARE` of the time limit on (9.2).
 fn counted<T>(az: &Authorizer, peer: &[u8], f: impl FnOnce(&mut Question) -> T) -> T {
@@ -923,14 +925,24 @@ fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<
 
 /// What one token says about a call, inside `counted`.
 fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts, q: &mut Question) -> Outcome {
+    any_rule(az, t, c.now, |root| evaluate_as(az, root, t, c, q))
+}
+
+/// What a token says about a call, by the scope of `root`: that of its root, or that of a mandate.
+fn evaluate_as(
+    az: &Authorizer,
+    root: &AzRoot,
+    t: &StoredToken,
+    c: &CallFacts,
+    q: &mut Question,
+) -> Outcome {
     let takeover = is_takeover_method(c.method);
-    let root = az.roots.iter().find(|r| r.id == t.root);
-    let Some(root) = root.filter(|_| !takeover || az.admin_remote) else {
-        return Outcome::Deny;
-    };
-    if call_facts(az, c).is_none() {
+    if takeover && !az.admin_remote {
         return Outcome::Deny;
     }
+    let Some(facts) = call_facts(az, c) else {
+        return Outcome::Deny;
+    };
     // PLANUNG ZB1, TK1: a restricted root grants direct rights only within its prefixes and group
     // rights only outside admin.* and as access.datalog says; never the takeover methods.
     let scoped;
@@ -946,11 +958,7 @@ fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts, q: &mut Question) -
         None if takeover => STRICT_POLICIES,
         None => POLICIES,
     };
-    let code = |now| {
-        let facts = call_facts(az, &CallFacts { now, ..*c }).unwrap_or_default();
-        format!("{facts}\n{}\n{policies}", az.local)
-    };
-    run_within(az, t, &code, c.now, q)
+    run(az, t, &format!("{facts}\n{}\n{policies}", az.local), 0, q)
 }
 
 /// Decides a call (8.5). Without a token nothing is allowed.
@@ -981,7 +989,7 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
         }
     });
     // Do not cache: tokens with `arg` (8.5) and denials due to a run limit.
-    let until = cache_until(list, c.now);
+    let until = cache_until(az, list, c.now);
     if !list.iter().any(|t| t.uses_arg) && (allow || !limited) {
         if az.cache.len() >= MAX_DECISION_CACHE {
             az.cache.clear();
@@ -1026,23 +1034,26 @@ pub fn peer_groups(
     let (entries, cached) = match az.group_cache.get(peer) {
         Some((entries, until)) if now < *until => (entries.clone(), true),
         _ => {
-            let code = |at| holder_code(az, peer, at);
+            let code = holder_code(az, peer, now);
             let mut entries = Vec::new();
             let mut limited = false;
             counted(az, peer, |q| {
-                for t in az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]) {
-                    let groups = scoped_groups(az, t);
+                let list = az.peers.get(peer).into_iter().flatten();
+                for (t, root) in
+                    list.flat_map(|t| rules_for(az, t, now).into_iter().map(move |r| (t, r)))
+                {
+                    let groups = scoped_groups(t, root);
                     if groups.is_empty() {
                         continue;
                     }
-                    match run_within(az, t, &code, now, q) {
+                    match run(az, t, &code, 0, q) {
                         Outcome::Allow => entries.push((t.root.clone(), groups)),
                         Outcome::Limit | Outcome::Busy => limited = true,
                         Outcome::Deny => {}
                     }
                 }
             });
-            let until = cache_until(az.peers.get(peer).map_or(&[], Vec::as_slice), now);
+            let until = cache_until(az, az.peers.get(peer).map_or(&[], Vec::as_slice), now);
             if !limited {
                 if az.group_cache.len() >= MAX_DECISION_CACHE {
                     az.group_cache.clear();
@@ -1069,16 +1080,18 @@ pub fn peer_groups(
 /// for `peer` against the roots of this authorizer and pass the group policy with `node` = own
 /// node. Only a hint for the operator: whether a caller accepts them depends on its roots.
 pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i64) -> Vec<String> {
-    let code = |at| holder_code(az, peer, at);
+    let code = holder_code(az, peer, now);
     let mut out = std::collections::BTreeSet::new();
     for b in bundles {
-        let Ok(t) = verify_token(az, peer, b, false) else {
+        let Ok((t, _)) = verify_token(az, peer, b, None, now) else {
             continue;
         };
-        let groups = scoped_groups(az, &t);
-        let holds = |q: &mut Question| run_within(az, &t, &code, now, q);
-        if !groups.is_empty() && counted(az, peer, holds) == Outcome::Allow {
-            out.extend(groups);
+        for root in rules_for(az, &t, now) {
+            let groups = scoped_groups(&t, root);
+            let holds = |q: &mut Question| run(az, &t, &code, 0, q);
+            if !groups.is_empty() && counted(az, peer, holds) == Outcome::Allow {
+                out.extend(groups);
+            }
         }
     }
     out.into_iter().collect()

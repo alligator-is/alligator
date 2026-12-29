@@ -132,6 +132,7 @@ fn scenarios_from_the_vectors() {
                     token: unhex(t["token"].as_str().unwrap()),
                     seal: t.get("seal").map(|x| unhex(x.as_str().unwrap())),
                     root_pq_key: t.get("root_pq_key").map(|x| unhex(x.as_str().unwrap())),
+                    mandates: Vec::new(),
                 };
                 let got = add_token(&mut az, &peer(&a["peer"]), &b).code();
                 let want = s["expect"].as_str().unwrap();
@@ -326,6 +327,7 @@ fn token_grants() {
         token: t.to_vec().unwrap(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     };
     let ends = |s: i64| format!("check if time($t), $t < {};", datalog_time(start + s));
     let token = |prefix: &str, s: i64| {

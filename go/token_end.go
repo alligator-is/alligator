@@ -114,8 +114,9 @@ func onlyField(b []byte) protoField {
 	return protoField{}
 }
 
-// tokenAdmits: does a token of the peer admit it (8.10, PLANUNG RE2)? One that has ended does not. For a
-// root with MaxDays (8.12) it has to end within these days, in the form TokenEndOf reads.
+// tokenAdmits: does a token of the peer admit it (8.10, PLANUNG RE2)? One that has ended does not, nor one
+// of a partner without a mandate that counts (8.13), nor one that holds for longer than its root may give
+// (8.12).
 func tokenAdmits(az *Authorizer, peer []byte, now time.Time) bool {
 	az.mu.Lock()
 	defer az.mu.Unlock()
@@ -123,21 +124,30 @@ func tokenAdmits(az *Authorizer, peer []byte, now time.Time) bool {
 		if t.ends && t.end <= now.Unix() {
 			continue
 		}
-		s := t.root.scope
-		if s == nil || s.MaxDays == 0 || (t.ends && t.end <= now.Add(time.Duration(s.MaxDays)*24*time.Hour+MaxDaysGrace).Unix()) {
+		if len(az.rulesFor(t, now)) > 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// cacheUntil: until when an answer from these tokens may be kept, not beyond the next one that ends (8.5,
-// PLANUNG RE3).
-func cacheUntil(list []*storedToken, now time.Time) time.Time {
+// cacheUntil: until when an answer from these tokens may be kept, not beyond the next one that ends, or
+// the next mandate (8.5, PLANUNG RE3, DK22).
+func (az *Authorizer) cacheUntil(list []*storedToken, now time.Time) time.Time {
 	until := now.Add(DecisionCache)
-	for _, t := range list {
-		if end := time.Unix(t.end, 0); t.ends && end.After(now) && end.Before(until) {
+	ends := func(s int64) {
+		if end := time.Unix(s, 0); end.After(now) && end.Before(until) {
 			until = end
+		}
+	}
+	for _, t := range list {
+		if t.ends {
+			ends(t.end)
+		}
+	}
+	if len(list) > 0 {
+		for _, h := range az.mandates {
+			ends(int64(h.Until))
 		}
 	}
 	return until

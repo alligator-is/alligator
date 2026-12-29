@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.203)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.204)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2599,7 +2599,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | ID | Name          | kind | Argumente                   | Ergebnis                         | Berechtigung |
 |----|---------------|------|-----------------------------|----------------------------------|--------------|
 | 0  | `$manifest`   | 0    | `[]`                        | bstr: Manifest-Bytes             | immer¹       |
-| 1  | `$token`      | 0    | `[token-ref]`               | `[token-bytes, ? seal, ? root-pq-key]` (Abschnitt 8.11) | wer es sehen darf (8.7, seit 0.175) |
+| 1  | `$token`      | 0    | `[token-ref]`               | `[token-bytes, ? seal, ? root-pq-key, ? mandates]` (Abschnitte 8.11, 8.13; `mandates` seit 0.204) | wer es sehen darf (8.7, seit 0.175) |
 | 2  | `$lookup`     | 0    | `[peer-id]`                 | `[* address-record]`             | wie Anwendungsmethoden (Abschnitt 8) |
 | 3  | `$revocations`| 2    | `[root-id, since: uint]` | Items: Einträge mit `seq > since`, aufsteigend; Ergebnis: höchste `seq`, `null` bei unbekanntem Root (8.8) | immer¹ (mit Rate-Limit) |
 | 4  | `$describe`   | 0    | `[? sprache: tstr]` (`sprache` seit 0.146) | Map: Name → Beschreibung (7.2)   | immer¹       |
@@ -3128,7 +3128,7 @@ spätere Version geplant.
   Signaturen erst danach prüfen (Vorprüfung in 8.2, Grenzen in Abschnitt 9.2).
 - Beim Vorlegen prüft der Authorizer in dieser Reihenfolge: Vorprüfung (8.2), schon
   vorhanden (gleiche `token-ref`), Zahl der Tokens des Peers (9.2), Signatur eines
-  vertrauenswürdigen Roots, noch einmal schon vorhanden (seit 0.161: dieselben Revocation-IDs aller
+  vertrauenswürdigen Roots oder eines Partners mit Vollmacht (8.13), noch einmal schon vorhanden (seit 0.161: dieselben Revocation-IDs aller
   Blöcke in derselben Reihenfolge, 8.8; dieselben Blöcke lassen sich mit anderen Bytes schreiben), Widerruf (8.8), im Profil `pq` das Siegel (8.11), zuletzt
   ob `holder` im Authority-Block die Peer-ID des Vorlegenden enthält. Ein Token eines
   anderen Peers zählt nicht (es belegt keinen Platz und lässt nicht zu). Den Holder
@@ -3139,9 +3139,11 @@ spätere Version geplant.
   ein einzelnes Token (`ERROR 404`, falscher Hash, abgelehnt), zählt nur dieses nicht.
 - Gespeichert werden nur Tokens, die alle Prüfungen beim Vorlegen bestanden haben. Der
   Speicher ist nicht vertrauenswürdig: Ein Token aus dem Speicher wird bei jedem
-  Vorlegen wieder vollständig geprüft (Root, Widerruf, Siegel, Holder). Format auf der
+  Vorlegen wieder vollständig geprüft (Root, Vollmacht, Widerruf, Siegel, Holder). Format auf der
   Platte in 11.4. Token- und Manifest-Cache haben eine feste Obergrenze und
   verdrängen die am längsten nicht benutzten Einträge (Abschnitt 9.2).
+- Zählt für ein gespeichertes Token keine Vollmacht mehr (`mandate` oder `root`), holt der Knoten es noch einmal beim Peer: Der
+  hat vielleicht eine neuere (seit 0.204, 8.13).
 
 ### 8.8 Widerruf
 
@@ -3174,7 +3176,8 @@ spätere Version geplant.
   Revocation-ID geht in den Authorizer), `known` (schon vorhanden), `conflict` (seit 0.200, PLANUNG RE5: Die `seq` ist
   schon für eine andere Revocation-ID vorhanden; der Eintrag wird nicht gespeichert, siehe 11.3), `expired`
   (`until` vorbei: nicht gespeichert, hebt aber die höchste bekannte `seq`), `root` (Root
-  nicht konfiguriert), `invalid`.
+  nicht konfiguriert, auch kein Partner mit Vollmacht), `full` (seit 0.204: Von einem Partner sind schon so viele da, wie der
+  Knoten höchstens behält, 8.13; der Eintrag bleibt unbekannt und kommt später noch einmal), `invalid`.
 - `until` ist der späteste Ablauf des widerrufenen Tokens (Unix-Zeit in Sekunden). Danach
   ist das Token ohnehin ungültig, und jeder Knoten SOLL den Eintrag löschen (13.3). So
   wächst die Liste nicht für immer. Der Root MUSS `until` mindestens auf den Ablauf des
@@ -3191,6 +3194,10 @@ spätere Version geplant.
   `admin.revocations.put`), bleibt die lückenlose `seq` bei 5, bis 6 da ist.
 - Enthält ein Token eine widerrufene ID, ist es ungültig. Ein Widerruf eines späteren
   Attenuation-Blocks trifft nur die eingeschränkte Kopie.
+- **Wessen Widerruf zählt** (seit 0.204, PLANUNG DK23): Die Liste eines Roots trifft die Tokens und Vollmachten (8.13), die er
+  selbst unterschrieben hat. Die Liste eines Roots ohne Bereich (8.12) trifft alles, auch die Tokens anderer Roots und Partner. Der
+  Knoten merkt sich darum zu jeder ID, wer sie widerrufen hat. Bekommt ein Root einen Bereich oder verliert er ihn, gilt das sofort
+  auch für seine Widerrufe. Was eine Anwendung selbst widerruft, ohne signierten Eintrag, trifft alles.
 - Ein Widerruf gilt ab dem nächsten Aufruf.
 - **Laufende Streams** (seit 0.200, PLANUNG RE1): Solange ein Stream einer Methode der Anwendung oder des Knotens läuft
   (`admin.*`, `node.*`, auch ohne eigenes Recht), prüft der Knoten nach, ob der Aufrufer sie noch aufrufen dürfte. Er sieht
@@ -3210,7 +3217,7 @@ spätere Version geplant.
   Ergebnis die höchste bekannte `seq`. Kennt der Knoten den Root nicht, antwortet er
   ohne Items mit `null` (nicht 404, die Methode gibt es). Daran sieht der Fragende,
   dass er einen anderen Peer fragen muss.
-- Ein Knoten SOLL für jeden konfigurierten Root mindestens alle 15 min neue Einträge
+- Ein Knoten SOLL für jeden konfigurierten Root und jeden Partner mit Vollmacht (8.13) mindestens alle 15 min neue Einträge
   bei einem Peer abfragen, der diesen Root ebenfalls kennt, und sie an Peers
   weitergeben, die danach fragen. Das Intervall gilt **pro Root, nicht pro
   Verbindung**: Ist die letzte Abfrage über irgendeine Verbindung jünger, fragt er
@@ -3296,7 +3303,8 @@ Beschreibungen ausspähen kann.
   wenn in derselben Prüfung noch andere Bedingungen stehen. Ab dieser Sekunde ist das Token zu Ende, denn eine seiner
   Prüfungen schlägt sicher fehl. Eine Prüfung mit mehreren Möglichkeiten (`or`) und jede andere Form zählt hier nicht; so ein
   Token lässt weiter zu, und seinen Ablauf prüft der Authorizer bei jedem Aufruf. Gibt der Bereich des Roots eine
-  Höchstdauer vor (8.12), lässt ein Token nur zu, wenn sein Ende auf diese Art lesbar ist und in dieser Zeit liegt.
+  Höchstdauer vor (8.12), lässt ein Token nur zu, wenn das Ende aus seinem Authority-Block auf diese Art lesbar ist und in dieser
+  Zeit liegt.
 - Mit der ersten gültigen Transport-Nachricht des Peers holt der Knoten unbekannte
   Tokens mit `$token`. Damit gilt die Sendesperre des Responders (Abschnitt 4). Sind
   alle Tokens im Cache, ist die Zulassung sofort entschieden und kostet nichts.
@@ -3384,7 +3392,7 @@ eigene Peer-ID ausstellen. Deshalb sind Roots im Profil `pq` hybrid.
   Block mit derselben Signatur zu bauen, hieße, SHA-512 (reduziert auf 252 Bit) zu
   brechen. Das schafft auch ein Quantencomputer nicht. Weil die Signatur ein festes Feld
   ist, hängt das Siegel nicht davon ab, wie eine Bibliothek das Token serialisiert.
-- `$token` liefert `[token-bytes, seal, root-pq-key]`. `root-pq-key` ist der öffentliche
+- `$token` liefert `[token-bytes, seal, root-pq-key]`, bei einem Token eines Partners dahinter die Vollmachten (8.13). `root-pq-key` ist der öffentliche
   ML-DSA-65-Schlüssel des Roots (1952 Byte); der Empfänger prüft ihn gegen den Hash in
   der Root-ID und speichert ihn.
 - Ein Authorizer im Profil `pq` MUSS für jedes Token ein gültiges Siegel verlangen.
@@ -3436,10 +3444,10 @@ Einladungs-Root und die Roots eigener Geräte, 2) vereinheitlicht (PLANUNG ZB1).
 - **Höchstdauer** (`maxDays`, 1 bis 365, freiwillig; seit 0.194, PLANUNG MD1): Ein Token dieses Roots zählt nur, wenn es in
   höchstens so vielen Tagen endet; 5 min mehr sind erlaubt, weil Uhren verschieden gehen. Ein Token ohne Ablauf zählt nie,
   eines mit späterem Ablauf erst in seinen letzten `maxDays` Tagen. Der Knoten kürzt nichts: Das Token gilt ganz oder gar nicht.
-  Er liest den Ablauf nicht aus dem Text, sondern wertet das Token ein zweites Mal aus, mit `time` = jetzt + `maxDays` + 5 min
-  und sonst denselben Facts. Erlaubt es den Aufruf auch dann, gilt es zu lange. So zählt jede Form eines Ablaufs, auch einer, den
-  der Inhaber mit einem eigenen Block angefügt hat (8.6). Das gilt für Aufrufe und für Gruppen (12.5). Bei der Zulassung (8.10)
-  zählt das Ende, das der Knoten direkt aus dem Token liest.
+  Es zählt nur der Ablauf, den der Root selbst unterschrieben hat (seit 0.204): das Ende, das der Knoten wie in 8.10 direkt aus dem
+  Token liest, hier aber allein aus dem Authority-Block. Eine andere Form eines Ablaufs zählt wie keiner. Ein Block, den der Inhaber
+  angefügt hat (8.6), zählt nicht: Aus einem Token für ein Jahr könnte er sich sonst jeden Tag eine neue Kopie für ein paar Tage
+  machen. Das gilt für Aufrufe, für Gruppen (12.5) und für die Zulassung (8.10).
   Es hilft, wenn der Aussteller Tokens länger ausstellt, als dem Knoten lieb ist: Wer bei ihm ausscheidet, kommt nach höchstens
   `maxDays` Tagen nicht mehr herein, auch ohne Widerruf. Gegen einen Aussteller, der täuschen will, hilft es nicht: Er kann Tokens
   im Voraus ausstellen, die erst später beginnen.
@@ -3503,12 +3511,12 @@ es keine Zone, mit `group("org:partner")` bekommt es die Rechte, die `access.dat
 `org:partner` gibt, außer `admin.*`; keines der beiden erreicht `admin.roots.*` oder
 `admin.config.set`.
 
-### 8.13 Vollmacht für einen Partner (seit 0.203)
+### 8.13 Vollmacht für einen Partner (Form seit 0.203, im Knoten seit 0.204)
 
 Ein Root KANN einem anderen Root, dem **Partner**, eine **Vollmacht** geben: Tokens des Partners gelten dann auf jedem
 Knoten, der dem Aussteller vertraut, in einem festen Bereich und bis zu einem festen Tag. Kein Knoten braucht dafür einen
 Eintrag in `roots`. Der Partner stellt gewöhnliche Tokens aus (8.3); eine Vollmacht weitergeben kann er nicht, es gibt nur
-diese eine Stufe (PLANUNG DK2 bis DK19).
+diese eine Stufe (PLANUNG DK2 bis DK27).
 
 ```
 mandate = [1, issuer: root-id, partner: root-id, scope, from: uint, until: uint, nonce: bstr .size 16]
@@ -3530,6 +3538,21 @@ scope   = [prefixes: [* name], groups: [* name], maxDays: uint]
 - **Was sie bewirkt**: Steht der Root eines Tokens in `roots`, zählt nur dieser Eintrag. Sonst gilt das Token wie eines
   von einem Root mit dem Bereich der Vollmacht (8.12), mit denselben Regeln im Code. Gelten mehrere Vollmachten für den
   Partner, zählt jede für sich: Ein Aufruf ist erlaubt, wenn eine ihn erlaubt. Die Bereiche werden nicht gemischt.
+- **Weg zum Knoten** (seit 0.204): Der Holder legt sie mit seinem Token vor. Das Bündel aus `$token`, `tokens/`, `held/` und der
+  Textform (11.2) endet dann mit einer Liste von 1 bis 4 Vollmachten, je mit dem ML-DSA-65-Schlüssel des Ausstellers:
+
+  ```
+  [token-bytes, ? seal, ? root-pq-key, ? mandates]
+  mandates = [1*4 [mandate: bstr, ? issuer-pq-key: bstr]]
+  ```
+
+  Die `token-ref` geht weiter nur über `token-bytes`; dasselbe Token kann also mit einer neueren Vollmacht wiederkommen (8.7).
+- **Aufnehmen**: nur zusammen mit einem Token, das dieser Partner unterschrieben hat und das alle Prüfungen aus 8.7 besteht, auch
+  Siegel und Holder. Zählt von den mitgebrachten und den schon bekannten Vollmachten keine, ist das Ergebnis `mandate` (Audit-Log, 9.3);
+  ohne mitgebrachte bleibt es `root`. Von da an kennt der Knoten sie, auch für andere Tokens dieses Partners. Er merkt sie sich nur im
+  Speicher: Nach einem Neustart kommt sie mit dem nächsten Bündel wieder, auch aus `tokens/`, und wird ganz geprüft.
+- **Ohne Vollmacht**: Ein vorgelegtes Token, für das keine mehr zählt, erlaubt nichts, lässt nicht zu (8.10) und belegt keinen Platz
+  (9.2).
 - **Reihenfolge**: Größe, Form, Aussteller, Zeit und Widerruf prüft der Knoten vor den Signaturen.
 - **Schlüssel des Ausstellers**: Im Profil `pq` geht der ML-DSA-65-Schlüssel des Ausstellers mit der Vollmacht mit, denn
   der Knoten kennt ihn vielleicht noch nicht (8.11). Er MUSS zum Hash in der Root-ID passen.
@@ -3538,8 +3561,15 @@ scope   = [prefixes: [* name], groups: [* name], maxDays: uint]
   zählen nicht mit und werden gelöscht.
 - **Widerruf**: Der Aussteller widerruft die Kennung in seiner Liste wie ein Token (8.8), mit `until` der Vollmacht. Damit
   enden alle Tokens des Partners, die keine andere Vollmacht haben; laufende Streams wie dort.
+- **Widerrufe des Partners** (seit 0.204): Der Partner widerruft seine Tokens in seiner eigenen Liste, und sie trifft nur diese (8.8).
+  Mit der ersten Vollmacht, die zählt, nimmt der Knoten seinen Root in den Widerrufs-Speicher auf: Er liest dessen Datei in
+  `revocations/` (11.4) und fragt sofort nach neuen Einträgen. Zählt keine mehr, vergisst er sie wieder; die Datei bleibt. Er behält
+  höchstens 10 000 Einträge je Partner, damit eine fremde Liste ihn nicht füllt; weitere weist er mit `full` ab.
+- **Was ein Partner nie ist**: ein Root aus `roots`. Er zählt nicht für das Weitergeben des Netzschlüssels durch einen Admin (2.6),
+  stellt keine Vollmacht aus und gehört zu keiner Liste in `trustGroupsFrom` (12.5), die ihn nicht nennt.
 - **Datenschutz**: Wer die Vollmacht sieht, sieht den Bereich. Namen von Personen gehören nicht hinein.
-- **Ältere Knoten** kennen den Root des Partners nicht und lehnen seine Tokens ab wie bisher.
+- **Ältere Knoten** kennen den Root des Partners nicht und lehnen seine Tokens ab wie bisher; ein Bündel mit Vollmachten können sie
+  nicht lesen.
 
 ## 9. Sicherheit
 
@@ -3606,12 +3636,14 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | schnelle Daten (5.7, seit 0.187) | Frame 1024 Byte; je Aufruf wartet beim Sender ein Item, mit `queue` bis 256 (seit 0.201), beim Empfänger 16 oder so viele wie `queue`, wenn das mehr ist; je Verbindung beim Sender zusammen 1 MiB, beim Empfänger das Byte-Budget (seit 0.201); 32 wartende `NOTIFY`s; Zähler der letzten 1024 Datagramme; 1024 Einträge in `$fast` | größerer Frame: lokaler Fehler; sonst verfällt das älteste. Methoden darüber gelten als zuverlässig |
 | Schritte einer Prüfung gegen ein Schema (7.2, seit 0.171) | 1 000 000 | Verstoß `work` |
 | Tokens pro Peer | 8 | weitere ignorieren |
+| Vollmachten (8.13, seit 0.204) | 4 je Partner und Token, 64 zusammen, je 16 KiB | weitere ignorieren |
 | Größe eines Tokens | 4 KB | Token ignorieren |
 | Blöcke pro Token | 8 | Token ignorieren |
 | Datalog-Auswertung | 1000 Facts aus den Tokens, 100 Iterationen, 5 ms (immer ausdrücklich setzen, die Standardwerte der Bibliotheken unterscheiden sich) | Token gewährt für diesen Aufruf keine Rechte; nicht zwischenspeichern (8.5). Die Zeit ist Wanduhr-Zeit und reicht unter Last nicht immer: Endet die Auswertung wegen der Zeit, SOLL der Knoten sie einmal wiederholen; dauert sie wieder zu lange, gilt sie als zu lange geprüft: `ERROR 429` `busy` (8.5, seit 0.150) |
 | Schritte einer Auswertung, wenn die Bibliothek die Zeit nur zwischen den Regeln misst (seit 0.150) | 10 000 je ms der Zeitgrenze, geteilt durch das Gewicht des Tokens (unten) | wie zu lange geprüft, ohne Wiederholung |
 | zu lange Prüfungen pro Peer (seit 0.150) | 8 pro Sekunde (festes Fenster ab der ersten) und zusammen höchstens ein Viertel der Zeit (seit 0.151): Haben sie 250 ms gedauert, beginnt keine mehr, und das Fenster ist viermal so lang wie ihre Dauer, mindestens 1 s. Zu dieser Dauer zählt seit 0.161 auch jede Entscheidung, die mindestens ein Fünftel der Zeitgrenze (1 ms) dauert, über alle Tokens des Peers | bis zum Ende des Fensters keine neue Auswertung für diesen Peer: jede gilt als zu lange geprüft. Gespeicherte Entscheidungen gelten weiter |
 | Token-Cache | 10 000 Einträge | am längsten nicht benutzten verdrängen |
+| Widerrufe je Partner (8.13, seit 0.204) | 10 000 | Eintrag nicht aufnehmen (`full`) |
 | Einträge pro Abfrage von `$revocations` (8.8) | 10 000 | Abfrage abbrechen, beim nächsten Intervall weiter |
 | Dauer einer Abfrage von `$revocations`, je Root (8.8, seit 0.161) | 30 s | Abfrage abbrechen, eine andere Verbindung fragen |
 | Manifest-Cache | 1 000 Einträge und 8 MB, je Methode 64 Byte und ihr Name (seit 0.184) | am längsten nicht benutzten verdrängen |
@@ -4336,7 +4368,7 @@ geprüft wird die ganze `node.json` danach (11.4).
 Damit ein Token per Datei, Chat oder QR-Code zum Holder kommt:
 
 ```
-token-text = "alt1" ‖ base32(CBOR [token-bytes, ? seal, ? root-pq-key])
+token-text = "alt1" ‖ base32(CBOR [token-bytes, ? seal, ? root-pq-key, ? mandates])
 ```
 
 base32 wie bei der Peer-ID (RFC 4648, klein, ohne Padding; beim Lesen ist Groß- und
@@ -4515,7 +4547,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 - **Token-Speicher** (SOLL, 8.7): Vorgelegte Tokens liegen im Unterordner `tokens/`
   neben `node.json`, eine Datei pro Token. Name: `token-ref` als 32 kleine
   Hex-Zeichen. Inhalt: das CBOR der Antwort von `$token`
-  (`[token-bytes, ? seal, ? root-pq-key]`). Geschrieben wird über eine temporäre
+  (`[token-bytes, ? seal, ? root-pq-key, ? mandates]`). Geschrieben wird über eine temporäre
   Datei und Umbenennen. Beim Lesen MUSS der Knoten den Hash prüfen und einen Eintrag,
   der nicht passt, löschen. Obergrenze wie der Token-Cache (9.2); verdrängt wird nach
   der letzten Benutzung, beim Start nach der Änderungszeit der Dateien.
@@ -4595,7 +4627,7 @@ bleibt die Prüfung nach diesem Abschnitt.
   laden (8.8) und die Revocation-IDs in den Authorizer übernehmen; dann `tokens/` und
   `held/`.
   Dateien in `revocations/` zu einem Root, der nicht mehr in `roots` steht, bleiben
-  liegen, werden aber nicht geladen (falls der Root zurückkommt); gelöscht werden sie
+  liegen, werden aber nicht geladen (falls der Root zurückkommt; die eines Partners erst mit seiner Vollmacht, 8.13); gelöscht werden sie
   nach `until` wie alle Einträge.
 - **ML-DSA-Schlüssel der Roots** (Profil `pq`): `roots` enthält nur Root-IDs. Den
   öffentlichen ML-DSA-65-Schlüssel (`root-pq-key`, 8.11) übernimmt ein Knoten aus dem
@@ -7526,6 +7558,8 @@ Noch offen:
 - Vollmacht (`vectors/mandate.json`, erstellt; seit 0.203): 49 Fälle in beiden Profilen (5 gültig, 44 ungültig: Form, Bereich,
   Zeiten, Codierung, `external_aad`, fremde Schlüssel), je mit dem Ergebnis vor der Prüfung der Signaturen (8.13), und wann
   eine Vollmacht gilt.
+- Vollmacht im Knoten (`vectors/partner.json`, erstellt; seit 0.204): 16 Formen des Bündels und 14 Abläufe aus Vorlegen, Aufrufen,
+  Gruppen, Zulassung und Widerrufen, in beiden Profilen, mit der Zeit jedes Schritts (8.7, 8.8, 8.13).
 - Konfiguration (`vectors/config.json`, erstellt): 24 Fälle für `node.json` mit
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
@@ -7691,7 +7725,10 @@ ticket-payload = [peer-id, [0*16 multiaddr], ? static-ek: kem-ek]   ; Text: "alg
 invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uint, flags: uint, ? net: tstr .size (1..256)]
                  ; Text: "ali1" ‖ base32(cbor), deterministisch, ≤ 1 KB, erzeugt ≤ 400 Zeichen; expires, flags ≤ 2^53−1 (2)
 
-token-result = [token: bstr, ? seal: bstr .size 3309, ? root-pq-key: bstr .size 1952]   ; $token
+token-result = [token: bstr, ? seal: bstr .size 3309, ? root-pq-key: bstr .size 1952, ? mandates]   ; $token
+mandates     = [1*4 [mandate: bstr, ? issuer-pq-key: bstr .size 1952]]   ; 8.13, seit 0.204
+mandate-payload = [1, issuer: root-id, partner: root-id, [prefixes: [* tstr], groups: [* tstr], maxDays: 1..30],
+                   from: uint, until: uint, nonce: bstr .size 16]   ; signiert wie ein Widerruf, external_aad "alligator/2 mandate" (8.13)
 invite-args   = [code: bstr .size 16, ? back: [root-id, token-result]]   ; $invite (7.1), seit 0.84; back seit 0.85
 invite-result = [root-id, token-result, ? devices: [+ peer-id]]   ; $invite; devices seit 0.94
 invite-renew-args   = [? token-ref]                           ; node.invite.renew (2), seit 0.86
@@ -7808,7 +7845,7 @@ privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-e
                   "revocations": uint,
                   ? "dht": [? {"address": tstr, "seen": uint}],     ; nur mit dht, seit 0.128
                   ? "dht-verify": [? {"until": uint / null, "failed": [* tstr]}]}   ; nur mit dht, seit 0.130; ms
-token-bundle   = [token-bytes: bstr, ? seal: bstr, ? root-pq-key: bstr]   ; wie $token
+token-bundle   = [token-bytes: bstr, ? seal: bstr, ? root-pq-key: bstr, ? mandates]   ; wie $token
 privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint,   ; "invites" seit 0.84
                               "records": 0..1, "attempts": 0..1,    ; seit 0.130
                               ? "dht": 0..1},                       ; nur mit dht, seit 0.128

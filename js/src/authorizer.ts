@@ -9,7 +9,7 @@
  * unless a token uses `arg`.
  */
 import { blake2s } from "@noble/hashes/blake2.js";
-import { type BiscuitLib, loadBiscuit, tokenEndOf, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols, tokenWeight } from "./biscuit.ts";
+import { authorityEnd, type BiscuitLib, loadBiscuit, tokenEndOf, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols, tokenWeight } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { monotonicNow } from "./clock.ts";
@@ -120,12 +120,14 @@ export const MAX_ARG_FACTS = 16;
 /** Longest string taken over as an `arg` fact (bytes UTF-8). */
 export const MAX_ARG_STRING = 1024;
 
+import { entriesFor, EVERYBODY, findPartner, type FoundPartner, type HeldMandate, isRevoked, rulesFor, takeMandates } from "./authorizer-partner.ts";
 import { tokenRef, type TokenBundle } from "./token.ts";
-export type { TokenBundle } from "./token.ts";
-export { tokenRef } from "./token.ts";
+export type { BundleMandate, TokenBundle } from "./token.ts";
+export { MAX_BUNDLE_MANDATES, tokenRef } from "./token.ts";
+export { MAX_MANDATES, MAX_PARTNER_MANDATES } from "./authorizer-partner.ts";
 
 /** A trusted root; `scope` only for a restricted root (PLANUNG BR1–BR5, ZB1). */
-type Root = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; scope?: RootScope };
+export type TrustedRoot = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; scope?: RootScope };
 
 type StoredToken = {
 	ref: string;
@@ -137,6 +139,8 @@ type StoredToken = {
 	weight: number;
 	/** Group facts of the authority block (PLANUNG GZ3); valid only after evaluation. */
 	groups: string[];
+	/** What its root has signed about that ({@link authorityEnd}): no other block counts for `maxDays` (8.12). */
+	rootEnd?: number;
 	/** Unix second from which on it holds no more ({@link tokenEndOf}). */
 	end: number | undefined;
 };
@@ -152,14 +156,17 @@ export type Authorizer = {
 	b: BiscuitLib;
 	profile: Profile;
 	node: Uint8Array;
-	roots: Root[];
+	roots: TrustedRoot[];
 	local: string;
 	/** The same facts by group, for roots with a scope (8.12). */
 	rights: Map<string, GroupRights>;
 	/** Number of local facts; they do not count against `limits.facts` (9.2). */
 	localFacts: number;
 	limits: AuthorizerLimits;
-	revoked: Set<string>;
+	/** Revoked IDs (hex), each with the roots (hex) that have revoked it (PLANUNG DK23). */
+	revoked: Map<string, Set<string>>;
+	/** Mandates that came along with tokens (8.13). */
+	mandates: HeldMandate[];
 	peers: Map<string, StoredToken[]>;
 	cache: Map<string, { allow: boolean; until: number }>;
 	/** Groups per peer, 60 s like decisions (PLANUNG GZ5). */
@@ -193,7 +200,7 @@ export type AuthorizerOptions = {
 };
 
 /** Result of `addToken`: `ok` or the reason for rejection. */
-export type AddResult = "ok" | "duplicate" | "precheck:size" | "precheck:blocks" | "precheck:version" | "precheck:format" | "root" | "seal" | "revoked" | "holder" | "limit";
+export type AddResult = "ok" | "duplicate" | "precheck:size" | "precheck:blocks" | "precheck:version" | "precheck:format" | "root" | "mandate" | "seal" | "revoked" | "holder" | "limit";
 
 /**
  * Creates an authorizer. Loads `biscuit-wasm` and evaluates a probe token once,
@@ -201,7 +208,7 @@ export type AddResult = "ok" | "duplicate" | "precheck:size" | "precheck:blocks"
  */
 export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer> {
 	const b = await loadBiscuit();
-	const roots: Root[] = o.roots.map((id) => ({ id: id.slice(), key: b.PublicKey.fromBytes(rootIdEd25519(id), b.SignatureAlgorithm.Ed25519) }));
+	const roots: TrustedRoot[] = o.roots.map((id) => ({ id: id.slice(), key: b.PublicKey.fromBytes(rootIdEd25519(id), b.SignatureAlgorithm.Ed25519) }));
 	const az: Authorizer = {
 		b,
 		profile: o.profile,
@@ -211,7 +218,8 @@ export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer
 		rights: groupRights(o.access ?? []),
 		localFacts: (o.access ?? []).length,
 		limits: { ...DEFAULT_AUTHORIZER_LIMITS, ...o.limits },
-		revoked: new Set((o.revoked ?? []).map(toHex)),
+		revoked: new Map((o.revoked ?? []).map((id) => [toHex(id), new Set([EVERYBODY])])),
+		mandates: [],
 		peers: new Map(),
 		cache: new Map(),
 		groupCache: new Map(),
@@ -249,9 +257,9 @@ export function addOwnRoot(az: Authorizer, seed: Uint8Array): Uint8Array {
 	return own.rootId.slice();
 }
 
-/** ML-DSA-65 key of a root, if known (own root, configured or from the first valid token, 8.11). */
+/** ML-DSA-65 key of a root or partner, if known (own root, configured or from the first valid token, 8.11). */
 export function rootPqKeyOf(az: Authorizer, id: Uint8Array): Uint8Array | undefined {
-	return az.roots.find((r) => equalBytes(r.id, id))?.pqKey?.slice();
+	return [...az.roots, ...az.mandates.map((h) => h.root)].find((r) => r.pqKey && equalBytes(r.id, id))?.pqKey?.slice();
 }
 
 /** Sets the ML-DSA-65 key of a known root (e.g. from `roots/<root-id>.pq`); `false` if the root is missing or the key does not match the hash. */
@@ -276,7 +284,7 @@ export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array): boo
 		return false;
 	}
 	az.roots.push({ id: id.slice(), key, ...(pqKey ? { pqKey: pqKey.slice() } : {}) });
-	clearCaches(az);
+	dropRevoked(az); // those of a partner may count for more now
 	return true;
 }
 
@@ -289,7 +297,7 @@ export function setRootScope(az: Authorizer, id: Uint8Array, scope: RootScope | 
 	if (!r) return false;
 	if (scope) r.scope = copyScope(scope);
 	else delete r.scope;
-	clearCaches(az);
+	dropRevoked(az); // its revocations may count for more now
 	return true;
 }
 
@@ -301,14 +309,9 @@ export function rootScopeOf(az: Authorizer, id: Uint8Array): RootScope | null {
 
 const copyScope = (s: RootScope): RootScope => ({ ...s, prefixes: [...s.prefixes], groups: [...s.groups] });
 
-/** The root that signed a stored token. */
-function rootOf(az: Authorizer, id: Uint8Array): Root | undefined {
-	return az.roots.find((x) => equalBytes(x.id, id));
-}
-
-/** Groups of a token that count (PLANUNG BR9): with a restricted root only those in its scope. */
-function scopedGroups(az: Authorizer, st: StoredToken): string[] {
-	const scope = rootOf(az, st.root)?.scope;
+/** Groups of a token that count (PLANUNG BR9): with a restricted root or a partner only those in its scope. */
+function scopedGroups(st: StoredToken, root: TrustedRoot): string[] {
+	const { scope } = root;
 	return scope ? st.groups.filter((g) => scope.groups.includes(g)) : st.groups;
 }
 
@@ -331,13 +334,15 @@ export function setAccess(az: Authorizer, facts: AccessFact[]): void {
 	clearCaches(az);
 }
 
-/** Checks a presented token and stores it for the peer (8.2, 8.7, 8.8, 8.11). */
-export function addToken(az: Authorizer, peer: Uint8Array, t: TokenBundle): AddResult {
+/** Checks a presented token and stores it for the peer (8.2, 8.7, 8.8, 8.11), with the mandates it brings (8.13). */
+export function addToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, nowMs = Date.now()): AddResult {
 	const p = toHex(peer);
-	const list = az.peers.get(p) ?? [];
-	const r = verifyToken(az, peer, t, list);
+	// One whose mandates are over takes no slot, and it may come again with a new one (8.13).
+	const list = (az.peers.get(p) ?? []).filter((x) => entriesFor(az, x.root, nowMs).length > 0);
+	const r = verifyToken(az, peer, t, list, nowMs);
 	if (typeof r === "string") return r;
-	list.push(r);
+	if (r.fresh.length) takeMandates(az, r.fresh, nowMs);
+	list.push(r.token);
 	az.peers.set(p, list);
 	clearPeerCache(az, p);
 	return "ok";
@@ -345,11 +350,14 @@ export function addToken(az: Authorizer, peer: Uint8Array, t: TokenBundle): AddR
 
 /** Checks a token like {@link addToken} without storing it (admin.tokens.put with the own peer ID). */
 export function checkToken(az: Authorizer, peer: Uint8Array, t: TokenBundle): AddResult {
-	const r = verifyToken(az, peer, t, []);
+	const r = verifyToken(az, peer, t, [], Date.now());
 	return typeof r === "string" ? r : "ok";
 }
 
-function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: StoredToken[]): StoredToken | AddResult {
+/** A token that passed every check, and the mandates that came along and are new. */
+type Verified = { token: StoredToken; fresh: HeldMandate[] };
+
+function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: StoredToken[], nowMs: number): Verified | AddResult {
 	try {
 		tokenPrecheck(t.token, { maxSize: az.limits.tokenSize, maxBlocks: az.limits.tokenBlocks });
 	} catch (e) {
@@ -359,31 +367,39 @@ function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: Sto
 	const ref = toHex(tokenRef(t.token));
 	if (list.some((x) => x.ref === ref)) return "duplicate";
 	if (list.length >= az.limits.tokensPerPeer) return "limit";
-	let found: { root: Root; biscuit: unknown } | undefined;
-	for (const root of az.roots) {
+	const open = (key: unknown): unknown => {
 		try {
-			found = { root, biscuit: az.b.Biscuit.fromBytes(t.token, root.key) };
-			break;
+			return az.b.Biscuit.fromBytes(t.token, key);
 		} catch {
-			// next root
+			return undefined; // signed by another root
 		}
+	};
+	let found: FoundPartner | undefined;
+	for (const root of az.roots) {
+		const biscuit = open(root.key);
+		if (biscuit === undefined) continue;
+		found = { root, biscuit, fresh: [] };
+		break;
 	}
-	if (!found) return "root";
+	found ??= findPartner(az, t, open, nowMs);
+	if (!found) return t.mandates ? "mandate" : "root";
 	const ids = revocationIds(found.biscuit as { getRevocationIdentifiers(): unknown[] });
 	// The same blocks can be written with other bytes, and so with another ref (8.7, PLANUNG TK6).
 	const same = ids.map(toHex).join();
 	if (list.some((x) => x.revocationIds.join() === same)) return "duplicate";
-	if (ids.some((id) => az.revoked.has(toHex(id)))) return "revoked";
+	const owner = found.root.id;
+	if (ids.some((id) => isRevoked(az, toHex(id), owner))) return "revoked";
 	if (az.profile === "pq") {
 		const root = found.root;
 		if (rootIdProfile(root.id) !== "pq" || !t.seal) return "seal";
-		const key = t.rootPqKey ?? root.pqKey;
+		const key = t.rootPqKey ?? rootPqKeyOf(az, root.id);
 		if (!key || !verifySeal(root.id, key, ids[0]!, t.seal)) return "seal";
 		root.pqKey ??= key.slice();
 	}
 	// Only tokens of this peer take a slot and admit it (8.10).
 	if (!tokenHolders(t.token).some((h) => equalBytes(h, peer))) return "holder";
-	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), weight: tokenWeight(t.token), groups: tokenGroups(t.token), end: tokenEndOf(t.token) };
+	const token = { ref, root: owner, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), weight: tokenWeight(t.token), groups: tokenGroups(t.token), end: tokenEndOf(t.token), rootEnd: authorityEnd(t.token) };
+	return { token, fresh: found.fresh };
 }
 
 /**
@@ -420,20 +436,43 @@ export function removePeer(az: Authorizer, peer: Uint8Array): void {
 	clearPeerCache(az, p);
 }
 
+/** Who has revoked what: a root and the ID of a block or a mandate (8.8, 8.13). */
+export type RevokedBy = { rootId: Uint8Array; revocationId: Uint8Array };
+
 /**
- * Forgets revoked IDs whose entry was deleted after `until` (8.8): the token has
+ * Forgets revocations whose entry was deleted after `until` (8.8): the token has
  * expired anyway by then, and the list does not grow forever.
  */
-export function forgetRevoked(az: Authorizer, ids: Uint8Array[]): void {
-	for (const id of ids) az.revoked.delete(toHex(id));
-	if (ids.length) clearCaches(az);
+export function forgetRevoked(az: Authorizer, list: RevokedBy[]): void {
+	for (const x of list) {
+		const by = az.revoked.get(toHex(x.revocationId));
+		if (by?.delete(toHex(x.rootId)) && by.size === 0) az.revoked.delete(toHex(x.revocationId));
+	}
+	if (list.length) clearCaches(az);
 }
 
-/** Adds revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8). */
+/** Adds revocations of roots (8.8): they count for what this root has signed, those of a root without a scope for everything. */
+export function revokeBy(az: Authorizer, list: RevokedBy[]): void {
+	for (const x of list) noteRevoked(az, toHex(x.revocationId), toHex(x.rootId));
+	dropRevoked(az);
+}
+
+/** Revokes IDs as the application itself, without a signed entry: they count whoever signed the token. */
 export function revoke(az: Authorizer, ids: Uint8Array[]): void {
-	for (const id of ids) az.revoked.add(toHex(id));
+	for (const id of ids) noteRevoked(az, toHex(id), EVERYBODY);
+	dropRevoked(az);
+}
+
+function noteRevoked(az: Authorizer, id: string, by: string): void {
+	const known = az.revoked.get(id);
+	if (known) known.add(by);
+	else az.revoked.set(id, new Set([by]));
+}
+
+/** Drops the tokens that are revoked now and clears the caches (8.5, 8.8). */
+function dropRevoked(az: Authorizer): void {
 	for (const [p, list] of az.peers) {
-		const keep = list.filter((x) => !x.revocationIds.some((id) => az.revoked.has(id)));
+		const keep = list.filter((x) => !x.revocationIds.some((id) => isRevoked(az, id, x.root)));
 		if (keep.length) az.peers.set(p, keep);
 		else az.peers.delete(p);
 	}
@@ -459,8 +498,10 @@ export function tokenHere(az: Authorizer, peer: Uint8Array, ref: Uint8Array, now
 	const p = toHex(peer);
 	const r = toHex(ref);
 	const t = az.peers.get(p)?.find((x) => x.ref === r);
-	if (!t || counted(az, p, () => runWithin(az, p, t, groupCode(az, p), now)) !== "allow") return undefined;
-	return { root: t.root, groups: scopedGroups(az, t) };
+	if (!t) return undefined;
+	const code = groupCode(az, p, now);
+	const good = counted(az, p, () => rulesFor(az, t, now.getTime()).filter(() => run(az, p, t, code, 0) === "allow"));
+	return good.length ? { root: t.root, groups: [...new Set(good.flatMap((root) => scopedGroups(t, root)))] } : undefined;
 }
 
 /** Number of tokens a peer has presented. */
@@ -469,16 +510,12 @@ export function peerTokenCount(az: Authorizer, peer: Uint8Array): number {
 }
 
 /**
- * Does a token of the peer admit it (8.10, PLANUNG RE2)? One that has ended does not. For a root with
- * `maxDays` (8.12) it has to end within these days, in the form {@link tokenEndOf} reads.
+ * Does a token of the peer admit it (8.10, PLANUNG RE2)? One that has ended does not, nor one of a partner
+ * without a mandate that counts (8.13), nor one that holds for longer than its root may give (8.12).
  */
 export function tokenAdmits(az: Authorizer, peer: Uint8Array, nowMs = Date.now()): boolean {
 	const now = Math.floor(nowMs / 1000);
-	return (az.peers.get(toHex(peer)) ?? []).some((t) => {
-		if (t.end !== undefined && t.end <= now) return false;
-		const days = rootOf(az, t.root)?.scope?.maxDays;
-		return days === undefined || (t.end !== undefined && t.end <= Math.floor((nowMs + days * DAY_MS + MAX_DAYS_GRACE_MS) / 1000));
-	});
+	return (az.peers.get(toHex(peer)) ?? []).some((t) => (t.end === undefined || t.end > now) && rulesFor(az, t, nowMs).length > 0);
 }
 
 /** A call from the authorizer's point of view (8.3). */
@@ -583,26 +620,8 @@ function run(az: Authorizer, p: string, t: Evaluated, code: string, extra = 0, f
 	return "busy";
 }
 
-/** This much longer than `maxDays` a token may hold: the clocks of the issuer and the node differ (8.12). */
-export const MAX_DAYS_GRACE_MS = 5 * 60_000;
-
-/**
- * `run` at `now`, and for a token of a root with `maxDays` (8.12, PLANUNG MD1) once more for the time
- * after these days: a token that still holds then is valid for too long and counts for nothing. Asking
- * about a later time instead of reading the expiry: any form of it counts, also in an added block.
- */
-function runWithin(az: Authorizer, p: string, t: StoredToken, code: (now: Date) => string, now: Date, full?: boolean): Outcome {
-	const o = run(az, p, t, code(now), 0, full);
-	const days = rootOf(az, t.root)?.scope?.maxDays;
-	if (o !== "allow" || days === undefined) return o;
-	const later = run(az, p, t, code(new Date(now.getTime() + days * DAY_MS + MAX_DAYS_GRACE_MS)), 0, full);
-	return later === "allow" ? "deny" : later === "deny" ? "allow" : later;
-}
-
-const DAY_MS = 86_400_000;
-
 /** The question whether a token of the peer `p` (hex) holds here, whatever it is for. */
-const groupCode = (az: Authorizer, p: string) => (now: Date): string => `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+const groupCode = (az: Authorizer, p: string, now: Date): string => `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
 
 /**
  * Runs `f`, one question about the tokens of the peer `p` (hex), and counts what it cost: always if a
@@ -647,11 +666,27 @@ function runOnce(az: Authorizer, t: Evaluated, code: string, extra: number, time
 	}
 }
 
+/** Asks for each rule that holds for a token ({@link rulesFor}) until one allows it; otherwise what says least about the right. */
+function anyRule(az: Authorizer, t: StoredToken, now: Date, f: (root: TrustedRoot) => Outcome): Outcome {
+	let out: Outcome = "deny";
+	for (const root of rulesFor(az, t, now.getTime())) {
+		const o = f(root);
+		if (o === "allow") return o;
+		if (o === "busy" || out === "deny") out = o;
+	}
+	return out;
+}
+
 /** What one token says about a call. */
 function evaluate(az: Authorizer, t: StoredToken, c: CallFacts, full?: boolean): Outcome {
+	return anyRule(az, t, c.now, (root) => evaluateAs(az, root, t, c, full));
+}
+
+/** What a token says about a call, by the scope of `root`: that of its root, or that of a mandate. */
+function evaluateAs(az: Authorizer, root: TrustedRoot, t: StoredToken, c: CallFacts, full?: boolean): Outcome {
 	const takeover = isTakeoverMethod(c.method);
-	const root = rootOf(az, t.root);
-	if (!root || callFacts(az, c) === undefined || (takeover && !az.adminRemote)) return "deny";
+	const facts = callFacts(az, c);
+	if (facts === undefined || (takeover && !az.adminRemote)) return "deny";
 	let policies = takeover ? STRICT_POLICIES : POLICIES;
 	if (root.scope) {
 		// PLANUNG ZB1, TK1: a restricted root grants direct rights only within its prefixes and group
@@ -660,7 +695,7 @@ function evaluate(az: Authorizer, t: StoredToken, c: CallFacts, full?: boolean):
 		if (!r.direct && r.groups.length === 0) return "deny";
 		policies = scopePolicies(r.direct, r.groups);
 	}
-	return runWithin(az, toHex(c.peer), t, (now) => `${callFacts(az, { ...c, now })}\n${az.local}\n${policies}`, c.now, full);
+	return run(az, toHex(c.peer), t, `${facts}\n${az.local}\n${policies}`, 0, full);
 }
 
 /** `evaluate` for a question of its own: asks the limit before and counts what it cost. */
@@ -668,9 +703,11 @@ function ask(az: Authorizer, t: StoredToken, c: CallFacts): Outcome {
 	return counted(az, toHex(c.peer), () => evaluate(az, t, c));
 }
 
-/** Until when an answer from these tokens may be kept: not beyond the next one that ends (8.5, PLANUNG RE3). */
-function cacheUntil(list: StoredToken[], now: number): number {
-	return Math.min(now + DECISION_CACHE_MS, ...list.flatMap((t) => (t.end !== undefined && t.end * 1000 > now ? [t.end * 1000] : [])));
+/** Until when an answer from these tokens may be kept: not beyond the next one that ends, or the next mandate (8.5, PLANUNG RE3, DK22). */
+function cacheUntil(az: Authorizer, list: StoredToken[], now: number): number {
+	const mandates = list.length ? az.mandates.map((h) => h.mandate.until) : [];
+	const ends = [...list.map((t) => t.end), ...mandates].filter((s) => s !== undefined && s * 1000 > now) as number[];
+	return Math.min(now + DECISION_CACHE_MS, ...ends.map((s) => s * 1000));
 }
 
 /** Decides a call (8.5). Without a token nothing is allowed (local transport: caller). */
@@ -699,7 +736,7 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 	// Do not cache: tokens with `arg` (8.5) and denials due to a run limit.
 	if (!list.some((t) => t.usesArg) && (allow || !limited)) {
 		if (az.cache.size >= MAX_CACHE) az.cache.clear();
-		az.cache.set(key, { allow, until: cacheUntil(list, now) });
+		az.cache.set(key, { allow, until: cacheUntil(az, list, now) });
 	}
 	return { allow, cached: false, busy: busy && !allow };
 }
@@ -735,7 +772,7 @@ export function tokenGrant(az: Authorizer, peer: Uint8Array, method: string, now
 	const holds = (d: Date) => {
 		const s = Math.floor(d.getTime() / 1000);
 		// a run limit reached under load takes nothing away that has been given
-		return tokens.some((t) => !t.revocationIds.some((id) => az.revoked.has(id)) && ask(az, t, at(s)) !== "deny");
+		return tokens.some((t) => !t.revocationIds.some((id) => isRevoked(az, id, t.root)) && ask(az, t, at(s)) !== "deny");
 	};
 	return { until: Math.max(...tokens.map(end)) * 1000, holds };
 }
@@ -745,9 +782,9 @@ export function tokenGrant(az: Authorizer, peer: Uint8Array, method: string, now
  * now (2.6)? Only tokens of `roots` count. Nothing is stored.
  */
 export function bundleAllows(az: Authorizer, peer: Uint8Array, t: TokenBundle, method: string, now: Date, roots: Uint8Array[]): boolean {
-	const st = verifyToken(az, peer, t, []);
-	if (typeof st === "string" || !roots.some((r) => equalBytes(r, st.root))) return false;
-	return ask(az, st, { peer, method, kind: 0, args: [], now }) === "allow";
+	const st = verifyToken(az, peer, t, [], now.getTime());
+	if (typeof st === "string" || !roots.some((r) => equalBytes(r, st.token.root))) return false;
+	return ask(az, st.token, { peer, method, kind: 0, args: [], now }) === "allow";
 }
 
 /**
@@ -758,14 +795,14 @@ export function bundleAllows(az: Authorizer, peer: Uint8Array, t: TokenBundle, m
  */
 export function holdsValidToken(az: Authorizer, peer: Uint8Array, now: Date, calls: Array<Omit<CallFacts, "peer" | "now">> = []): boolean {
 	const p = toHex(peer);
-	const code = groupCode(az, p);
+	const code = groupCode(az, p, now);
 	const [full, list] = [isFull(az, p), az.peers.get(p) ?? []];
 	// at least two: a single one may have ended because the computer was busy
 	const [n, ms] = [Math.max(2, Math.floor(BUSY_CHECKS / list.length)), BUSY_WINDOW_MS / BUSY_SHARE / list.length];
 	return list.some((t) => {
 		const own: BusyChecks = { from: 0, n: BUSY_CHECKS - n, ms: BUSY_WINDOW_MS / BUSY_SHARE - ms };
 		const holds = (f: () => Outcome) => !isSpent(own) && counted(az, p, f, own) === "allow";
-		return holds(() => runWithin(az, p, t, code, now, full)) || calls.some((c) => holds(() => evaluate(az, t, { ...c, peer, now }, full)));
+		return holds(() => anyRule(az, t, now, () => run(az, p, t, code, 0, full))) || calls.some((c) => holds(() => evaluate(az, t, { ...c, peer, now }, full)));
 	});
 }
 
@@ -791,21 +828,22 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 	} else {
 		entries = [];
 		let limited = false;
-		const code = groupCode(az, p);
+		const code = groupCode(az, p, now);
 		const list = az.peers.get(p) ?? [];
 		const full = isFull(az, p);
 		counted(az, p, () => {
-			for (const st of list) {
-				const groups = scopedGroups(az, st);
-				if (!groups.length) continue;
-				const o = runWithin(az, p, st, code, now, full);
-				if (o === "allow") entries.push({ root: toHex(st.root), groups });
-				else if (o !== "deny") limited = true;
-			}
+			for (const st of list)
+				for (const root of rulesFor(az, st, t)) {
+					const groups = scopedGroups(st, root);
+					if (!groups.length) continue;
+					const o = run(az, p, st, code, 0, full);
+					if (o === "allow") entries.push({ root: toHex(st.root), groups });
+					else if (o !== "deny") limited = true;
+				}
 		});
 		if (!limited) {
 			if (az.groupCache.size >= MAX_CACHE) az.groupCache.clear();
-			az.groupCache.set(p, { entries, until: cacheUntil(list, t) });
+			az.groupCache.set(p, { entries, until: cacheUntil(az, list, t) });
 		}
 	}
 	const allowed = roots && new Set(roots.map(toHex));
@@ -821,13 +859,15 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
  */
 export function heldGroups(az: Authorizer, peer: Uint8Array, bundles: TokenBundle[], now: Date): string[] {
 	const p = toHex(peer);
-	const code = groupCode(az, p);
+	const code = groupCode(az, p, now);
 	const out = new Set<string>();
 	for (const b of bundles) {
-		const st = verifyToken(az, peer, b, []);
+		const st = verifyToken(az, peer, b, [], now.getTime());
 		if (typeof st === "string") continue;
-		const groups = scopedGroups(az, st);
-		if (groups.length && counted(az, p, () => runWithin(az, p, st, code, now)) === "allow") for (const g of groups) out.add(g);
+		for (const root of rulesFor(az, st.token, now.getTime())) {
+			const groups = scopedGroups(st.token, root);
+			if (groups.length && counted(az, p, () => run(az, p, st.token, code, 0)) === "allow") for (const g of groups) out.add(g);
+		}
 	}
 	return [...out].sort();
 }

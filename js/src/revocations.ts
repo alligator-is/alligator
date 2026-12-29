@@ -34,9 +34,12 @@ const CLOCK_SLACK_S = 300;
 /**
  * Result of storing an entry: `ok`, `known` (already present), `conflict` (this `seq` is already
  * present for another revocation: the root has lost its list, PLANUNG RE5), `expired`,
- * `root` (root not configured) or `invalid`.
+ * `root` (root not configured), `full` (a partner has too many, 8.13) or `invalid`.
  */
-export type RevocationResult = "ok" | "known" | "conflict" | "expired" | "root" | "invalid";
+export type RevocationResult = "ok" | "known" | "conflict" | "expired" | "root" | "full" | "invalid";
+
+/** At most this many entries of a partner are kept (8.13): its list may not fill this node. */
+export const MAX_PARTNER_REVOCATIONS = 10_000;
 
 /**
  * Revocation state of one root: its ID and ML-DSA key, the highest `seq` seen, the gapless
@@ -62,6 +65,8 @@ export type RevocationRoot = {
 	 * are verified as soon as it is known. Until then the file stays as it is.
 	 */
 	pending?: { entries: Uint8Array[]; maxSeq: number; gapless: number };
+	/** Known only through a mandate (8.13): forgotten with the last one, see {@link setPartnerRoots}. */
+	partner?: boolean;
 };
 
 /**
@@ -112,11 +117,11 @@ const expired = (r: Revocation, now: Date) => r.until !== 0 && r.until < nowSecs
 /**
  * Takes over ML-DSA-65 keys the store does not know yet (profile `pq`), e.g. from the
  * authorizer that learned them with the first valid token (8.11), stores them in
- * `keysDir` and verifies the waiting entries from the file. Returns their revocation IDs;
+ * `keysDir` and verifies the waiting entries from the file. Returns these revocations;
  * the caller passes them to the authorizer.
  */
-export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) => Uint8Array | undefined, now = new Date()): Uint8Array[] {
-	const ids: Uint8Array[] = [];
+export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) => Uint8Array | undefined, now = new Date()): Revocation[] {
+	const found: Revocation[] = [];
 	for (const root of s.roots.values()) {
 		if (!waitsForKey(root)) continue;
 		const k = keyOf(root.rootId);
@@ -136,10 +141,10 @@ export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) 
 		root.gapless = Math.max(root.gapless, p.gapless);
 		for (const e of p.entries) {
 			const r = addToRoot(root, e, now);
-			if (r.result === "ok") ids.push(r.revocation!.revocationId);
+			if (r.result === "ok") found.push(r.revocation!);
 		}
 	}
-	return ids;
+	return found;
 }
 
 /** Creates the store for the configured roots; with `dir` existing files are loaded and verified. */
@@ -218,16 +223,41 @@ function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
 
 /**
  * Adds a root (admin.roots.add) and loads its file, if present (11.4:
- * files of removed roots stay in place). Returns the stored revocation IDs.
+ * files of removed roots stay in place). Returns the stored revocations.
  */
-export function addRevocationRoot(s: RevocationStore, r: RevocationRootConfig, now = new Date()): Uint8Array[] {
+export function addRevocationRoot(s: RevocationStore, r: RevocationRootConfig, now = new Date()): Revocation[] {
 	const key = toHex(r.rootId);
+	const known = s.roots.get(key);
+	if (known) known.partner = undefined; // now a root of its own
 	// a known pq root still waiting for its ML-DSA key takes over the given key at once
 	if (s.roots.has(key)) return r.rootPqKey ? learnRootPqKeys(s, (id) => toHex(id) === key ? r.rootPqKey : undefined, now) : [];
 	const root = newRoot(r);
 	s.roots.set(key, root);
 	if (s.dir) loadRoot(s.dir, root, now);
-	return [...root.entries.values()].map((e) => e.r.revocationId);
+	return [...root.entries.values()].map((e) => e.r);
+}
+
+/**
+ * Keeps the revocations of exactly these partners besides the roots (8.13, PLANUNG DK24): takes on new ones
+ * with their files and forgets those without a mandate; their files stay in place. Returns the revocations
+ * that count from now on, and those that no longer do; the caller passes both to the authorizer.
+ */
+export function setPartnerRoots(s: RevocationStore, partners: RevocationRootConfig[], now = new Date()): { added: Revocation[]; gone: Revocation[] } {
+	const wanted = new Set(partners.map((p) => toHex(p.rootId)));
+	const gone: Revocation[] = [];
+	for (const [key, root] of s.roots) {
+		if (!root.partner || wanted.has(key)) continue;
+		gone.push(...[...root.entries.values()].map((e) => e.r));
+		s.roots.delete(key);
+	}
+	const added = partners.flatMap((p) => {
+		const key = toHex(p.rootId);
+		if (s.roots.has(key)) return [];
+		const found = addRevocationRoot(s, p, now);
+		s.roots.get(key)!.partner = true;
+		return found;
+	});
+	return { added, gone };
 }
 
 /** Forgets a root (admin.roots.remove); its file stays in place (11.4). */
@@ -244,6 +274,7 @@ function addToRoot(root: RevocationRoot, entry: Uint8Array, now: Date): { result
 	}
 	const old = root.entries.get(r.seq);
 	if (old) return { result: equalBytes(old.r.revocationId, r.revocationId) ? "known" : "conflict", revocation: r };
+	if (root.partner && root.entries.size >= MAX_PARTNER_REVOCATIONS) return { result: "full", revocation: r }; // it comes again once there is room
 	root.maxSeq = Math.max(root.maxSeq, r.seq);
 	if (expired(r, now)) {
 		dropSeq(root, r.seq, now);
@@ -276,9 +307,14 @@ export function addRevocation(s: RevocationStore, entry: Uint8Array, now = new D
 	return res;
 }
 
-/** All stored revocation IDs (for the authorizer at startup). */
+/** All stored revocations (for the authorizer at startup). */
+export function storedRevocations(s: RevocationStore): Revocation[] {
+	return [...s.roots.values()].flatMap((root) => [...root.entries.values()].map((e) => e.r));
+}
+
+/** The IDs of all stored revocations. */
 export function revokedIds(s: RevocationStore): Uint8Array[] {
-	return [...s.roots.values()].flatMap((root) => [...root.entries.values()].map((e) => e.r.revocationId));
+	return storedRevocations(s).map((r) => r.revocationId);
 }
 
 /**
@@ -318,4 +354,4 @@ export function pruneRevocations(s: RevocationStore, now = new Date()): number {
 }
 
 // the call layer reaches the store only through here (WS21)
-installRpcParts({ revocations: { addRevocation, learnRootPqKeys, pruneRevocations, refetchAfterClock, revocationsSince, revokedIds } });
+installRpcParts({ revocations: { addRevocation, learnRootPqKeys, pruneRevocations, refetchAfterClock, revocationsSince, setPartnerRoots, storedRevocations } });

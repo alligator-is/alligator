@@ -162,16 +162,16 @@ pub fn verify_root_cose(
 
 /// Takes over ML-DSA-65 keys the store does not know yet (profile `pq`), e.g. from
 /// the authorizer, which learned them with the first valid token (8.11), stores them
-/// in `keys_dir` and checks the waiting entries from the file. Returns their revocation IDs;
+/// in `keys_dir` and checks the waiting entries from the file. Returns these revocations;
 /// the caller passes them to the authorizer.
 pub fn learn_root_pq_keys(
     s: &mut RevocationStore,
     key_of: impl Fn(&[u8]) -> Option<Vec<u8>>,
-) -> Vec<Vec<u8>> {
+) -> Vec<Revocation> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    let mut ids = Vec::new();
+    let mut found = Vec::new();
     for r in s.roots.values_mut() {
         if !r.waits_for_key() {
             continue;
@@ -188,13 +188,13 @@ pub fn learn_root_pq_keys(
         r.gapless = r.gapless.max(r.pending_gapless);
         for e in std::mem::take(&mut r.pending) {
             if let (RevocationResult::Ok, Some(x)) = add_to_root(r, &e, now) {
-                ids.push(x.revocation_id);
+                found.push(x);
             }
         }
         r.pending_max = 0;
         r.pending_gapless = 0;
     }
-    ids
+    found
 }
 
 /// Result of `add_revocation`.
@@ -206,12 +206,14 @@ pub enum RevocationResult {
     Conflict,
     Expired,
     Root,
+    /// A partner has too many (8.13).
+    Full,
     Invalid,
 }
 
 impl RevocationResult {
     /// The result as its text code from SPEC 8.8: `ok`, `known`, `conflict`, `expired`,
-    /// `root` or `invalid`.
+    /// `root`, `full` or `invalid`.
     pub fn code(&self) -> &'static str {
         match self {
             RevocationResult::Ok => "ok",
@@ -219,6 +221,7 @@ impl RevocationResult {
             RevocationResult::Conflict => "conflict",
             RevocationResult::Expired => "expired",
             RevocationResult::Root => "root",
+            RevocationResult::Full => "full",
             RevocationResult::Invalid => "invalid",
         }
     }
@@ -250,7 +253,12 @@ pub(crate) struct RevRoot {
     pending: Vec<Vec<u8>>,
     pending_max: u64,
     pending_gapless: u64,
+    /// Known only through a mandate (8.13): forgotten with the last one, see [`set_partner_roots`].
+    partner: bool,
 }
+
+/// At most this many entries of a partner are kept (8.13): its list may not fill this node.
+pub const MAX_PARTNER_REVOCATIONS: usize = 10_000;
 
 impl RevRoot {
     /// Raise `gapless` as far as the seqs above it are known without gaps.
@@ -388,6 +396,7 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
         pending: Vec::new(),
         pending_max: 0,
         pending_gapless: 0,
+        partner: false,
     };
     let Some(raw) = dir
         .as_ref()
@@ -430,28 +439,67 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
 }
 
 /// Adds a root (`admin.roots.add`) and loads its file, if present (11.4:
-/// files of removed roots are kept). Returns the stored revocation IDs. A known pq root
+/// files of removed roots are kept). Returns the stored revocations. A known pq root
 /// still waiting for its ML-DSA key takes over the given key at once (like
 /// [`learn_root_pq_keys`]).
 pub fn add_revocation_root(
     s: &mut RevocationStore,
     r: RevocationRootConfig,
     now_secs: i64,
-) -> Vec<Vec<u8>> {
-    if s.roots.contains_key(&r.root_id) {
+) -> Vec<Revocation> {
+    if let Some(known) = s.roots.get_mut(&r.root_id) {
+        known.partner = false; // now a root of its own
         let Some(k) = r.root_pq_key else {
             return Vec::new();
         };
         return learn_root_pq_keys(s, |id| (id == r.root_id.as_slice()).then(|| k.clone()));
     }
     let root = load_root(&s.dir, r, now_secs);
-    let ids = root
-        .entries
-        .values()
-        .map(|(_, x)| x.revocation_id.clone())
-        .collect();
+    let stored = entries_of(&root).cloned().collect();
     s.roots.insert(root.id.clone(), root);
-    ids
+    stored
+}
+
+fn entries_of(root: &RevRoot) -> impl Iterator<Item = &Revocation> {
+    root.entries.values().map(|(_, r)| r)
+}
+
+/// What [`set_partner_roots`] has changed: the revocations that count from now on, those that no longer do,
+/// and whether a partner is new.
+#[derive(Default)]
+pub struct PartnerChange {
+    pub added: Vec<Revocation>,
+    pub gone: Vec<Revocation>,
+    pub is_new: bool,
+}
+
+/// Keeps the revocations of exactly these partners besides the roots (8.13, PLANUNG DK24): takes on new ones
+/// with their files and forgets those without a mandate; their files stay in place. The caller passes the
+/// revocations to the authorizer.
+pub fn set_partner_roots(
+    s: &mut RevocationStore,
+    partners: Vec<RevocationRootConfig>,
+    now_secs: i64,
+) -> PartnerChange {
+    let mut out = PartnerChange::default();
+    s.roots.retain(|id, root| {
+        let stays = !root.partner || partners.iter().any(|p| p.root_id == *id);
+        if !stays {
+            out.gone.extend(entries_of(root).cloned());
+        }
+        stays
+    });
+    for p in partners {
+        if s.roots.contains_key(&p.root_id) {
+            continue;
+        }
+        let mut root = load_root(&s.dir, p, now_secs);
+        root.partner = true;
+        out.is_new = true;
+        out.added.extend(entries_of(&root).cloned());
+        s.roots.insert(root.id.clone(), root);
+    }
+    out
 }
 
 /// Forgets a root (`admin.roots.remove`); its file is kept.
@@ -474,6 +522,9 @@ fn add_to_root(
             RevocationResult::Conflict
         };
         return (res, Some(r));
+    }
+    if root.partner && root.entries.len() >= MAX_PARTNER_REVOCATIONS {
+        return (RevocationResult::Full, Some(r)); // it comes again once there is room
     }
     root.max_seq = root.max_seq.max(r.seq);
     if expired(&r, now_secs) {
@@ -546,11 +597,15 @@ pub fn add_revocation(
     res
 }
 
-/// All stored revocation IDs (for the authorizer at startup).
+/// All stored revocations (for the authorizer at startup).
+pub fn all_revocations(s: &RevocationStore) -> impl Iterator<Item = &Revocation> {
+    s.roots.values().flat_map(entries_of)
+}
+
+/// The IDs of all stored revocations.
 pub fn revoked_ids(s: &RevocationStore) -> Vec<Vec<u8>> {
-    s.roots
-        .values()
-        .flat_map(|r| r.entries.values().map(|(_, x)| x.revocation_id.clone()))
+    all_revocations(s)
+        .map(|r| r.revocation_id.clone())
         .collect()
 }
 
@@ -597,4 +652,64 @@ pub fn prune_revocations(s: &mut RevocationStore, now_secs: i64) -> usize {
         }
     }
     n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::Profile;
+    use crate::issue::{create_root, sign_revocation};
+
+    // The list of a partner (8.13, PLANUNG DK24, DK27); same as in js/src/partner.test.ts.
+    #[test]
+    fn the_list_of_a_partner() {
+        let name = format!("alg-partner-list-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = |b: u8| create_root(&[b; 32], Profile::Classic).unwrap();
+        let (own, partner) = (root(7), root(8));
+        let config = |id: &[u8]| RevocationRootConfig {
+            root_id: id.to_vec(),
+            root_pq_key: None,
+        };
+        let now = 1_798_761_600;
+        let at = Some(dir.clone());
+        let roots = vec![config(&own.root_id)];
+        let mut s = create_revocation_store(roots, at, Duration::ZERO, now).unwrap();
+        let set = |s: &mut RevocationStore, with: bool| {
+            let partners = with.then(|| config(&partner.root_id)).into_iter().collect();
+            let c = set_partner_roots(s, partners, now);
+            (c.added.len(), c.gone.len(), c.is_new)
+        };
+        let entry = |s: &mut RevocationStore, seq: u64| {
+            let e = sign_revocation(&partner, seq, &[seq as u8; 64], 0).unwrap();
+            add_revocation(s, &e, now).0.code()
+        };
+        assert_eq!(set(&mut s, true), (0, 0, true), "new");
+        assert_eq!(entry(&mut s, 1), "ok");
+        assert_eq!(set(&mut s, true), (0, 0, false), "still there");
+        assert_eq!(set(&mut s, false), (0, 1, false), "without a mandate");
+        assert_eq!(s.roots.len(), 1, "the own root stays");
+        assert!(dir.join(hex(&partner.root_id)).exists(), "11.4");
+        assert_eq!(set(&mut s, true), (1, 0, true), "with a new one");
+
+        // it does not grow without end
+        let list = |s: &mut RevocationStore, f: &dyn Fn(&mut RevRoot)| {
+            f(s.roots.get_mut(&partner.root_id).unwrap());
+        };
+        list(&mut s, &|r| {
+            let one = r.entries[&1].clone();
+            for q in 2..=MAX_PARTNER_REVOCATIONS as u64 {
+                r.entries.insert((1 << 32) + q, one.clone()); // as if they were there
+            }
+        });
+        assert_eq!(entry(&mut s, 2), "full", "one too many");
+        assert_eq!(entry(&mut s, 1), "known");
+        list(&mut s, &|r| {
+            assert_eq!((r.max_seq, r.gapless), (1, 1), "asked for again")
+        });
+        list(&mut s, &|r| drop(r.entries.remove(&((1 << 32) + 2))));
+        assert_eq!(entry(&mut s, 2), "ok", "with room");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

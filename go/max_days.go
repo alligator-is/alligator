@@ -1,7 +1,7 @@
 package alligator
 
 // maxDays of a root with a scope (SPEC 8.12, PLANUNG MD1): its tokens count only if they end within so
-// many days. Same in TS (runWithin in authorizer.ts) and Rust (max_days.rs).
+// many days. Same in TS (rulesFor in authorizer-partner.ts) and Rust (authorizer_partner.rs).
 
 import (
 	"fmt"
@@ -17,42 +17,27 @@ const MaxDaysGrace = 5 * time.Minute
 // MaxScopeDays: most days in maxDays of a scope.
 const MaxScopeDays = 365
 
-// runWithin is run at now, and for a token of a root with MaxDays once more for the time after these
-// days: a token that still holds then is valid for too long and counts for nothing. Asking about a later
-// time instead of reading the expiry: any form of it counts, also in an added block.
-func (az *Authorizer) runWithin(t *storedToken, facts func(time.Time) (biscuit.ParsedBlock, error), local biscuit.ParsedAuthorizer, now time.Time, full bool) string {
-	at := func(now time.Time) string {
-		f, err := facts(now)
-		if err != nil {
-			return "deny"
-		}
-		return az.run(t, f, local, 0, full)
-	}
-	o := at(now)
-	if o != "allow" || t.root.scope == nil || t.root.scope.MaxDays == 0 {
-		return o
-	}
-	switch later := at(now.Add(time.Duration(t.root.scope.MaxDays)*24*time.Hour + MaxDaysGrace)); later {
-	case "allow":
-		return "deny"
-	case "deny":
-		return "allow"
-	default:
-		return later
-	}
+// inDays: does a token end within so many days, by what its root has signed (tokenExpiry)? A block the
+// holder has added does not count: with it a token for a year would be one for a few days that begins anew
+// each day.
+func (t *storedToken) inDays(days int, now time.Time) bool {
+	return t.rootEnds && t.rootEnd <= now.Unix()+int64(days)*86_400+int64(MaxDaysGrace/time.Second)
 }
 
-// groupFacts are the facts for the question whether a token of peer holds here, whatever it is for; those
-// for now are parsed once, for all its tokens.
-func (az *Authorizer) groupFacts(peer []byte, now time.Time) func(time.Time) (biscuit.ParsedBlock, error) {
-	parse := func(at time.Time) (biscuit.ParsedBlock, error) {
-		return parseFacts(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, at.UTC().Truncate(time.Second).Format(time.RFC3339)))
+// runGroups is run for the question whether a token of peer holds here, whatever it is for; facts are those
+// of groupFacts.
+func (az *Authorizer) runGroups(t *storedToken, facts *biscuit.ParsedBlock, full bool) string {
+	if facts == nil {
+		return "deny"
 	}
-	facts, err := parse(now)
-	return func(at time.Time) (biscuit.ParsedBlock, error) {
-		if at.Equal(now) {
-			return facts, err
-		}
-		return parse(at)
+	return az.run(t, *facts, groupPolicy, 0, full)
+}
+
+// groupFacts are parsed once for all tokens of peer; nil if that fails.
+func (az *Authorizer) groupFacts(peer []byte, now time.Time) *biscuit.ParsedBlock {
+	facts, err := parseFacts(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
+	if err != nil {
+		return nil
 	}
+	return &facts
 }

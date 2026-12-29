@@ -5,6 +5,7 @@ package alligator
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"iter"
@@ -12,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/eclipse-biscuit/biscuit-go/v2"
+	"github.com/eclipse-biscuit/biscuit-go/v2/parser"
 )
 
 func TestTokenEndVectors(t *testing.T) {
@@ -224,15 +228,57 @@ func TestExpiredTokenAdmitsNobody(t *testing.T) {
 }
 
 func TestMaxDaysAdmits(t *testing.T) {
-	for days, want := range map[int]bool{5: true, 20: false} {
+	until := func(days int) string {
+		return fmt.Sprintf("check if time($t), $t < %s", time.Now().Add(time.Duration(days)*24*time.Hour).UTC().Format(time.RFC3339))
+	}
+	issued := func(days int) TokenBundle {
+		return accessCode(t, fmt.Sprintf(`holder(hex:%x); right("echo"); %s;`, clientID(t), until(days)))
+	}
+	for _, c := range []struct {
+		what string
+		b    TokenBundle
+		want bool
+	}{
+		{"5 days", issued(5), true},
+		{"20 days", issued(20), false},
+		// the holder shortens it itself: tomorrow it could do so again
+		{"20 days, a copy with 5", TokenBundle{Token: withCheck(t, issued(20).Token, until(5))}, false},
+	} {
 		a := newAccess(t, false, "", time.Second)
 		a.Authorizer.roots[0].scope = &RootScope{Prefixes: []string{""}, MaxDays: 7}
-		end := time.Now().Add(time.Duration(days) * 24 * time.Hour).UTC().Format(time.RFC3339)
-		if r := AddToken(a.Authorizer, clientID(t), accessCode(t, fmt.Sprintf(`holder(hex:%x); right("echo"); check if time($t), $t < %s;`, clientID(t), end))); r != "ok" {
-			t.Fatal(r)
+		if r := AddToken(a.Authorizer, clientID(t), c.b); r != "ok" {
+			t.Fatal(c.what, r)
 		}
-		if got := tokenAdmits(a.Authorizer, clientID(t), time.Now()); got != want {
-			t.Errorf("%d days: %v", days, got)
+		if got := tokenAdmits(a.Authorizer, clientID(t), time.Now()); got != c.want {
+			t.Errorf("%s: admitted %v", c.what, got)
+		}
+		if got := Authorize(a.Authorizer, CallFacts{Peer: clientID(t), Method: "echo", Now: time.Now()}).Allow; got != c.want {
+			t.Errorf("%s: allowed %v", c.what, got)
 		}
 	}
+}
+
+// withCheck adds a block with one check, as a holder does (8.6).
+func withCheck(t *testing.T, token []byte, check string) []byte {
+	t.Helper()
+	tok, err := biscuit.Unmarshal(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := parser.FromStringCheck(check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := tok.CreateBlock()
+	if err := b.AddCheck(c); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err = tok.Append(rand.Reader, b.Build()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := tok.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

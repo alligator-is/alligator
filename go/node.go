@@ -382,7 +382,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		return nil, err
 	}
 	revs.KeysDir = keysDir
-	Revoke(az, RevokedIDs(revs))
+	RevokeBy(az, revokedBy(StoredRevocations(revs)))
 	store, err := NewTokenStore(filepath.Join(dir, "tokens"), 0)
 	if err != nil {
 		return nil, err

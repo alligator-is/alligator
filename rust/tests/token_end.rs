@@ -6,6 +6,7 @@ mod over;
 
 use alligator::issue::{create_root, inspect_token, token_expiry};
 use alligator::*;
+use biscuit_auth::builder::BlockBuilder;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -44,6 +45,7 @@ fn token(rights: &[&str], end: i64) -> TokenBundle {
         token: b.build(&kp).unwrap().to_vec().unwrap(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     }
 }
 
@@ -299,7 +301,19 @@ async fn an_expired_token_admits_nobody() {
 
 #[test]
 fn a_root_with_max_days_admits_only_with_a_token_that_ends_in_time() {
-    for (days, ok) in [(5, true), (20, false)] {
+    let of = |days: i64| token(&["echo"], now() + days * DAY);
+    // the holder shortens it itself: tomorrow it could do so again
+    let mut short = of(20);
+    let key = PrivateKey::from_bytes(&ROOT, Algorithm::Ed25519).unwrap();
+    let check = format!("check if time($t), $t < {};", datalog_time(now() + 5 * DAY));
+    let copy = Biscuit::from(&short.token, key.public()).unwrap();
+    let copy = copy.append(BlockBuilder::new().code(check).unwrap());
+    short.token = copy.unwrap().to_vec().unwrap();
+    for (what, t, ok) in [
+        ("5 days", of(5), true),
+        ("20 days", of(20), false),
+        ("20 days, a copy with 5", short, false),
+    ] {
         let a = access(false, HOUR, HOUR);
         let mut az = a.authorizer.lock().unwrap();
         let scope = RootScope {
@@ -309,8 +323,15 @@ fn a_root_with_max_days_admits_only_with_a_token_that_ends_in_time() {
         };
         let root = root_id_from_seed(&ROOT, Profile::Classic);
         assert!(set_root_scope(&mut az, &root, Some(&scope)));
-        let t = token(&["echo"], now() + days * DAY);
         assert_eq!(add_token(&mut az, &id(&S1).0, &t).code(), "ok");
-        assert_eq!(token_admits(&az, &id(&S1).0, now()), ok, "{days} days");
+        assert_eq!(token_admits(&az, &id(&S1).0, now()), ok, "{what}");
+        let call = CallFacts {
+            peer: &id(&S1).0,
+            method: "echo",
+            kind: 0,
+            args: &[],
+            now: now(),
+        };
+        assert_eq!(authorize(&mut az, &call).allow, ok, "{what}");
     }
 }

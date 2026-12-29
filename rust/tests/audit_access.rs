@@ -182,6 +182,7 @@ fn token(rights: &[&str]) -> TokenBundle {
         token: b.build(&key).unwrap().to_vec().unwrap(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     }
 }
 

@@ -464,6 +464,7 @@ fn token(root: &[u8; 32], holder: &PeerId) -> TokenBundle {
         token: b.to_vec().unwrap(),
         seal: None,
         root_pq_key: None,
+        mandates: Vec::new(),
     }
 }
 

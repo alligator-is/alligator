@@ -10,6 +10,8 @@ import { bundleFromValue, bundleValue, tokenRef, type TokenBundle } from "./toke
 import type { Access } from "./access.ts";
 import type * as AccessFns from "./access.ts";
 import type * as AuthorizerFns from "./authorizer.ts";
+import type * as PartnerFns from "./authorizer-partner.ts";
+import type { Revocation } from "./roots.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { monotonicNow } from "./clock.ts";
 import type * as RevocationFns from "./revocations.ts";
@@ -32,8 +34,8 @@ import { openStream, streamResult, items } from "./stream.ts";
  * so a client without them, the browser (WS21), loads none of their files.
  */
 export type RpcParts = {
-	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "tokenAdmits" | "addToken" | "revoke" | "forgetRevoked" | "rootPqKeyOf">;
-	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pruneRevocations" | "refetchAfterClock" | "revocationsSince" | "revokedIds">;
+	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "tokenAdmits" | "addToken" | "revokeBy" | "forgetRevoked" | "rootPqKeyOf"> & Pick<typeof PartnerFns, "partnerRoots">;
+	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pruneRevocations" | "refetchAfterClock" | "revocationsSince" | "setPartnerRoots" | "storedRevocations">;
 	audit?: Pick<typeof AuditFns, "audit">;
 	lookup?: Pick<typeof LookupFns, "lookupAnswer" | "lookupArgs" | "lookupConnClosed" | "lookupConnOpened">;
 };
@@ -344,21 +346,26 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 		refs.slice(0, a.authorizer.limits.tokensPerPeer).map(async (ref) => {
 			if (!(ref instanceof Uint8Array) || ref.length !== 16) return;
 			let b = part("access").storeGet(a.store, ref);
-			let fetched = false;
-			if (!b) {
+			let res = b && part("access").addToken(a.authorizer, c.peer!, b);
+			// Not there, or stored without a mandate that still counts: the peer may have a newer one (8.13).
+			const fetch = !b || res === "mandate" || res === "root";
+			if (fetch) {
 				try {
 					b = bundleFromValue(await invoke(c, METHOD.token, [ref], signal));
-					fetched = true;
 				} catch {
+					if (res) auditConn(c, "token", res);
 					return;
 				}
+				if (c.closed) return;
+				if (!b || !equalBytes(tokenRef(b.token), ref)) return void auditConn(c, "token", "hash");
+				res = part("access").addToken(a.authorizer, c.peer!, b);
 			}
-			if (c.closed) return;
-			if (!b || !equalBytes(tokenRef(b.token), ref)) return void auditConn(c, "token", "hash");
-			const res = part("access").addToken(a.authorizer, c.peer!, b);
-			if (res === "ok" && fetched) part("access").storePut(a.store, b);
-			else if (res !== "ok" && res !== "duplicate") auditConn(c, "token", res);
-			if (res === "ok" && b.rootPqKey) learnPqKeys(c);
+			if (!b) return;
+			if (res === "ok" && fetch) part("access").storePut(a.store, b);
+			else if (res !== "ok" && res !== "duplicate") auditConn(c, "token", res!);
+			if (res !== "ok") return;
+			if (b.mandates) learnPartners(c);
+			if (b.rootPqKey || b.mandates) learnPqKeys(c);
 		}),
 	);
 }
@@ -372,8 +379,27 @@ function learnPqKeys(c: RpcConn): void {
 	const s = c.revocations;
 	const az = c.access?.authorizer;
 	if (!s || !az) return;
-	const ids = part("revocations").learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id));
-	if (ids.length > 0) part("access").revoke(az, ids);
+	const found = part("revocations").learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id));
+	if (found.length > 0) part("access").revokeBy(az, found);
+}
+
+/**
+ * Keeps the revocations of the partners that have a mandate now (8.13, PLANUNG DK24). A token its partner
+ * has revoked before drops out at once, if this node has his list; otherwise it asks for it.
+ */
+function learnPartners(c: RpcConn): void {
+	const s = c.revocations;
+	const az = c.access?.authorizer;
+	if (!s || !az) return;
+	const before = s.roots.size;
+	syncPartners(s, az);
+	if (s.roots.size > before) void pollRevocations(c);
+}
+
+function syncPartners(s: RevocationFns.RevocationStore, az: AuthorizerFns.Authorizer): void {
+	const { added, gone } = part("revocations").setPartnerRoots(s, part("access").partnerRoots(az));
+	if (gone.length) part("access").forgetRevoked(az, gone);
+	if (added.length) part("access").revokeBy(az, added);
 }
 
 /**
@@ -483,17 +509,18 @@ export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Arr
 	const rv = part("revocations");
 	rv.refetchAfterClock(s);
 	// Also forget deleted entries (past `until`) in the authorizer (8.8)
-	const before = new Map(rv.revokedIds(s).map((id) => [toHex(id), id]));
+	const before = new Set(rv.storedRevocations(s));
 	rv.pruneRevocations(s);
-	for (const id of rv.revokedIds(s)) before.delete(toHex(id));
-	if (c.access && before.size) part("access").forgetRevoked(c.access.authorizer, [...before.values()]);
+	for (const r of rv.storedRevocations(s)) before.delete(r);
+	if (c.access && before.size) part("access").forgetRevoked(c.access.authorizer, [...before]);
 	let count = 0;
-	const revoked = (ids: Uint8Array[]) => {
-		count += ids.length;
-		if (ids.length > 0 && c.access) part("access").revoke(c.access.authorizer, ids);
+	const revoked = (list: Revocation[]) => {
+		count += list.length;
+		if (list.length > 0 && c.access) part("access").revokeBy(c.access.authorizer, list);
 	};
 	if (c.access) {
 		const az = c.access.authorizer;
+		syncPartners(s, az);
 		revoked(rv.learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id)));
 	}
 	for (const root of s.roots.values()) {
@@ -502,7 +529,7 @@ export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Arr
 		if (only && !equalBytes(only, root.rootId)) continue;
 		if (only && root.polling) {
 			// the other side may have answered that poll before it had what this one is about (PLANUNG IW1)
-			const added: Uint8Array[] = [];
+			const added: Revocation[] = [];
 			await pollRoot(c, s, root.rootId, root.gapless, added);
 			revoked(added);
 			continue;
@@ -511,7 +538,7 @@ export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Arr
 		root.polling = true;
 		const prev = root.lastPoll;
 		root.lastPoll = now;
-		const added: Uint8Array[] = [];
+		const added: Revocation[] = [];
 		const answer = await pollRoot(c, s, root.rootId, root.gapless, added);
 		root.polling = false;
 		// The authorizer learns them now: the poll of the next root may take long (PLANUNG TK3).
@@ -525,11 +552,11 @@ export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Arr
 
 /**
  * Reads one answer to `$revocations` from the gapless `seq` on, so that a gap is filled next time, and
- * adds the IDs of new entries to `added`. `counts`: as a poll of this root; `unknown`: the other side
+ * adds new ones to `added`. `counts`: as a poll of this root; `unknown`: the other side
  * does not know the root; `useless`: not there in time or with an invalid entry; `failed`: any other
  * error. 404 counts: the other side does not offer `$revocations`.
  */
-async function pollRoot(c: RpcConn, s: RevocationFns.RevocationStore, rootId: Uint8Array, since: number, added: Uint8Array[]): Promise<"counts" | "unknown" | "useless" | "failed"> {
+async function pollRoot(c: RpcConn, s: RevocationFns.RevocationStore, rootId: Uint8Array, since: number, added: Revocation[]): Promise<"counts" | "unknown" | "useless" | "failed"> {
 	const limit = AbortSignal.timeout(s.answerMs);
 	try {
 		const st = await openStream(c, METHOD.revocations, KIND.output, [rootId, since], limit);
@@ -537,8 +564,9 @@ async function pollRoot(c: RpcConn, s: RevocationFns.RevocationStore, rootId: Ui
 		for await (const v of items(st, limit)) {
 			if (++n > MAX_REVOCATIONS_PER_POLL) return "counts"; // leaving the loop cancels the call
 			const r = v instanceof Uint8Array ? part("revocations").addRevocation(s, v) : undefined;
-			if (r?.result === "ok") added.push(r.revocation!.revocationId);
+			if (r?.result === "ok") added.push(r.revocation!);
 			if (!r || r.result === "invalid") return "useless"; // a node stores only what it has verified
+			if (r.result === "full") return "counts";
 		}
 		return (await streamResult(st, limit)) === null ? "unknown" : "counts";
 	} catch (e) {

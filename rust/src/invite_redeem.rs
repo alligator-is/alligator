@@ -3,7 +3,7 @@
 
 use crate::access::{Access, bundle_from_value, bundle_value};
 use crate::audit::{AuditLog, audit, now_ms};
-use crate::authorizer::{AddResult, TokenBundle, check_foreign_token, revoke, token_ref};
+use crate::authorizer::{AddResult, TokenBundle, check_foreign_token, revoke_by, token_ref};
 use crate::biscuit::token_revocation_ids;
 use crate::cbor::{Value, encode_value};
 use crate::identity::PeerId;
@@ -405,6 +405,7 @@ pub(crate) fn with_root_key(root: &Root, token: Vec<u8>, seal: Option<Vec<u8>>) 
         token,
         root_pq_key: key.map(|m| m.public_key.clone()),
         seal,
+        mandates: Vec::new(),
     }
 }
 
@@ -551,10 +552,7 @@ pub(crate) fn revoke_redemptions(
                 .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
             let added = add_revocation(&mut x.revocations.lock().unwrap(), &entry, now_s() as i64);
             if let (RevocationResult::Ok, Some(rev)) = added {
-                revoke(
-                    &mut x.access.authorizer.lock().unwrap(),
-                    &[rev.revocation_id],
-                );
+                revoke_by(&mut x.access.authorizer.lock().unwrap(), &[(&rev).into()]);
             }
             count += 1;
         }

@@ -1080,3 +1080,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Vollmacht für Partner, erster Teil (DK, 2026-12-29): Ein Netz kann einem Partner erlauben, seinen Leuten selbst Tokens auszustellen, in einem festen Bereich und höchstens ein
   Jahr. Fertig sind die Form der Vollmacht, das Ausstellen und die Prüfung in Rust, Go und TypeScript. Methoden der Verwaltung oder alle Methoden kann sie nie enthalten. Die
   Knoten nutzen sie noch nicht, das kommt als Nächstes. Alte und neue Knoten verstehen sich. SPEC 0.203.
+- Vollmacht für Partner, zweiter Teil (DK, 2026-12-29): Knoten in Rust, Go und TypeScript beachten die Vollmacht. Sie kommt mit dem Token; die Tokens des Partners gelten dann
+  in ihrem Bereich, ohne dass ein Knoten etwas einträgt. Das eigene Netz kann sie jederzeit widerrufen, der Partner seine Tokens selbst. Dabei neu für alle Roots: Die Liste
+  eines Roots mit Bereich trifft nur seine eigenen Tokens, und für die Höchstdauer zählt nur der Ablauf, den der Root selbst unterschrieben hat. Der Befehl und die App folgen.
+  Alte und neue Knoten verstehen sich; alte lehnen Tokens von Partnern ab. SPEC 0.204.
