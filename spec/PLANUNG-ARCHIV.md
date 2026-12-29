@@ -8211,15 +8211,25 @@ Richtungen zugleich und unter voller Last (0 von 28 800). Von den Items schnelle
 | NO1 | **Rust, im laufenden Knoten:** Damit ein Handler `c.node` bekommt (SA1), umhüllt `method_with_node` (`rust/src/call_node.rs`) ihn. Die Hülle rief ihn erst in seiner Task auf, und die Tasks mehrerer `NOTIFY`s laufen gleichzeitig auf mehreren Threads. Mit QUIC hat das nichts zu tun: Es betraf jedes `NOTIFY`, auch über TCP. Ohne Knoten (`serve_rpc`) und in TypeScript war die Reihenfolge richtig. | **Behoben:** Läuft der Knoten, beginnt der Handler sofort. Was er tut, bevor er sein Future zurückgibt, geschieht in der Reihenfolge der Ankunft. |
 | NO2 | **Ohne Knoten** rief `handle_notify` den Handler auf, während die Verbindung gesperrt war. Fragte er sie vor dem Future etwas (z. B. `open_calls`), blockierte er sich selbst; stürzte er dort ab, riss er die Verbindung mit. Mit NO1 hätte das auch jeden Knoten getroffen. | **Behoben:** Aufruf ohne Sperre, sein Platz (6.5) ist vorher belegt, ein Absturz wird wie einer im Future gemeldet. |
 | NO3 | **Beginn einer Verbindung:** Bis `$fast` da ist, gehen schnelle `NOTIFY`s über den Stream, danach in Datagrammen. Die ersten Datagramme können die letzten auf dem Stream überholen, einmal je Verbindung. | Bleibt: 5.7 verspricht für schnelle `NOTIFY`s keine Reihenfolge, und verloren geht dabei keines. |
-| NO4 | **Go** startet jeden Handler in einer eigenen Goroutine, auf jeder Verbindung. | Offen, siehe `PLANUNG.md`. |
+| NO4 | **Go** startete jeden Handler in einer eigenen Goroutine, auf jeder Verbindung, auch ohne Knoten. | **Behoben** (Entscheidung des Nutzers, 2026-12-29: auch Go ordnen): Die Handler der `NOTIFY`s einer Verbindung laufen nacheinander (`go/notify_run.go`). |
 
 | Vertauscht | vorher | nachher |
 |---|---|---|
-| zwei Knoten, je 600 `NOTIFY`s, 4 Läufe: über TCP | 125 bis 171, schnelle 87 bis 125 | 0 (20 Läufe) |
+| Rust, zwei Knoten, je 600 `NOTIFY`s, 4 Läufe: über TCP | 125 bis 171, schnelle 87 bis 125 | 0 (20 Läufe) |
 | dieselben über QUIC | 119 bis 143, schnelle 3 bis 11 | 0 (20 Läufe) |
-| Schübe von 20 schnellen `NOTIFY`s alle 16 ms über QUIC, 1200 Stück | 477 bis 531 | 0, bei einem Teil der Läufe 6 bis 18 im ersten Schub (NO3) |
+| Go, 1200 `NOTIFY`s: TCP / QUIC / QUIC ohne Datagramme | 529 / 566 / 767 | 0 / 0 / 0 |
+| Rust, Schübe von 20 schnellen `NOTIFY`s alle 16 ms über QUIC, 1200 Stück | 477 bis 531 | 0, bei einem Teil der Läufe 6 bis 18 im ersten Schub (NO3) |
 
-**Was weiter gilt:** Die Futures laufen gleichzeitig. Mit `|c| async move { … }` beginnt alles erst dort, also ohne Reihenfolge; das steht jetzt bei `notify_handler`. Während der
+**Was in Rust weiter gilt:** Die Futures laufen gleichzeitig. Mit `|c| async move { … }` beginnt alles erst dort, also ohne Reihenfolge; das steht jetzt bei `notify_handler`. Während der
 Knoten noch startet, warten `NOTIFY`s ebenfalls je für sich. Wer die Reihenfolge braucht, nimmt am einfachsten einen Stream: Dort stimmt sie in allen drei Sprachen.
 
-Tests: `notifies_begin_in_order` (`rust/tests/quic_node.rs`), `before_the_future` (`rust/tests/notify.rs`). Alte und neue Knoten verstehen sich, zwischen ihnen ändert sich nichts.
+**Anders in Go:** Ein Handler blockiert dort, niemand sieht von außen, wann der Teil fertig ist, auf den es ankommt. Darum wartet jeder auf das Ende des vorigen, aber höchstens dessen
+erlaubte Dauer (9.2). Folgen, die bei `ServiceMethod` stehen:
+
+- Ein langsamer Handler hält die folgenden derselben Verbindung auf, andere Verbindungen nicht. Lange Arbeit gehört in eine eigene Goroutine mit eigenem Context.
+- Die wartenden zählen wie offene Aufrufe (6.5). Hinter einem langsamen Handler können sie die Grenze füllen; dann verfallen weitere `NOTIFY`s, und Aufrufe bekommen `429`.
+- Ein Handler darf nicht auf ein späteres `NOTIFY` derselben Verbindung warten.
+- **Ausnahme:** Freie Methoden des Knotens selbst starten wie bisher sofort. `node.nat.sync` wählt mehrere Sekunden lang und hätte sonst die der Anwendung aufgehalten.
+- Was angekommen ist, wird auch nach dem Ende der Verbindung noch bearbeitet, wie vorher.
+
+Tests: `notifies_begin_in_order` (`rust/tests/quic_node.rs`), `before_the_future` (`rust/tests/notify.rs`), `go/notify_order_test.go`. Alte und neue Knoten verstehen sich, zwischen ihnen ändert sich nichts.

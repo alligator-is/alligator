@@ -182,7 +182,9 @@ type RPCConn struct {
 	lookupConn  *LookupConn
 	out         map[uint64]*callEntry // own calls, until the ID is free
 	in          map[uint64]*callEntry // incoming calls, until DONE/ERROR is sent
-	notes       int                   // running handlers for NOTIFY; count like open calls (6.5)
+	notes       int                   // running and waiting handlers for NOTIFY; count like open calls (6.5)
+	noteQueue   []noteStart           // those that wait (notify_run.go)
+	noteRuns    bool                  // somebody works through noteQueue
 	drain       bool                  // is being drained (SPEC 5.2) or goes away: no new own calls
 	goawaySent  bool                  // own $goaway sent: later CALLs get 421 (VM11)
 	goawayRecv  bool                  // $goaway of the other side received: no new own calls here

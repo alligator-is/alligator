@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"iter"
-	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -426,8 +425,8 @@ func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, 
 	sendAll(c, e.lane, r.Send)
 }
 
-// handleNotify starts the handler of a method with kind 4. Everything else is silently
-// discarded: unknown method, kind ≠ 4, above the limit of open calls (SPEC 6.2, 6.5).
+// handleNotify runs the handler of a method with kind 4, after those that came before it. Everything
+// else is silently discarded: unknown method, kind ≠ 4, above the limit of open calls (SPEC 6.2, 6.5).
 func handleNotify(c *RPCConn, f Frame) {
 	if f.Method == MethodGoaway {
 		onGoaway(c, f.Args) // protocol: always, also before admission
@@ -465,47 +464,12 @@ func handleNotify(c *RPCConn, f Frame) {
 	if isFast(m) {
 		tellFast(c)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	limit, own := timeoutOf(m)
-	if !own {
-		limit = c.cfg.HandlerTimeout
+	start := func() <-chan struct{} { return startNotify(c, m, f.Args) }
+	if IsFreeMethod(m.Name) {
+		start() // of the node itself: node.nat.sync dials for seconds and needs no order
+		return
 	}
-	// The slot is freed at the end of the handler or at the deadline, whichever comes first.
-	var free sync.Once
-	release := func() {
-		free.Do(func() {
-			c.mu.Lock()
-			c.notes--
-			c.mu.Unlock()
-		})
-	}
-	if limit > 0 {
-		t := time.AfterFunc(limit, func() {
-			reportHandlerError(c, m.Name, NewCallError(CodeTimeout, "")) // too long (SPEC 4)
-			cancel()
-			release()
-		})
-		go func() { <-ctx.Done(); t.Stop() }()
-	}
-	go func() {
-		go func() {
-			select {
-			case <-c.done:
-				cancel() // end of connection cancels the handler
-			case <-ctx.Done():
-			}
-		}()
-		defer func() {
-			if r := recover(); r != nil {
-				reportHandlerError(c, m.Name, fmt.Errorf("handler crashed: %v", r))
-			}
-			cancel()
-			release()
-		}()
-		if _, err := m.Handler(ctx, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c}); err != nil {
-			reportHandlerError(c, m.Name, err) // never send (SPEC 6.2)
-		}
-	}()
+	queueNotify(c, start)
 }
 
 // reportHandlerError calls OnHandlerError; a crash in the hook itself is swallowed.

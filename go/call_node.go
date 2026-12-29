@@ -32,11 +32,15 @@ func methodWithNode(m ServiceMethod, s *nodeSlot) ServiceMethod {
 	enter := func(ctx context.Context, r *Request) error {
 		select {
 		case <-s.started:
-			r.Node = s.node
-			return nil
 		case <-ctx.Done():
-			return context.Cause(ctx)
+			select {
+			case <-s.started: // both: a NOTIFY that had to wait is still handled after the end (NO4)
+			default:
+				return context.Cause(ctx)
+			}
 		}
+		r.Node = s.node
+		return nil
 	}
 	if h := m.Handler; h != nil {
 		m.Handler = func(ctx context.Context, r Request) (any, error) {

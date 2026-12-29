@@ -68,7 +68,10 @@ type Handler func(ctx context.Context, call Request) (any, error)
 type StreamHandler func(ctx context.Context, req Request, in iter.Seq2[any, error], out func(any) error) (any, error)
 
 // ServiceMethod is an offered method. Kind 0 and 4 (NOTIFY) need Handler, kind 1
-// to 3 Stream. For NOTIFY the result of the handler is discarded.
+// to 3 Stream. For NOTIFY the result of the handler is discarded, and those of a connection run one after the
+// other, in the order of arrival: a slow one holds up those behind it, which count like open calls
+// meanwhile, and it must not wait for a later NOTIFY. For work that takes long it starts a goroutine, with
+// a context of its own.
 type ServiceMethod struct {
 	Name     string
 	ID       uint64
