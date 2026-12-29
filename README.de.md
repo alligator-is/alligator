@@ -1060,4 +1060,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Geht die Liste der Widerrufe eines Roots verloren, sagt der Befehl das und holt sie mit `alligator root revocations` aus einem Knoten zurück; vorher hätten die
   Knoten neue Widerrufe still weggelassen. Alte und neue Knoten verstehen sich. SPEC 0.200.
 - `NOTIFY`s der Reihe nach (NO, 2026-12-29): In einem Rust-Knoten und in Go überholten sich Nachrichten ohne Antwort auf dem Weg zum Handler, über TCP und QUIC. Jetzt beginnt
-  ihr Handler in der Reihenfolge, in der sie ankommen. In Go wartet er dafür, bis der vorige derselben Verbindung fertig ist. Alte und neue Knoten verstehen sich. SPEC unverändert.
+  ihr Handler in allen drei Sprachen in der Reihenfolge, in der sie ankommen. In Rust und TypeScript gilt das, bis er zum ersten Mal wartet; in Go wartet er, bis der vorige
+  derselben Verbindung fertig ist. Alte und neue Knoten verstehen sich. SPEC unverändert.

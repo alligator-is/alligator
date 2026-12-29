@@ -228,6 +228,38 @@ async fn before_the_future() {
     close_rpc(&c);
 }
 
+/// A handler that finds nothing to wait for is over before the next one begins, so more of them than may be
+/// open can come at once. That tokio lets a task pause after so many steps does not count as waiting.
+#[tokio::test]
+async fn at_once_and_in_order() {
+    const COUNT: i128 = 1000;
+    let (began, mut came) = mpsc::channel(COUNT as usize);
+    let note = ServiceMethod {
+        name: "note".into(),
+        id: 30,
+        describe: None,
+        handler: notify_handler(move |c: Call| {
+            let began = began.clone();
+            async move {
+                began.send(c.args[0].clone()).await.unwrap();
+                Ok(Value::Null)
+            }
+        }),
+    };
+    let svc = create_service(vec![note]).unwrap();
+    let addr = start(svc.clone(), 8).await;
+    let sc = dial_sc(&addr, svc.manifest_hash.clone()).await;
+    let c = serve_rpc(sc, Some(svc), RpcConfig::default());
+    for i in 0..COUNT {
+        notify(&c, "note", vec![Value::Int(i)]).await.unwrap();
+    }
+    for i in 0..COUNT {
+        let v = tokio::time::timeout(Duration::from_secs(5), came.recv()).await;
+        assert_eq!(v.expect("dropped"), Some(Value::Int(i)));
+    }
+    close_rpc(&c);
+}
+
 #[tokio::test]
 async fn graceful_close_delivers_queued_notify() {
     let (p, mut seen, _ended) = probe();

@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 /// Result of a call that ends with ERROR. Handlers return it for a specific code.
@@ -141,16 +142,23 @@ pub async fn output_send(o: &Output, value: Value) -> Result<(), CallError> {
     stream_send(&o.s, value).await
 }
 
-/// Builds a handler for NOTIFY (kind 4); its result is dropped. The futures of several NOTIFYs run at the
-/// same time and overtake each other. What `f` does before it returns its future happens in the order in
-/// which they arrive, but the connection reads nothing else meanwhile: put a value into a queue there, for
-/// example, and do not write `|c| async move { … }` if the order counts.
+/// Builds a handler for NOTIFY (kind 4); its result is dropped. Those of a connection begin in the order of
+/// arrival: until it waits for the first time a handler is alone, after that they run at the same time and
+/// overtake each other. What the order counts for belongs before that, a value into a queue for example. The
+/// connection reads nothing else meanwhile, so what takes long comes after it.
 pub fn notify_handler<F, Fut>(f: F) -> Handler
 where
     F: Fn(Call) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<Value, CallError>> + Send + 'static,
 {
     Handler::Notify(Arc::new(move |c| Box::pin(f(c))))
+}
+
+/// Runs a handler as far as it comes without waiting; if it waits, a task goes on with it. Without the
+/// budget of tokio: the task that calls this may have used it up, and the handler would wait for nothing.
+pub(crate) fn first_step(f: &mut HandlerFuture) -> Poll<Result<Value, CallError>> {
+    let mut cx = Context::from_waker(Waker::noop());
+    Pin::new(&mut tokio::task::unconstrained(f)).poll(&mut cx)
 }
 
 pub(crate) fn handler_kind(h: &Handler) -> u8 {

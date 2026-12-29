@@ -29,16 +29,18 @@ use crate::rpc_access::{
 };
 use crate::rpc_rights::{RightWatch, is_watched, right_ends, right_now, rights_version};
 use crate::rpc_service::{
-    Call, CallError, Handler, Input, Output, Service, call_error, handler, handler_kind,
-    sendable_code, stream_handler,
+    Call, CallError, Handler, Input, Output, Service, call_error, first_step, handler,
+    handler_kind, sendable_code, stream_handler,
 };
 use crate::stream::{Stream, check_result};
 use crate::transport::BoxStream;
 use crate::transport::{TransportError, read_frame};
 use crate::waiting::{hold_call, hold_frame, take_waiting};
+use std::any::Any;
 use std::collections::VecDeque;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use tokio::io::ReadHalf;
 use tokio::sync::watch;
 
@@ -493,7 +495,7 @@ pub(crate) fn handle_call(
             Ok(r) => r,
             Err(j) if j.is_panic() => {
                 // text only to the hook; 500 goes out without details (SPEC 9.3)
-                report_handler_error(&c2, &name2, &panic_error(j));
+                report_handler_error(&c2, &name2, &panic_error(j.into_panic()));
                 Err(call_error(CODE_INTERNAL, None))
             }
             Err(_) => Err(call_error(CODE_CANCELED, None)), // cancelled: gets dropped
@@ -504,8 +506,7 @@ pub(crate) fn handle_call(
 }
 
 /// Error for the hook when a handler crashes (panic).
-fn panic_error(j: tokio::task::JoinError) -> CallError {
-    let p = j.into_panic();
+fn panic_error(p: Box<dyn Any + Send>) -> CallError {
     let text = p
         .downcast_ref::<&str>()
         .map(|s| s.to_string())
@@ -626,20 +627,39 @@ pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         node: Default::default(),
         guest: None,
     };
-    // Here and not in the task, so that the order stays (NO1). Without the lock, because the handler may ask
-    // the connection for something; its crash must not end the task that reads.
-    let fut = catch_unwind(AssertUnwindSafe(|| f(call)));
-    let task = tokio::spawn(fut.unwrap_or_else(|p| Box::pin(async { resume_unwind(p) })));
+    audit_call(c, &name);
+    if c.service.fast.contains(&method) {
+        tell_fast(c);
+    }
+    // Here and not in the task, as far as it comes without waiting, so that the order stays (NO1, NO5).
+    // Without the lock, because the handler may ask the connection for something; its crash must not end the
+    // task that reads.
+    let begun = catch_unwind(AssertUnwindSafe(|| {
+        let mut fut = f(call);
+        match first_step(&mut fut) {
+            Poll::Pending => Ok(fut),
+            Poll::Ready(r) => Err(r.err()),
+        }
+    }));
+    let (fut, err) = match begun {
+        Ok(Ok(fut)) => (Some(fut), None),
+        Ok(Err(err)) => (None, err),
+        Err(p) => (None, Some(panic_error(p))),
+    };
+    if let Some(err) = err {
+        report_handler_error(c, &name, &err);
+    }
+    let Some(fut) = fut else {
+        c.state.lock().unwrap().notes.remove(&n);
+        return;
+    };
+    let task = tokio::spawn(fut);
     {
         let mut st = c.state.lock().unwrap();
         if st.closed {
             return task.abort();
         }
         st.notes.insert(n, Some(task.abort_handle()));
-    }
-    audit_call(c, &name);
-    if c.service.fast.contains(&method) {
-        tell_fast(c);
     }
     let deadline = c
         .service
@@ -664,7 +684,9 @@ pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         };
         match joined {
             Ok(Err(err)) => report_handler_error(&c2, &name, &err),
-            Err(j) if j.is_panic() => report_handler_error(&c2, &name, &panic_error(j)),
+            Err(j) if j.is_panic() => {
+                report_handler_error(&c2, &name, &panic_error(j.into_panic()))
+            }
             _ => {}
         }
         c2.state.lock().unwrap().notes.remove(&n);

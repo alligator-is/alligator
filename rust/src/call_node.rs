@@ -5,9 +5,10 @@
 use crate::connmgr::Manager;
 use crate::distribute::Balancer;
 use crate::identity::PeerId;
-use crate::rpc_service::{Call, Handler, ServiceMethod};
+use crate::rpc_service::{Call, Handler, ServiceMethod, first_step};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
+use std::task::Poll;
 use tokio::sync::watch;
 
 /// The part of a running node that calls others: `named_call`, `node_call`, `node_connect`,
@@ -56,9 +57,16 @@ fn started_node(slot: &NodeSlot) -> Option<NodeRef> {
     slot.borrow().as_ref().map(|n| NodeRef(node_core(n)))
 }
 
-/// The method with the node of the slot in each of its calls.
-pub(crate) fn method_with_node(mut m: ServiceMethod, slot: &NodeSlot) -> ServiceMethod {
-    let slot = slot.clone();
+/// The turn of the NOTIFYs that wait for the start; it goes round in the order in which they came.
+pub(crate) type Turns = Arc<tokio::sync::Mutex<()>>;
+
+/// The method with the node of the slot in each of its calls. All methods of a node share `turns`.
+pub(crate) fn method_with_node(
+    mut m: ServiceMethod,
+    slot: &NodeSlot,
+    turns: &Turns,
+) -> ServiceMethod {
+    let (slot, turns) = (slot.clone(), turns.clone());
     m.handler = match m.handler {
         Handler::Call(f) => Handler::Call(Arc::new(move |mut c: Call| {
             let (f, slot) = (f.clone(), slot.clone());
@@ -68,15 +76,25 @@ pub(crate) fn method_with_node(mut m: ServiceMethod, slot: &NodeSlot) -> Service
             })
         })),
         Handler::Notify(f) => Handler::Notify(Arc::new(move |mut c: Call| {
+            let turns = turns.clone();
             // not only in the future: those run at the same time, and the order would be lost (NO1)
-            if let Some(n) = started_node(&slot) {
+            if let Some(n) = started_node(&slot)
+                && turns.try_lock().is_ok()
+            {
                 c.node = n;
                 return f(c);
             }
+            // During the start they queue here, and those behind them until all have begun (NO5).
             let (f, slot) = (f.clone(), slot.clone());
             Box::pin(async move {
+                let turn = turns.lock_owned().await;
                 c.node = slot_node(slot).await;
-                f(c).await
+                let mut fut = f(c);
+                if let Poll::Ready(r) = first_step(&mut fut) {
+                    return r;
+                }
+                drop(turn);
+                fut.await
             })
         })),
         Handler::Stream(kind, f) => Handler::Stream(
@@ -92,6 +110,10 @@ pub(crate) fn method_with_node(mut m: ServiceMethod, slot: &NodeSlot) -> Service
     };
     m
 }
+
+#[cfg(test)]
+#[path = "call_node_tests.rs"]
+mod notify_tests;
 
 #[cfg(test)]
 mod tests {

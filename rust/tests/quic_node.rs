@@ -165,8 +165,8 @@ async fn nodes_talk_over_quic() {
     assert!(now.iter().any(|c| remote_addr(c) == Some(first)));
 }
 
-/// What a handler of NOTIFY does before it returns its future happens in the order in which they came, also
-/// in a node, where each one gets `c.node` first (PLANUNG NO1).
+/// What a handler of NOTIFY does before it waits for the first time happens in the order in which they came,
+/// also in a node, where each one gets `c.node` first (PLANUNG NO1), and also in its future (NO5).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn notifies_begin_in_order() {
     const BURSTS: u64 = 30;
@@ -185,8 +185,26 @@ async fn notifies_begin_in_order() {
         }
     };
     let fast = json_value(&serde_json::json!({"delivery": "fast"}));
+    let sender = began.clone();
+    let in_future = ServiceMethod {
+        name: "note.future".into(),
+        id: 11,
+        describe: None,
+        handler: notify_handler(move |c: Call| {
+            let began = sender.clone();
+            async move {
+                let _ = began.send(c.args[0].clone());
+                tokio::task::yield_now().await;
+                Ok(Value::Null)
+            }
+        }),
+    };
     let o = RunOptions {
-        methods: vec![note("note", 9, None), note("note.fast", 10, Some(fast))],
+        methods: vec![
+            note("note", 9, None),
+            note("note.fast", 10, Some(fast)),
+            in_future,
+        ],
         ..RunOptions::default()
     };
     let (a, b) = (node(1, BOTH, "").await, node_with(2, BOTH, "", o).await);
@@ -196,7 +214,7 @@ async fn notifies_begin_in_order() {
         let (c, _) = connect_via(&a.n, &id, &[addr]).await;
         assert_eq!(has_datagrams(&c), way == "quic");
         echo_over(&c).await; // a NOTIFY before the admission is dropped (8.10)
-        for name in ["note", "note.fast"] {
+        for name in ["note", "note.fast", "note.future"] {
             let mut newest = 0;
             let mut overtaken = 0;
             for i in 0..=BURSTS * BURST {

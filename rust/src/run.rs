@@ -547,7 +547,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let mdns_bind = opts.mdns_test.as_ref().and_then(|m| m.bind);
     // the own methods get the node with each call, as soon as it runs (SA1)
     let (ready, slot) = tokio::sync::watch::channel(None);
-    let with_node = |m| crate::call_node::method_with_node(m, &slot);
+    let turns = Default::default();
+    let with_node = |m| crate::call_node::method_with_node(m, &slot, &turns);
     let mut methods: Vec<_> = opts.methods.into_iter().map(with_node).collect();
     let net_opts = crate::netchange::NetWatchOptions {
         interfaces: opts.interfaces,
