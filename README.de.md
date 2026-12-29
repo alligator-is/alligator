@@ -1090,3 +1090,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Vollmacht für Partner, dritter Teil (DK, 2026-12-29): der Befehl. `alligator partner allow` stellt eine Vollmacht aus und schreibt sie in eine Datei, `partner ls` zeigt alle
   und erinnert 30 Tage vor dem Ende, `partner revoke` nimmt einem Partner alles wieder. Er nennt die Datei bei `token issue --mandate`; was kein Knoten annehmen würde, lehnt schon
   der Befehl ab. Dazu eine Anleitung auf der Website. Die App folgt. SPEC 0.206.
+- Vollmacht für Partner, vierter Teil (DK, 2026-12-29): die App. Unter Zugang gibt es „Partner selbst Zugang geben lassen“: Vollmacht ausstellen, sehen, was gilt, alles entziehen;
+  und für den Partner das Ausstellen mit einer Vollmacht. Vor jeder Vollmacht fragt das System, nicht die Oberfläche. „Berechtigung prüfen“ zeigt, wessen Partner ein Token
+  ausgestellt hat. Mit Anleitung in der Hilfe, in allen Sprachen der App. Zwischen Knoten ändert sich nichts.

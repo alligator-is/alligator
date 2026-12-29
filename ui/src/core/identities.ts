@@ -351,6 +351,8 @@ export type RootInfo = { path: string, rootId: string, profile: "pq" | "classic"
 /** A new token. `root` is the path of an unlocked root file; `expiresMs` at most 90 days ahead. */
 export type IssueInput = {
 	root: string, holder: string, rights: string[], prefixes: string[], groups: string[], expiresMs: number, out?: string,
+	/** As a partner of another root: its mandates, as text or files (SPEC 8.13). */
+	mandates?: string[],
 }
 /** An issued token in text form. */
 export type IssuedToken = { token: string, bytes: number, seal: boolean, expiresMs: number, out: string | null }
@@ -368,7 +370,19 @@ export type TokenBlockInfo = { kind: "authority" | "attenuation", version: numbe
 /** A checked token: `seal` only in profile pq ("none" in classic). */
 export type TokenInfo = {
 	rootId: string, bytes: number, expiresMs: number | null, seal: "valid" | "invalid" | "missing" | "none", blocks: TokenBlockInfo[],
+	/** Mandates that come along with it; null for a broken one. */
+	mandates?: (MandateInfo | null)[],
 }
+/**
+ * A mandate (SPEC 8.13): `issuer` lets `partner` (root IDs) issue tokens for these method prefixes and groups, each
+ * for at most `maxDays`. `renew`: it holds, but ends within 30 days.
+ */
+export type MandateInfo = {
+	issuer: string, partner: string, prefixes: string[], groups: string[], maxDays: number, fromMs: number, untilMs: number,
+	state: "holds" | "renew" | "later" | "over" | "revoked",
+}
+export type PartnerInput = { root: string, partner: string, prefixes: string[], groups: string[], days: number, maxDays: number }
+
 /** A signed revocation: entry `seq` of the root's log, written to `out`. */
 export type Revoked = { seq: number, revocationId: string, bytes: number, untilMs: number | null, out: string }
 
@@ -395,7 +409,7 @@ export interface ISigningService {
 	createRoot(path: string, profile: "pq" | "classic", passphrase: string): Promise<RootInfo>
 	unlock(path: string, passphrase: string): Promise<RootInfo>
 	lock(path: string): Promise<void>
-	/** Copies a root file with its `.id`, `.revocations` and `.allowed` into `dir`; no passphrase needed. */
+	/** Copies a root file with its `.id`, `.revocations`, `.allowed` and `.mandates` into `dir`; no passphrase needed. */
 	backup(path: string, dir: string): Promise<RootBackup>
 	refresh(): Promise<void>
 	issue(input: IssueInput): Promise<IssuedToken>
@@ -403,6 +417,14 @@ export interface ISigningService {
 	inspect(token: string, root: string, quiet?: boolean): Promise<TokenInfo>
 	attenuate(token: string, root: string, only: string[], expiresMs?: number, out?: string): Promise<{ token: string, out: string | null }>
 	revoke(root: string, what: string, block: number, untilMs?: number, out?: string): Promise<Revoked>
+	/** The mandates the root of this file has issued, oldest first; needs no passphrase and reports no failure. */
+	partners(root: string): Promise<MandateInfo[]>
+	/** Signs a mandate for a partner, after the Rust part has asked the user; `out` is the file for the partner. */
+	allowPartner(input: PartnerInput): Promise<MandateInfo & { out: string, text: string }>
+	/** Revokes all mandates of a partner; one revocation file each, for the nodes. */
+	revokePartner(root: string, partner: string): Promise<{ files: string[] }>
+	/** Checks a mandate (text or file); a failure is reported. */
+	inspectMandate(mandate: string): Promise<MandateInfo>
 	/**
 	 * Renews the network key with an unlocked root for the node with the `node.json` at `node` on this computer,
 	 * which passes it on (SPEC 2.6); `out` and `back` are peer IDs. `from`: when the new key applies (ms).

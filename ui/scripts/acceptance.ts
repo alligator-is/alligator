@@ -28,7 +28,7 @@
  * Nodes listen only on 127.0.0.1.
  */
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -515,6 +515,68 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			const r = await send("Page.captureScreenshot", { format: "png" })
 			writeFileSync(join(process.env.ACCEPTANCE_SHOTS, `token-check-${profile}.png`), Buffer.from(r.result.data, "base64"))
 		}
+	})
+
+	await step("Partner: Vollmacht ausstellen, damit eine Berechtigung, prüfen, alles entziehen", async () => {
+		const partnerRoot = join(dir, "partner.root")
+		await workspace("workspace.access")
+		await page(`A.details(${q(t("details.keys"))})`)
+		// the partner's own master key, then the one of the network again as the one in use
+		await page(`A.radio(${q(t("signing.modeCreate"))})`)
+		await page(`A.set(${q(t("signing.rootFile"))}, ${q(partnerRoot)})`)
+		await page(`A.radio(${q(t(profile === "pq" ? "signing.profilePq" : "signing.profileClassic"))})`)
+		await page(`A.set(${q(t("signing.passphrase"))}, ${q(PASSPHRASE)})`)
+		await page(`A.set(${q(t("signing.passphraseRepeat"))}, ${q(PASSPHRASE)})`)
+		await act(`A.click(${q(t("signing.create"))})`, t("signing.rootCreated"))
+		const partner = readFileSync(partnerRoot + ".id", "utf8").trim()
+		await page(`A.radio(${q(t("signing.modeUnlock"))})`)
+		await page(`A.set(${q(t("signing.rootFile"))}, ${q(rootFile)})`)
+		await page(`A.set(${q(t("signing.passphrase"))}, ${q(PASSPHRASE)})`)
+		await act(`A.click(${q(t("signing.unlock"))})`, t("signing.unlocked"))
+
+		await page(`A.details(${q(t("details.partners"))})`)
+		await page(`A.set(${q(t("partner.id"))}, ${q(partner)})`)
+		await page(`A.set(${q(t("partner.prefixes"))}, "hello")`)
+		await act(`A.click(${q(t("partner.allow"))})`, t("partner.allowed"))
+		await page(`A.until(() => document.querySelector("[data-partners] [data-partner=holds]")?.innerText.includes("hello*"), "the mandate in the list")`)
+		const mandate = readdirSync(dir).find((f) => f.endsWith(".mandate"))
+		assert.ok(mandate, "the file for the partner next to the master key")
+
+		await helpShot(profile, "partner", `document.querySelector("[data-partners-panel]")`)
+
+		// the other side: the partner issues a permission, here for the first node
+		await page(`A.radio(${q(t("partner.use"))})`)
+		await page(`A.set(${q(t("partner.mandate"))}, ${q(join(dir, mandate))})`)
+		await page(`A.until(() => document.querySelector("[data-mandate=holds]"), "the mandate is read")`)
+		await page(`A.set(${q(t("partner.holder"))}, ${q(nodes[0]!.peer)})`)
+		await act(`A.click(${q(t("partner.issue"))})`, t("partner.issued"))
+		const token = await page<string>(`A.until(() => document.querySelector("[data-partner-token] [data-long^=alt1]")?.dataset.long, "the permission")`)
+		await helpShot(profile, "partner-4", `document.querySelector("[data-partners-panel]")`)
+		await page(`A.details(${q(t("details.inspect"))})`)
+		await page(`(() => {
+			const el = document.querySelector("[data-token-check] input")
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${q(token)})
+			el.dispatchEvent(new Event("input", { bubbles: true }))
+		})()`)
+		await page(`A.until(() => document.querySelector("[data-token-result]")?.innerText.includes(${q(t("tokenCheck.partnerOf"))}), "the check names whose partner issued it")`)
+
+		await page(`A.radio(${q(t("partner.give"))})`)
+		await page(`A.until(() => document.querySelector("[data-partners] [data-partner=holds]"), "the list again")`)
+		await page(`A.click(${q(t("partner.revoke"))}, document.querySelector("[data-partners]"))`)
+		await act(`A.click(${q(t("view.sure"))}, document.querySelector("[data-partners]"))`, t("partner.revoked"))
+		await page(`A.until(() => document.querySelector("[data-partners] [data-partner=revoked]") && !document.querySelector("[data-partners] [data-partner=holds]"), "taken back in the list")`)
+
+		// the partner takes its own permission back as well; it is the newest one in the list
+		const issued = `document.querySelector("[data-access-section=node]")`
+		await page(`A.until(() => ${issued}?.innerText.includes("hello*"), "the partner's permission in the list")`)
+		await page(`A.click(${q(t("access.revoke"))}, ${issued})`)
+		await page(`(async () => { const b = await A.until(() => document.querySelector("input[data-netkey-exclude]"), "question about the network"); if (b.checked) b.click(); return true })()`)
+		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, t("access.revokedDone"))
+		await page(`A.until(() => !${issued}?.innerText.includes("hello*"), "only the zone is left")`)
+
+		// only the master key of the network stays open
+		const row = `A.until(() => [...document.querySelectorAll("div")].filter((d) => A.visible(d) && d.innerText.includes("partner.root") && d.querySelector("button[aria-label=" + CSS.escape(${q(t("signing.lock"))}) + "]")).at(-1), "row of partner.root")`
+		await act(`(async () => A.click(${q(t("signing.lock"))}, await ${row}))()`, t("signing.locked"))
 	})
 
 	/** Opens "Connect a device" below the list of nodes, with its advanced part (the connection code). */

@@ -32,6 +32,7 @@ use serde_json::{Value as J, json};
 
 use crate::admin::{AppError, app_error};
 use crate::guard::{is_key_file, is_remote};
+use crate::partner::{bundle_json, mandates_for};
 
 /// An unlocked root locks itself after this long without use.
 pub const IDLE: Duration = Duration::from_secs(15 * 60);
@@ -49,11 +50,11 @@ pub fn create_keys() -> Keys {
     }
 }
 
-fn sign_error(e: IssueError) -> AppError {
+pub(crate) fn sign_error(e: IssueError) -> AppError {
     app_error("sign", &[("code", e.code), ("text", &e.message)])
 }
 
-fn io_error(path: &Path, e: std::io::Error) -> AppError {
+pub(crate) fn io_error(path: &Path, e: std::io::Error) -> AppError {
     app_error(
         "fileUnreadable",
         &[
@@ -63,7 +64,7 @@ fn io_error(path: &Path, e: std::io::Error) -> AppError {
     )
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -78,7 +79,7 @@ fn profile_name(p: Profile) -> &'static str {
 }
 
 /// A value given directly or the content of a file (token, root ID, ticket).
-fn text_or_file(s: &str) -> Result<String, AppError> {
+pub(crate) fn text_or_file(s: &str) -> Result<String, AppError> {
     let t = s.trim();
     let p = Path::new(t);
     if !t.is_empty() && !is_key_file(p) && !is_remote(p) && p.is_file() {
@@ -101,7 +102,7 @@ fn root_info(path: &Path, root: &Root) -> J {
 }
 
 /// The `.id` file next to a root file.
-fn id_path(path: &Path) -> PathBuf {
+pub(crate) fn id_path(path: &Path) -> PathBuf {
     let mut p = path.as_os_str().to_owned();
     p.push(".id");
     p.into()
@@ -117,7 +118,7 @@ pub fn expire(keys: &Keys) {
 }
 
 /// The unlocked root of `path`; marks it as used.
-fn unlocked(keys: &Keys, path: &str) -> Result<Root, AppError> {
+pub(crate) fn unlocked(keys: &Keys, path: &str) -> Result<Root, AppError> {
     expire(keys);
     let mut g = keys.unlocked.lock().unwrap();
     let (root, used) = g
@@ -196,9 +197,9 @@ pub fn root_unlock(keys: &Keys, path: &str, passphrase: &str) -> Result<String, 
     Ok(info.to_string())
 }
 
-/// Files next to a root file that belong to it: `<file>.id`, `<file>.revocations` and
-/// `<file>.allowed` (what `alligator allow` issued, SPEC 11.3).
-const ROOT_EXTRA: [&str; 3] = [".id", ".revocations", ".allowed"];
+/// Files next to a root file that belong to it: `<file>.id`, `<file>.revocations`, `<file>.allowed` (what
+/// `alligator allow` issued) and `<file>.mandates` (mandates for partners, SPEC 11.3).
+const ROOT_EXTRA: [&str; 4] = [".id", ".revocations", ".allowed", ".mandates"];
 
 /// Copies a root file with the files that belong to it into `dir` (created if missing) without a
 /// passphrase: the file stays encrypted. Refuses to overwrite; reads every copy back and compares
@@ -292,6 +293,9 @@ pub struct IssueInput {
     pub expires_ms: i64,
     /// File to write the token to (optional).
     pub out: Option<String>,
+    /// As a partner of another root: its mandates, as text or files (SPEC 8.13).
+    #[serde(default)]
+    pub mandates: Vec<String>,
 }
 
 fn write_out(out: &Option<String>, text: &str) -> Result<Option<String>, AppError> {
@@ -320,17 +324,16 @@ pub fn token_issue(keys: &Keys, input: &IssueInput) -> Result<String, AppError> 
         ));
     }
     let root = unlocked(keys, &input.root)?;
-    let t = issue_token(
-        &root,
-        &Grant {
-            holder: holder.0,
-            rights: input.rights.clone(),
-            prefixes: input.prefixes.clone(),
-            groups: input.groups.clone(),
-            expires: Some(input.expires_ms / 1000),
-        },
-    )
-    .map_err(sign_error)?;
+    let grant = Grant {
+        holder: holder.0,
+        rights: input.rights.clone(),
+        prefixes: input.prefixes.clone(),
+        groups: input.groups.clone(),
+        expires: Some(input.expires_ms / 1000),
+    };
+    let mandates = mandates_for(&root, &grant, &input.mandates)?;
+    let mut t = issue_token(&root, &grant).map_err(sign_error)?;
+    t.mandates = mandates;
     let text = token_text(&t);
     let out = write_out(&input.out, &text)?;
     Ok(json!({
@@ -348,7 +351,7 @@ fn read_token(token: &str) -> Result<TokenBundle, AppError> {
         .ok_or_else(|| app_error("invalidArg", &[("text", "token")]))
 }
 
-fn read_root_id(root: &str) -> Result<Vec<u8>, AppError> {
+pub(crate) fn read_root_id(root: &str) -> Result<Vec<u8>, AppError> {
     parse_root_id_text(&text_or_file(root)?)
         .ok_or_else(|| app_error("invalidArg", &[("text", "root ID")]))
 }
@@ -387,6 +390,7 @@ pub fn token_inspect(token: &str, root: &str) -> Result<String, AppError> {
         "expiresMs": token_expiry(&info).map(|s| s * 1000),
         "seal": seal,
         "blocks": blocks,
+        "mandates": bundle_json(&t.mandates),
     })
     .to_string())
 }
@@ -411,6 +415,39 @@ pub fn token_attenuate(
     });
     let out = write_out(out, &text)?;
     Ok(json!({ "token": text, "out": out }).to_string())
+}
+
+/// What can go wrong with the lists next to a root file.
+pub(crate) fn log_error(e: IssueError, root_file: &Path) -> AppError {
+    match e.code {
+        "already-revoked" => app_error("alreadyRevoked", &[]),
+        "log-missing" => app_error(
+            "revocationLogMissing",
+            &[(
+                "path",
+                &revocation_log_path(root_file).display().to_string(),
+            )],
+        ),
+        _ => sign_error(e),
+    }
+}
+
+/// Writes a signed revocation to `out`, by default `revocation-<seq>.rev` next to the root file.
+pub(crate) fn write_rev(
+    root_file: &Path,
+    seq: u64,
+    entry: &[u8],
+    out: &Option<String>,
+) -> Result<PathBuf, AppError> {
+    let file = match out.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
+        Some(o) => PathBuf::from(o),
+        None => root_file
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(format!("revocation-{seq}.rev")),
+    };
+    std::fs::write(&file, entry).map_err(|e| io_error(&file, e))?;
+    Ok(file)
 }
 
 /// Revokes a token (text or file; `block` of it) or a revocation ID (128 hex characters) with an
@@ -449,22 +486,8 @@ pub fn token_revoke(
     }
     let path = PathBuf::from(root_path.trim());
     let (seq, entry) =
-        revoke_logged(&root, &path, &revocation_id, until).map_err(|e| match e.code {
-            "already-revoked" => app_error("alreadyRevoked", &[]),
-            "log-missing" => app_error(
-                "revocationLogMissing",
-                &[("path", &revocation_log_path(&path).display().to_string())],
-            ),
-            _ => sign_error(e),
-        })?;
-    let out_path = match out.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
-        Some(o) => PathBuf::from(o),
-        None => path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join(format!("revocation-{seq}.rev")),
-    };
-    std::fs::write(&out_path, &entry).map_err(|e| io_error(&out_path, e))?;
+        revoke_logged(&root, &path, &revocation_id, until).map_err(|e| log_error(e, &path))?;
+    let out_path = write_rev(&path, seq, &entry, out)?;
     Ok(json!({
         "seq": seq,
         "revocationId": revocation_id.iter().map(|x| format!("{x:02x}")).collect::<String>(),

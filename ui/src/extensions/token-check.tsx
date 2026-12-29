@@ -13,6 +13,7 @@ import {
 import { NetworkServiceIdentity, SigningServiceIdentity, type Revoked, type TokenInfo } from "../core/identities.ts"
 import type { Right } from "../services/admin-forms.ts"
 import { DURATIONS, holderKind } from "../services/invite.ts"
+import { scopeText } from "../services/partners.ts"
 import { rootFor } from "../services/signing-forms.ts"
 import { effectiveUntil, narrowedTo, tokenState, tokenView, type Restriction } from "../services/token-view.ts"
 import { leftText } from "../services/overview.ts"
@@ -22,6 +23,7 @@ import { CodeEditor } from "../shell/code-editor.tsx"
 import { useAction } from "./access-panels.tsx"
 import { RightsPicker } from "./groups-editor.tsx"
 import { ConfirmButton, IdInput, IdText, LongText, SecretInput, timeText, useNickname } from "./node-view.tsx"
+import { useMandateState } from "./partners-panel.tsx"
 import { useOwnPeers } from "./signing-panels.tsx"
 import { HelpButton } from "./help-view.tsx"
 
@@ -87,6 +89,7 @@ export function TokenCheck() {
 	const issued = useStore(signing.issued)
 	const nodes = useStore(network.nodes)
 	const own = useOwnPeers()
+	const stateText = useMandateState()
 	const action = useAction()
 	const [token, setToken] = useState("")
 	const [otherRoot, setOtherRoot] = useState("")
@@ -209,6 +212,14 @@ export function TokenCheck() {
 							{ownRoot ? <Badge size="small" appearance="tint" color="success">{t("tokenCheck.ownRoot")}</Badge> : null}
 							{info.seal === "valid" ? <Badge size="small" appearance="tint">{t("signing.sealValid")}</Badge> : null}
 						</div>
+						{info.mandates?.length ? <>
+							<Caption1 className={styles.label}>{t("tokenCheck.partnerOf")}</Caption1>
+							<div className={styles.block} data-token-mandates="">
+								{info.mandates.map((m, i) => m ? (
+									<span key={i} className={styles.value}><IdText id={m.issuer} keep={8} /><Caption1 className={styles.hint}>{scopeText(m)} · {stateText(m)}</Caption1></span>
+								) : <Caption1 key={i} style={{ color: tokens.colorPaletteRedForeground1 }}>{t("tokenCheck.mandateBroken")}</Caption1>)}
+							</div>
+						</> : null}
 						<Caption1 className={styles.label}>{t("tokenCheck.size")}</Caption1>
 						<Caption1>{t("tokenCheck.sizeText", { bytes: info.bytes, blocks: info.blocks.length })}</Caption1>
 					</div>

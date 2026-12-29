@@ -29,6 +29,7 @@ import { GroupsEditor } from "./groups-editor.tsx"
 import { ConfirmButton, CopyButton, IdInput, idLabel, useHideIds } from "./node-view.tsx"
 import { useSigner } from "./signer.tsx"
 import { RootBackupButton } from "./root-backup.tsx"
+import { PartnersPanel } from "./partners-panel.tsx"
 import { KeysPanel, useOwnPeers } from "./signing-panels.tsx"
 import { TokenCheck } from "./token-check.tsx"
 import { Details } from "./details.tsx"
@@ -298,10 +299,11 @@ function AccessItem({ entry, state, daysLeft, kind, onExtend, onRevoke }: {
 	)
 }
 
-/** More about access, folded: the master keys and checking a permission someone gave you. */
+/** More about access, folded: the master keys, checking a permission someone gave you, and partners. */
 const ACCESS_SECTIONS = [
 	{ key: "keys", title: "details.keys", content: KeysPanel },
 	{ key: "inspect", title: "details.inspect", content: TokenCheck },
+	{ key: "partners", title: "details.partners", content: PartnersPanel },
 ]
 
 /** The middle of "Access": who may do what, invite, the master key. */

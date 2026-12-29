@@ -15,6 +15,7 @@ pub mod invites;
 pub mod kept;
 pub mod licenses;
 mod own_program;
+pub mod partner;
 pub mod runner;
 pub mod signing;
 pub mod tray;
@@ -26,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use admin::{AppError, Connections, TargetInput};
 use guard::{Access, Guard, Question};
 use kept::Kept;
+use partner::PartnerInput;
 use runner::{InitInput, Runner, StartInput};
 use serde::Serialize;
 use signing::{IssueInput, Keys};
@@ -425,6 +427,39 @@ async fn token_revoke(
         signing::token_revoke(k, &root, &what, block, until_ms, &out)
     })
     .await
+}
+
+#[tauri::command(async)]
+fn partner_list(root: String) -> Result<String, AppError> {
+    partner::partner_list(&root)
+}
+
+/// A mandate holds up to a year for whoever the partner gives a token: the user agrees to each (DK32).
+#[tauri::command]
+async fn partner_allow(
+    window: tauri::WebviewWindow,
+    keys: State<'_, Arc<Keys>>,
+    mut input: PartnerInput,
+) -> Result<String, AppError> {
+    let what = partner::allow_text(&mut input)?;
+    if !asked(&window, Question::Partner, &what).await {
+        return Err(admin::app_error("partnerRefused", &[]));
+    }
+    blocking(&keys, move |k| partner::partner_allow(k, &input)).await
+}
+
+#[tauri::command]
+async fn partner_revoke(
+    keys: State<'_, Arc<Keys>>,
+    root: String,
+    partner: String,
+) -> Result<String, AppError> {
+    blocking(&keys, move |k| partner::partner_revoke(k, &root, &partner)).await
+}
+
+#[tauri::command(async)]
+fn mandate_inspect(mandate: String) -> Result<String, AppError> {
+    partner::mandate_inspect(&mandate)
 }
 
 #[tauri::command]
@@ -939,6 +974,10 @@ pub fn run() {
             token_inspect,
             token_attenuate,
             token_revoke,
+            partner_list,
+            partner_allow,
+            partner_revoke,
+            mandate_inspect,
             network_key_renew,
             ticket_create,
             ticket_inspect,

@@ -70,6 +70,7 @@ fn root_token_revocation() {
         groups: vec![],
         expires_ms,
         out,
+        mandates: vec![],
     };
     let day = 86_400_000;
     assert_eq!(
@@ -290,4 +291,133 @@ fn tickets_with_qr() {
         "staticEkPqOnly"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Both sides of a mandate (SPEC 8.13, PLANUNG DK32): issuing, tokens of the partner, taking it back.
+#[test]
+fn partner_mandates() {
+    use alligator_ui::partner::*;
+    const DAY: i64 = 86_400_000;
+    let dir = temp_dir("partner");
+    let keys = create_keys();
+    let make = |name: &str, profile: &str| {
+        let path = dir.join(name).join("app.root").display().to_string();
+        let info = json(&root_init(&keys, &path, profile, PASS).unwrap());
+        (path, info["rootId"].as_str().unwrap().to_string())
+    };
+    let (own, own_id) = make("own", "pq");
+    let (other, other_id) = make("partner", "pq");
+    let (_, classic_id) = make("classic", "classic");
+    let list = || json(&partner_list(&own).unwrap());
+    assert_eq!(list(), serde_json::json!([]));
+
+    let input = |partner: &str, prefix: &str| PartnerInput {
+        root: own.clone(),
+        partner: partner.into(),
+        prefixes: vec![prefix.into()],
+        groups: vec!["org:partner".into()],
+        days: 90,
+        max_days: 7,
+    };
+    let code = |r: Result<String, AppError>| r.unwrap_err().code;
+    assert_eq!(
+        code(partner_allow(&keys, &input(&own_id, "shop."))),
+        "partnerSelf"
+    );
+    assert_eq!(
+        code(partner_allow(&keys, &input(&classic_id, "shop."))),
+        "partnerProfile"
+    );
+    assert_eq!(
+        code(partner_allow(&keys, &input("nonsense", "shop."))),
+        "invalidArg"
+    );
+    for never in ["admin.", "admin", "admin.status", ""] {
+        assert_eq!(
+            code(partner_allow(&keys, &input(&other_id, never))),
+            "sign",
+            "{never}"
+        );
+    }
+    assert!(list().as_array().unwrap().is_empty());
+    // what the dialog shows is signed: a file with the root ID is read once
+    let id_file = dir.join("other-id.txt");
+    std::fs::write(&id_file, &other_id).unwrap();
+    let mut shown = input(id_file.to_str().unwrap(), "shop.");
+    assert!(
+        allow_text(&mut shown)
+            .unwrap()
+            .starts_with("shop.*, org:partner · 90 d · bq")
+    );
+    assert_eq!(shown.partner, other_id);
+
+    let given = json(&partner_allow(&keys, &input(&other_id, "shop.")).unwrap());
+    let file = given["out"].as_str().unwrap().to_string();
+    assert!(file.ends_with(".mandate") && given["text"].as_str().unwrap().starts_with("alm1"));
+    // a second one of the same day does not take its place
+    let more = json(&partner_allow(&keys, &input(&other_id, "shop.")).unwrap());
+    assert_ne!(more["out"], given["out"]);
+    assert_eq!(list().as_array().unwrap().len(), 2);
+    assert_eq!(list()[0]["state"], "holds");
+
+    // the partner sees what it may do and issues a token within it
+    let shown = json(&mandate_inspect(&file).unwrap());
+    assert_eq!(shown["issuer"], own_id.as_str());
+    assert_eq!(shown["partner"], other_id.as_str());
+    assert_eq!(shown["maxDays"], 7);
+    assert_eq!(code(mandate_inspect("alm1nonsense")), "mandateInvalid");
+    let holder = create_identity(&[9; 32], Profile::Pq).unwrap().peer_id;
+    let issue = |root: &str, right: &str, days: i64| {
+        token_issue(
+            &keys,
+            &IssueInput {
+                root: root.into(),
+                holder: peer_id_text(&holder),
+                rights: vec![right.into()],
+                prefixes: vec![],
+                groups: vec![],
+                expires_ms: now_ms() + days * DAY - 1000,
+                out: None,
+                mandates: vec![file.clone()],
+            },
+        )
+    };
+    assert_eq!(code(issue(&own, "shop.list", 7)), "mandateOtherPartner");
+    assert_eq!(code(issue(&other, "chat.list", 7)), "mandateOutside");
+    assert_eq!(code(issue(&other, "shop.list", 8)), "mandateMaxDays");
+    let token = json(&issue(&other, "shop.list", 7).unwrap());
+    let info = json(&token_inspect(token["token"].as_str().unwrap(), &other_id).unwrap());
+    assert_eq!(info["mandates"][0]["issuer"], own_id.as_str());
+    assert_eq!(info["mandates"][0]["state"], "holds");
+
+    // everything back: one revocation per mandate, once
+    assert_eq!(
+        code(partner_revoke(&keys, &own, &classic_id)),
+        "partnerUnknown"
+    );
+    let files = json(&partner_revoke(&keys, &own, &other_id).unwrap());
+    let files = files["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    let root = decrypt_root_file(&std::fs::read(&own).unwrap(), PASS).unwrap();
+    let key = root.mldsa.as_ref().map(|k| k.public_key.clone());
+    for f in files {
+        let entry = std::fs::read(f.as_str().unwrap()).unwrap();
+        assert!(verify_revocation(&entry, &root.root_id, key.as_deref()).is_some());
+    }
+    assert_eq!(list()[1]["state"], "revoked");
+    assert_eq!(
+        code(partner_revoke(&keys, &own, &other_id)),
+        "alreadyRevoked"
+    );
+
+    // the list belongs to the backup of the root
+    let copy = dir.join("copy").display().to_string();
+    let saved = json(&root_backup(&own, &copy).unwrap());
+    assert!(
+        saved["files"]
+            .as_array()
+            .unwrap()
+            .contains(&"app.root.mandates".into())
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }

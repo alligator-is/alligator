@@ -138,6 +138,7 @@ Eintrag in `node.json`; es genügt, dass er dem eigenen Root vertraut.
 | DK29 | Was der Befehl ablehnt (c) | Nicht erst der Knoten, schon `token issue --mandate` lehnt ab, was nie zählen würde: ein Recht oder eine Gruppe außerhalb des Bereichs, einen Ablauf nach `maxDays`, eine Vollmacht für einen anderen Root oder eine, die nicht mehr gilt. Ohne `--expires` endet das Token, wann die Vollmacht es verlangt. Bei Präfixen, die Methoden des Knotens selbst umfassen (`node.`, etwa die Port-Weiterleitung), warnt `partner allow`. |
 | DK30 | Liste neben dem Root (c) | `<root>.mandates`, eine CBOR-Folge der Vollmachten. Geht sie verloren, genügt die Datei des Partners zum Widerrufen; anders als bei den Widerrufen (RE5) hängt keine Nummer daran. |
 | DK31 | Offen | `allow`, `deny` und Einladungen kennen Vollmachten noch nicht: Ein Partner stellt seine Tokens mit `token issue` aus. Erst bauen, wenn es jemand braucht. |
+| DK32 | App (d) | Keine neue Methode und nichts Neues zwischen Knoten: Die App stellt aus, liest und widerruft im eigenen Rust-Teil und nimmt dieselbe Liste `<root>.mandates` wie der Befehl; sie gehört zur Sicherung des Hauptschlüssels. Eine Vollmacht gilt bis zu einem Jahr für jeden, dem der Partner ein Token gibt. Darum fragt vor jeder ein Dialog des Systems, den die Oberfläche weder sieht noch beantwortet (wie RA3); er zeigt Bereich, Dauer und Root-ID, und unterschrieben wird genau das Gezeigte. |
 
 Ablauf: Der Partner schickt seine Root-ID. `alligator partner allow <root-id> --group org:partner --prefix shop. --days 90` schreibt die Vollmacht in eine Datei, die er bekommt. Er stellt
 Tokens mit `token issue --mandate <datei>` aus. `alligator partner revoke <root-id|datei>` beendet alles.
@@ -146,7 +147,7 @@ Tokens mit `token issue --mandate <datei>` aus. `alligator partner revoke <root-
 war. Die Vollmacht nutzt den Bereich, den Widerruf und das Siegel, die es schon gibt.
 
 **Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript, **fertig** (2026-12-29, SPEC 8.13, 0.203: `js/src/mandate.ts`, `go/mandate.go`, `rust/src/mandate.rs`); (b) Vorlegen, Speichern und Widerruf im Knoten, **fertig** (2026-12-29, SPEC 0.204: `js/src/authorizer-partner.ts`, `go/authorizer_partner.go`, `rust/src/authorizer_partner.rs`, `vectors/partner.json`, `interop/partner.ts` über alle drei Sprachen); (c) Befehl und Anleitung, **fertig** (2026-12-29, SPEC 0.206: `cli/src/partner.rs`, `rust/src/mandate_log.rs`, Textform `alm1…` in allen drei Sprachen,
-Anleitung „Einen Partner eigene Tokens ausstellen lassen“); (d) Anzeige in der App; (e) eine eigene Prüfung des Ganzen,
+Anleitung „Einen Partner eigene Tokens ausstellen lassen“); (d) App, **fertig** (2026-12-29: `ui/src-tauri/src/partner.rs`, `ui/src/extensions/partners-panel.tsx`, Zugang → „Partner selbst Zugang geben lassen“, Hilfe in fünf Sprachen); (e) eine eigene Prüfung des Ganzen,
 bevor es mit der nächsten Alpha hinausgeht (entschieden vom Nutzer, 2026-12-29); Funde daraus zuerst beheben.
 
 ### MV1 Methoden umbenennen und weiterentwickeln (offen, 2026-12-22)

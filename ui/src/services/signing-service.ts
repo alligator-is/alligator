@@ -3,7 +3,7 @@ import { createStore } from "../core/store.ts"
 import {
 	I18nServiceIdentity, NotificationServiceIdentity, SettingsServiceIdentity, SigningServiceIdentity,
 	type AppError, type II18nService, type INotificationService, type ISettingsService, type ISigningService, type Invoke,
-	type IssuedEntry, type IssuedToken, type Revoked, type RootBackup, type RootInfo, type TokenInfo,
+	type IssuedEntry, type IssuedToken, type MandateInfo, type Revoked, type RootBackup, type RootInfo, type TokenInfo,
 } from "../core/identities.ts"
 import { errorText } from "./network-service.ts"
 
@@ -113,6 +113,10 @@ export function createSigningService(
 			}
 			return r
 		},
+		partners: async (root) => invoke && root ? JSON.parse(await invoke<string>("partner_list", { root })) as MandateInfo[] : [],
+		allowPartner: (input) => run("signing.partnerFailed", "partner_allow", { input }),
+		revokePartner: (root, partner) => run("signing.revokeFailed", "partner_revoke", { root, partner }),
+		inspectMandate: (mandate) => run("signing.mandateFailed", "mandate_inspect", { mandate }),
 		renewKey: (root, node, o) => run("netkey.failed", "network_key_renew", { root, node, fast: o.fast === true, out: o.out ?? [], back: o.back ?? [] }),
 		createTicket: (node, addrs, staticEk) => run("signing.ticketFailed", "ticket_create", { node, addrs, staticEk }),
 		inspectTicket: (ticket) => run("signing.ticketFailed", "ticket_inspect", { ticket }),

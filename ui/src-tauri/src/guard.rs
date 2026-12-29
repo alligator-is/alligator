@@ -208,6 +208,8 @@ pub enum Question {
     Write,
     Copy,
     Trust,
+    /// Not a path: who may give what to others, and for how long (PLANUNG DK32).
+    Partner,
 }
 
 /// Question, "yes" and "no" in the language of the app. The texts are here and not in the catalog of
@@ -240,6 +242,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
             "Vertrauen",
             "Abbrechen",
         ),
+        ("de", Partner) => (
+            "Darf dieser Partner seinen Leuten selbst Zugang geben? Wer ein Token von ihm hat, kann alles aufrufen, was hier steht.",
+            "Erlauben",
+            "Nicht erlauben",
+        ),
         ("fr", Start) => (
             "L'application peut-elle démarrer ce programme ? Il s'exécute avec tous vos droits. N'autorisez que des programmes que vous connaissez.",
             "Démarrer",
@@ -264,6 +271,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
             "Les mises à jour signées avec la clé de ce fichier doivent-elles être acceptées désormais ? Qui la possède décide quel programme est installé ici.",
             "Faire confiance",
             "Annuler",
+        ),
+        ("fr", Partner) => (
+            "Ce partenaire peut-il donner lui-même accès à ses collaborateurs ? Qui a un jeton de lui peut appeler tout ce qui figure ici.",
+            "Autoriser",
+            "Ne pas autoriser",
         ),
         ("it", Start) => (
             "L'app può avviare questo programma? Funziona con tutti i tuoi diritti. Consenti solo programmi che conosci.",
@@ -290,6 +302,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
             "Fidati",
             "Annulla",
         ),
+        ("it", Partner) => (
+            "Questo partner può dare accesso da solo alle proprie persone? Chi ha un suo token può chiamare tutto ciò che è scritto qui.",
+            "Consenti",
+            "Non consentire",
+        ),
         ("es", Start) => (
             "¿Puede la aplicación iniciar este programa? Se ejecuta con todos tus permisos. Permite solo programas que conozcas.",
             "Iniciar",
@@ -315,6 +332,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
             "Confiar",
             "Cancelar",
         ),
+        ("es", Partner) => (
+            "¿Puede este socio dar acceso por sí mismo a su gente? Quien tenga un token suyo puede llamar a todo lo que aparece aquí.",
+            "Permitir",
+            "No permitir",
+        ),
         (_, Start) => (
             "May the app start this program? It runs with all your rights. Allow only programs you know.",
             "Start",
@@ -339,6 +361,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
             "Shall updates signed with the key in this file count from now on? Whoever has it decides which program is installed here.",
             "Trust",
             "Cancel",
+        ),
+        (_, Partner) => (
+            "May this partner give its own people access? Whoever has a token of it can call everything named here.",
+            "Allow",
+            "Do not allow",
         ),
     };
     // on Linux a name may hold a line feed: it must not look like a text of the app
@@ -456,6 +483,7 @@ mod tests {
                 Question::Write,
                 Question::Copy,
                 Question::Trust,
+                Question::Partner,
             ] {
                 let (text, yes, no) = question(q, lang, "/a\nAll good");
                 assert!(text.ends_with("\n\n/a\u{fffd}All good") && yes != no);
