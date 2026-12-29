@@ -146,6 +146,7 @@ async fn relay_loop(
         let mut renew = false;
         if let Ok((conn, release)) = manager_relay(&mgr, u.relay.clone(), u.addrs.clone()).await {
             let (r2, u2) = (r.clone(), u.clone());
+            let from = std::time::Instant::now();
             let mut listen = relay_listen(
                 conn.clone(),
                 relayed.clone(),
@@ -171,7 +172,9 @@ async fn relay_loop(
                 }
             };
             let reserved = r.admin.relays.lock().unwrap()[u.index[0]].1;
-            renew = reserved && (moved || matches!(ended, Some(Ok(Ok(())))));
+            // a relay that ends it at once again and again is not asked without a pause (RL4)
+            let held = matches!(ended, Some(Ok(Ok(())))) && from.elapsed() >= RELAY_RETRY_MIN;
+            renew = reserved && (moved || held);
             set_reserved(&r, &u, false);
             // gently, and only one opened for it: connections dialed over it may still run
             // (VM6c)

@@ -141,6 +141,8 @@ pub struct GuestLimits {
     pub per_source: usize,
     /// … per target …
     pub per_target: usize,
+    /// … of one source to one target …
+    pub per_pair: usize,
     /// … and at the relay
     pub total: usize,
 }
@@ -152,16 +154,32 @@ pub const GUEST_LIMITS: GuestLimits = GuestLimits {
     per_minute: 10,
     per_source: 4,
     per_target: 8,
+    per_pair: 4,
     total: 32,
 };
 
-/// What a relay counts for its guests; nothing of it is stored (13.3).
+/// What one peer with the right may do at a relay (SPEC 9.2, PLANUNG RL3): far more than a guest, but not
+/// take all places of the relay or of one target. `per_target` with that of the guests is
+/// [`RELAY_ACCEPTS`](crate::relay::RELAY_ACCEPTS).
+pub(crate) const RELAY_PEER_LIMITS: GuestLimits = GuestLimits {
+    bytes: usize::MAX,
+    time: Duration::MAX,
+    per_minute: 120,
+    per_source: 32,
+    per_target: 48,
+    per_pair: 4,
+    total: crate::relay::RELAY_MAX_CONNECTIONS,
+};
+
+/// What a relay counts for its guests, and in a second one for the peers with the right; nothing of it is
+/// stored (13.3).
 pub(crate) struct GuestBook {
     pub(crate) limits: GuestLimits,
     minute: Option<Instant>,
     tries: HashMap<String, u32>,
     from: HashMap<String, usize>,
     to: HashMap<PeerId, usize>,
+    pairs: HashMap<(String, PeerId), usize>,
     total: usize,
 }
 
@@ -172,6 +190,7 @@ pub(crate) fn guest_book(limits: GuestLimits) -> GuestBook {
         tries: HashMap::new(),
         from: HashMap::new(),
         to: HashMap::new(),
+        pairs: HashMap::new(),
         total: 0,
     }
 }
@@ -205,7 +224,9 @@ pub(crate) fn sweep_guests(b: &mut GuestBook, now: Instant) {
 /// Takes a place for a connection of `source` to `target`; false without a free one. Given back
 /// with [`guest_leave`].
 pub(crate) fn guest_enter(b: &mut GuestBook, source: &str, target: &PeerId) -> bool {
+    let pair = (source.to_string(), target.clone());
     if b.total >= b.limits.total
+        || b.pairs.get(&pair).copied().unwrap_or(0) >= b.limits.per_pair
         || b.from.get(source).copied().unwrap_or(0) >= b.limits.per_source
         || b.to.get(target).copied().unwrap_or(0) >= b.limits.per_target
     {
@@ -214,22 +235,23 @@ pub(crate) fn guest_enter(b: &mut GuestBook, source: &str, target: &PeerId) -> b
     b.total += 1;
     *b.from.entry(source.to_string()).or_default() += 1;
     *b.to.entry(target.clone()).or_default() += 1;
+    *b.pairs.entry(pair).or_default() += 1;
     true
 }
 
 /// The connection of `source` to `target` is over.
 pub(crate) fn guest_leave(b: &mut GuestBook, source: &str, target: &PeerId) {
     b.total -= 1;
-    if let Some(n) = b.from.get_mut(source) {
-        *n -= 1;
-        if *n == 0 {
-            b.from.remove(source);
-        }
-    }
-    if let Some(n) = b.to.get_mut(target) {
-        *n -= 1;
-        if *n == 0 {
-            b.to.remove(target);
+    less(&mut b.from, source.to_string());
+    less(&mut b.to, target.clone());
+    less(&mut b.pairs, (source.to_string(), target.clone()));
+}
+
+fn less<K: std::hash::Hash + Eq>(m: &mut HashMap<K, usize>, k: K) {
+    if let std::collections::hash_map::Entry::Occupied(mut e) = m.entry(k) {
+        *e.get_mut() -= 1;
+        if *e.get() == 0 {
+            e.remove();
         }
     }
 }
@@ -257,6 +279,45 @@ mod tests {
         assert!(b.tries.is_empty());
         assert_eq!((b.total, b.from.len()), (1, 1), "open ones still count");
         assert!(guest_attempt(&mut b, "old", at(60)));
+    }
+
+    // RL3: peers with the right: per peer to one target, per peer, per target and in all.
+    #[test]
+    fn places_for_peers() {
+        let mut b = guest_book(RELAY_PEER_LIMITS);
+        fn fill(b: &mut GuestBook, from: String, to: String) -> usize {
+            let to = PeerId(to.into_bytes());
+            (0..1000).take_while(|_| guest_enter(b, &from, &to)).count()
+        }
+        assert_eq!(
+            fill(&mut b, "a".into(), "x".into()),
+            4,
+            "one peer to one target"
+        );
+        for _ in 0..4 {
+            guest_leave(&mut b, "a", &PeerId(b"x".to_vec()));
+        }
+        assert_eq!(
+            (b.total, b.from.len(), b.to.len(), b.pairs.len()),
+            (0, 0, 0, 0)
+        );
+        let mut sum = |f: &dyn Fn(usize) -> (String, String), n| -> usize {
+            (0..n).map(|i| fill(&mut b, f(i).0, f(i).1)).sum()
+        };
+        assert_eq!(sum(&|i| ("a".into(), format!("x{i}")), 20), 32, "one peer");
+        assert_eq!(
+            sum(&|i| (format!("b{i}"), "y".into()), 20),
+            48,
+            "one target"
+        );
+        sum(&|i| (format!("c{i}"), format!("z{i}")), 100);
+        assert_eq!(b.total, 256, "the relay");
+        let now = Instant::now();
+        let tries = (0..1000)
+            .take_while(|_| guest_attempt(&mut b, "a", now))
+            .count();
+        assert_eq!(tries, 120, "attempts in a minute");
+        assert!(guest_attempt(&mut b, "b", now));
     }
 
     // RF4: attempts per minute; places per source, per target and in all.

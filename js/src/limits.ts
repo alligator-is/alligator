@@ -47,10 +47,10 @@ const HANDSHAKE_RATE_WINDOW_MS = 1000;
 export const COUNTER_SWEEP_MS = 60_000;
 
 /**
- * An admitted connection: its IP key, the peer ID (hex) once it counts for the peer, whether it was
+ * An admitted connection: its IP key, the relay (hex) it came over, the peer ID (hex) once it counts for the peer, whether it was
  * released, and how to close it while its handshake runs; `releaseConn` frees it.
  */
-export type Admission = { ip: string; peer?: string; released: boolean; close?: () => void };
+export type Admission = { ip: string; relay?: string; peer?: string; released: boolean; close?: () => void };
 
 /** Creates the counters for the limits (default `DEFAULT_LIMITS`). */
 export function createGate(limits: Limits = DEFAULT_LIMITS): Gate {
@@ -115,13 +115,17 @@ function dec(m: Map<string, number>, k: string): void {
 
 /**
  * Before the handshake: total, per IP, running handshakes, rate per IP. undefined = close
- * immediately. A connection without an address comes over the local transport (11.1): only
- * `total` and `handshakes` apply to it, not the per-IP limits (9.2).
+ * immediately. A connection without an address comes over the local transport (11.1) or over the
+ * relay with this peer ID (12.3): only `total` and `handshakes` apply to it, not the per-IP limits
+ * (9.2). How many come over a relay, and how fast, `relayListen` decides (PLANUNG RL2).
  */
-export function admitConn(g: Gate, address: string): Admission | undefined {
+export function admitConn(g: Gate, address: string, relay?: Uint8Array): Admission | undefined {
 	const ip = ipKey(address);
 	const l = g.limits;
-	if (ip === "") return g.total < l.total && handshakeSlot(g) ? enter(g, ip) : undefined;
+	if (ip === "") {
+		const over = relay && toHex(relay);
+		return g.total < l.total && handshakeSlot(g, over) ? enter(g, ip, over) : undefined;
+	}
 	const now = g.now();
 	let w = g.rate.get(ip);
 	if (!w || now - w.start >= HANDSHAKE_RATE_WINDOW_MS) {
@@ -135,8 +139,8 @@ export function admitConn(g: Gate, address: string): Admission | undefined {
 	return enter(g, ip);
 }
 
-function enter(g: Gate, ip: string): Admission {
-	const a: Admission = { ip, released: false };
+function enter(g: Gate, ip: string, relay?: string): Admission {
+	const a: Admission = { ip, released: false, ...(relay === undefined ? {} : { relay }) };
 	g.total++;
 	g.handshakes.add(a);
 	return a;
@@ -145,11 +149,14 @@ function enter(g: Gate, ip: string): Admission {
 /**
  * Room for one more running handshake. If there is none, the oldest one goes: a handshake takes a few round
  * trips, so what has been there longest is most likely a connection that sends nothing, and those must not
- * keep others out (9.2, PLANUNG HS2).
+ * keep others out (9.2, PLANUNG HS2). Those over one relay get a quarter of the places, because nobody sees
+ * from whom they are; above it the oldest of the same relay goes (RL2).
  */
-function handshakeSlot(g: Gate): boolean {
-	if (g.handshakes.size < g.limits.handshakes) return true;
-	const [oldest] = g.handshakes;
+function handshakeSlot(g: Gate, relay?: string): boolean {
+	const same = relay === undefined ? [] : [...g.handshakes].filter((a) => a.relay === relay);
+	const full = relay !== undefined && same.length >= Math.max(1, Math.floor(g.limits.handshakes / 4));
+	if (!full && g.handshakes.size < g.limits.handshakes) return true;
+	const [oldest] = full ? same : g.handshakes;
 	if (!oldest?.close) return false;
 	releaseConn(g, oldest);
 	oldest.close();
@@ -304,7 +311,8 @@ export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket
 
 /** Admission before the handshake (9.2); undefined = rejected, logged and closed. */
 export function admitOrClose(cfg: NodeConfig, g: Gate, socket: Socket, address: string): Admission | undefined {
-	const a = admitConn(g, address);
+	// `relayListen` notes the relay at the connection
+	const a = admitConn(g, address, (socket as Socket & { relayPeer?: Uint8Array }).relayPeer);
 	const reject = (detail: string) => {
 		const log = cfg.rpc?.audit;
 		if (log) audit(log, "rejected", { ip: address, detail });

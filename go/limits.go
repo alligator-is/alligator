@@ -65,6 +65,8 @@ const (
 // Admission is an admitted connection; ReleaseConn frees it.
 type Admission struct {
 	ip string
+	// the relay it came over (12.3), else empty
+	relay PeerID
 	// once it counts for the peer
 	peer     PeerID
 	released bool
@@ -147,12 +149,16 @@ func ipKey(addr net.Addr) string {
 
 // AdmitConn checks a new connection before the handshake: in total, per IP, running
 // handshakes and handshakes per IP and second. false = close immediately. For the local
-// transport (11.1) only Total and Handshakes apply, not the limits per IP (9.2).
+// transport (11.1) and over a relay (12.3) only Total and Handshakes apply, not the limits per IP (9.2). How
+// many come over a relay, and how fast, RelayListen decides (PLANUNG RL2).
 func AdmitConn(g *Gate, remote net.Addr) (*Admission, bool) { return admitConn(g, remote, nil) }
 
 // admitConn is AdmitConn for a connection that close ends if its handshake has to make room for another one.
 func admitConn(g *Gate, remote net.Addr, close func()) (*Admission, bool) {
 	a := &Admission{ip: ipKey(remote), close: close}
+	if r, ok := remote.(relayAddr); ok {
+		a.relay = r.relay
+	}
 	oldest, ok := enterGate(g, a)
 	if oldest != nil {
 		oldest.close()
@@ -196,13 +202,22 @@ func enterGate(g *Gate, a *Admission) (oldest *Admission, ok bool) {
 
 // startHandshake counts a as a running handshake (under g.mu). If there is no room, the oldest one goes: a
 // handshake takes a few round trips, so what has been there longest is most likely a connection that sends
-// nothing, and those must not keep others out (9.2, PLANUNG HS2). The caller closes it.
+// nothing, and those must not keep others out (9.2, PLANUNG HS2). Those over one relay get a quarter of the
+// places, because nobody sees from whom they are; above it the oldest of the same relay goes (RL2). The caller
+// closes it.
 func startHandshake(g *Gate, a *Admission) (oldest *Admission, ok bool) {
-	if len(g.handshakes) >= g.limits.Handshakes {
-		if len(g.handshakes) == 0 || g.handshakes[0].close == nil {
+	full := g.handshakes
+	if a.relay != "" {
+		same := slices.DeleteFunc(slices.Clone(full), func(x *Admission) bool { return x.relay != a.relay })
+		if len(same) >= max(1, g.limits.Handshakes/4) {
+			full = same
+		}
+	}
+	if len(full) < len(g.handshakes) || len(g.handshakes) >= g.limits.Handshakes {
+		if len(full) == 0 || full[0].close == nil {
 			return nil, false
 		}
-		oldest = g.handshakes[0]
+		oldest = full[0]
 		releaseConn(g, oldest)
 	}
 	g.total++

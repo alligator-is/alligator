@@ -158,7 +158,7 @@ pub(crate) async fn ask_seen(conns: &[RpcConn], quic: &[SocketAddr], limit: Dura
         tokio::spawn(async move {
             let answer = tokio::time::timeout(limit, crate::guests::ask_observed(&c)).await;
             match answer {
-                Ok(Ok(Value::Bytes(b))) => Some((listener, b)),
+                Ok(Ok(Value::Bytes(b))) => Some((listener, c.initiator, b)),
                 _ => None,
             }
         })
@@ -168,8 +168,9 @@ pub(crate) async fn ask_seen(conns: &[RpcConn], quic: &[SocketAddr], limit: Dura
         at: Some(Instant::now()),
         ..PunchSeen::default()
     };
+    let mut said = Vec::new();
     for t in tasks {
-        let Some((listener, b)) = t.await.ok().flatten() else {
+        let Some((listener, dialed, b)) = t.await.ok().flatten() else {
             continue;
         };
         let over_quic = quic_target(&b);
@@ -179,14 +180,30 @@ pub(crate) async fn ask_seen(conns: &[RpcConn], quic: &[SocketAddr], limit: Dura
         if addr_scope(&b) != SCOPE_PUBLIC {
             continue;
         }
-        if !seen.ips.contains(&a.ip()) {
-            seen.ips.push(a.ip());
-        }
+        said.push((a.ip(), dialed));
         if over_quic.is_some() && listener {
             seen.quic.push(a);
         }
     }
+    seen.ips = seen_ips(&said);
+    seen.quic.retain(|a| seen.ips.contains(&a.ip()));
     seen
+}
+
+/// The public IPs of this node, out of what each of the peers asked says. The word of a peer that came by
+/// itself (`false`) counts only if a second one says the same: else it could name the address of
+/// somebody else, whom the other side of a punch would then dial (PLANUNG RL7).
+fn seen_ips(said: &[(IpAddr, bool)]) -> Vec<IpAddr> {
+    let mut votes: Vec<(IpAddr, u32)> = Vec::new();
+    for &(ip, dialed) in said {
+        let n = 1 + u32::from(dialed);
+        match votes.iter_mut().find(|(x, _)| *x == ip) {
+            Some((_, v)) => *v += n,
+            None => votes.push((ip, n)),
+        }
+    }
+    let enough = votes.into_iter().filter(|(_, n)| *n >= 2);
+    enough.map(|(ip, _)| ip).collect()
 }
 
 /// Did this node dial the connection over QUIC, and does the other side still answer after a network
@@ -197,3 +214,18 @@ pub(crate) async fn goes_on(c: &RpcConn) -> bool {
 
 /// A connection over QUIC that answers within this time after a network change goes on (12.1).
 pub const GOES_ON_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RL7: the word of one peer that came by itself is not enough for an own address.
+    #[test]
+    fn own_addresses() {
+        let a: IpAddr = "198.51.100.7".parse().unwrap();
+        let b: IpAddr = "203.0.113.9".parse().unwrap();
+        assert!(seen_ips(&[(a, false)]).is_empty());
+        assert_eq!(seen_ips(&[(a, false), (b, true)]), [b]);
+        assert_eq!(seen_ips(&[(a, false), (b, false), (a, false)]), [a]);
+    }
+}

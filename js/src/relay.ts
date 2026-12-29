@@ -13,7 +13,7 @@ import { Duplex } from "node:stream";
 import { CODE } from "./callstate.ts";
 import { isUint, type Value } from "./cbor.ts";
 import type { Hello } from "./hello.ts";
-import { createGuestBook, guestAttempt, guestEnter, lateRefusal, openRelayed, RELAY_IDS, watchRelaying, type GuestBook, type GuestLimits, type Relaying } from "./guests.ts";
+import { createGuestBook, guestAttempt, guestEnter, lateRefusal, openRelayed, RELAY_IDS, RELAY_PEER_LIMITS, watchRelaying, type GuestBook, type GuestLimits, type Relaying } from "./guests.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
@@ -24,8 +24,16 @@ import { connectHello, type SecureConn } from "./transport.ts";
 export { askObserved, GUEST_LIMITS, RELAY_IDS, RELAY_REFUSED, takesGuests, type GuestLimits } from "./guests.ts";
 /** Limits of a relay (SPEC 9.2). */
 export const RELAY_MAX_RESERVATIONS = 128;
-/** Most connections a relay forwards at the same time; above it `ERROR 429`. */
-export const RELAY_MAX_CONNECTIONS = 256;
+/** Most connections a relay forwards at the same time, without those of guests; above it `ERROR 429`. */
+export const RELAY_MAX_CONNECTIONS = RELAY_PEER_LIMITS.total;
+/** Wishes that wait for the holder of a reservation; above it the caller gets `ERROR 429` (RL5). */
+export const RELAY_WISHES = 16;
+/** A holder that takes no wish for this long loses its reservation (RL5). */
+export const RELAY_TAKE_MS = 10_000;
+/** At most this many relayed connections a node takes from one relay at the same time (RL2, RL4). */
+export const RELAY_ACCEPTS = 56;
+/** At most this many wishes a node takes from one relay per second; the others wait (RL2). */
+export const RELAY_ACCEPT_RATE = 10;
 /** Bytes per second and direction of a relayed connection (R6). */
 export const RELAY_RATE = 1_000_000;
 /** A reservation ends after this long and is renewed (R3). */
@@ -39,7 +47,7 @@ type Pipe = { input: AsyncIterator<Value>; output: (v: Value) => Promise<void> }
 /** The accepting side hands its input and output over and waits for the end. */
 type Handover = Pipe & { done: (err: unknown) => void };
 type Pending = { target: string; take: (h: Handover) => void };
-type Reservation = { gen: number; wish: (id: number, from: PeerId) => void; end: () => void };
+type Reservation = { gen: number; wish: (id: number, from: PeerId) => boolean; end: () => void };
 
 const hex = (p: Uint8Array): string => Buffer.from(p).toString("hex");
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -47,10 +55,13 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 /** What ends the connection of a guest (RF3): too many bytes or too much time. */
 const guestLimit = () => callError(CODE.tooMany, "guest limit");
 
-/** Passes the items of one direction on, at most `RELAY_RATE` bytes per second (R6); `budget`: the bytes a guest has left. */
+/**
+ * Passes the items of one direction on, at most `RELAY_RATE` bytes per second (R6); `budget`: the bytes a guest
+ * has left. Whoever sends nothing saves up one second at most (RL6).
+ */
 async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>, budget?: { left: number }): Promise<void> {
-	const start = Date.now();
-	let bytes = 0;
+	let last = Date.now();
+	let credit = RELAY_RATE;
 	for (;;) {
 		let r: IteratorResult<Value>;
 		try {
@@ -60,11 +71,12 @@ async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>,
 		}
 		if (r.done) return;
 		if (!(r.value instanceof Uint8Array)) throw callError(CODE.badRequest, "items must be bstr");
-		bytes += r.value.length;
 		if (budget && (budget.left -= r.value.length) < 0) throw guestLimit();
-		// one second of burst, then back pressure by reading slower
-		const wait = start + (bytes / RELAY_RATE - 1) * 1000 - Date.now();
-		if (wait > 0) await sleep(wait);
+		const now = Date.now();
+		credit = Math.min(RELAY_RATE, credit + ((now - last) * RELAY_RATE) / 1000) - r.value.length;
+		last = now;
+		// back pressure by reading slower
+		if (credit < 0) await sleep((-credit * 1000) / RELAY_RATE);
 		try {
 			await to(r.value);
 		} catch {
@@ -75,17 +87,18 @@ async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>,
 
 /**
  * Settings of {@link relayMethods}: with `guests` peers without a right may connect too (RF1); limits only for tests.
- * `book`: the counters of the guests, for a node that removes from them what is over (13.3).
+ * `book` and `peers`: the counters of the guests and of the peers with the right, for a node that removes from them what is
+ * over (13.3).
  */
-export type RelayOptions = { guests?: boolean; limits?: Partial<GuestLimits>; book?: GuestBook };
+export type RelayOptions = { guests?: boolean; limits?: Partial<GuestLimits>; book?: GuestBook; peers?: GuestBook };
 
 /** `node.relay.reserve`, `node.relay.connect` and `node.relay.accept` (R1) for a node with `"relay": {"serve": true}`. */
 export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 	const book = o.book ?? createGuestBook(o.limits);
+	const peers = o.peers ?? createGuestBook(RELAY_PEER_LIMITS);
 	const reservations = new Map<string, Reservation>();
 	const pending = new Map<number, Pending>();
 	let next = 0;
-	let connections = 0;
 	const reserve = async (c: Call, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<Value> => {
 		if (c.args.length !== 0) throw callError(CODE.badRequest, "no arguments");
 		if (!c.peer) throw callError(CODE.badRequest, "no peer");
@@ -93,6 +106,8 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 		if (!reservations.has(key) && reservations.size >= RELAY_MAX_RESERVATIONS) throw callError(CODE.tooMany, "reservations");
 		const queue: Value[] = [];
 		let wake = (): void => {};
+		let finish = (): void => {};
+		const over = new Promise<void>((r) => (finish = r));
 		let ended = false;
 		const gen = ++next;
 		// a new reservation replaces the old one, which ends with DONE
@@ -100,22 +115,37 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 		reservations.set(key, {
 			gen,
 			wish: (id, from) => {
+				if (queue.length >= RELAY_WISHES) return false;
 				queue.push([id, from]);
 				wake();
+				return true;
 			},
 			end: () => {
 				ended = true;
+				finish();
 				wake();
 			},
 		});
 		const timer = setTimeout(() => reservations.get(key)?.gen === gen && reservations.get(key)!.end(), RELAY_RESERVATION_MS);
-		const onAbort = (): void => wake();
+		const onAbort = (): void => (finish(), wake());
 		signal.addEventListener("abort", onAbort);
+		// neither the end of the reservation nor its time waits for a holder that takes nothing (RL5)
+		const give = async (v: Value): Promise<void> => {
+			let late: NodeJS.Timeout | undefined;
+			const sent = out(v);
+			sent.catch(() => {});
+			const tooLate = new Promise<never>((_, reject) => (late = setTimeout(() => reject(callError(CODE.timeout, "wishes not taken")), RELAY_TAKE_MS)));
+			try {
+				await Promise.race([sent, over, tooLate]);
+			} finally {
+				clearTimeout(late);
+			}
+		};
 		// the first item confirms the reservation (PLANUNG U2); conn-id 0 is never a wish
 		queue.push([0, c.peer]);
 		try {
 			for (;;) {
-				while (queue.length) await out(queue.shift()!);
+				while (queue.length && !ended && !signal.aborted) await give(queue.shift()!);
 				if (ended) return null;
 				if (signal.aborted) throw callError(CODE.canceled);
 				await new Promise<void>((r) => (wake = r));
@@ -139,12 +169,13 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 		// guests have their own places, so they never take one from a peer with the right (RF4);
 		// every attempt counts, so that asking who has a reservation is slow (RF8)
 		const { guest } = c;
-		if (guest === undefined ? connections >= RELAY_MAX_CONNECTIONS : !guestAttempt(book, guest, Date.now())) throw callError(CODE.tooMany, guest === undefined ? "relayed connections" : "guests");
+		const [counts, source] = guest === undefined ? [peers, hex(c.peer)] : [book, guest];
+		const tooMany = () => callError(CODE.tooMany, guest === undefined ? "relayed connections" : "guests");
+		if (!guestAttempt(counts, source, Date.now())) throw tooMany();
 		const res = reservations.get(hex(t));
 		if (!res) throw callError(CODE.unreachable, "no reservation");
-		const leave = guest === undefined ? () => void connections-- : guestEnter(book, guest, hex(t));
-		if (!leave) throw callError(CODE.tooMany, "guests");
-		if (guest === undefined) connections++;
+		const leave = guestEnter(counts, source, hex(t));
+		if (!leave) throw tooMany();
 		const id = ++next;
 		let timer: NodeJS.Timeout | undefined;
 		try {
@@ -152,7 +183,7 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 				pending.set(id, { target: hex(t), take: resolve });
 				timer = setTimeout(() => reject(callError(CODE.unreachable, "not accepted")), RELAY_ACCEPT_TIMEOUT_MS);
 				signal.addEventListener("abort", () => reject(callError(CODE.canceled)), { once: true });
-				res.wish(id, c.peer!);
+				if (!res.wish(id, c.peer!)) reject(tooMany());
 			});
 			clearTimeout(timer);
 			// the end of one side ends both (R6)
@@ -367,6 +398,9 @@ export function isRelayed(socket: Socket): boolean {
 	return (socket as Socket & { relayed?: boolean }).relayed === true;
 }
 
+/** Per connection to a relay: the running calls of `node.relay.accept` (RL4). */
+const accepting = new WeakMap<RpcConn, number>();
+
 /**
  * Holds a reservation at a relay and hands every accepted wish to `server` like an incoming
  * connection without IP (limits, admission, rights; R8). The promise ends with the
@@ -375,6 +409,7 @@ export function isRelayed(socket: Socket): boolean {
 export async function relayListen(relay: RpcConn, server: Server, signal?: AbortSignal, onReserved?: () => void): Promise<void> {
 	const r = await openStreamName(relay, "node.relay.reserve", [], signal);
 	r.entry.quiet = true; // like a hold (VM10): nothing goes over an idle connection to the relay
+	const second = { start: 0, n: 0 };
 	for (;;) {
 		const x = await streamRecv(r, signal);
 		if (x.done) break;
@@ -384,12 +419,24 @@ export async function relayListen(relay: RpcConn, server: Server, signal?: Abort
 			onReserved?.();
 			continue;
 		}
+		// a relay that lies gets no more calls and connections than one that does not (RL4)
+		const running = accepting.get(relay) ?? 0;
+		if (running >= RELAY_ACCEPTS) continue;
+		// above the rate the wishes wait, first here and then at the relay (RL2)
+		if (Date.now() - second.start >= 1000) Object.assign(second, { start: Date.now(), n: 0 });
+		if (++second.n > RELAY_ACCEPT_RATE) {
+			await sleep(second.start + 1000 - Date.now());
+			Object.assign(second, { start: Date.now(), n: 1 });
+		}
+		accepting.set(relay, running + 1);
 		const s = openStreamName(relay, "node.relay.accept", [x.value[0]!]);
 		const via = relayViaOf(relay);
-		s.then(
-			() => server.emit("connection", relaySocket(s, undefined, via)),
-			() => {},
-		);
+		s.then((opened) => {
+			server.emit("connection", Object.assign(relaySocket(s, undefined, via), { relayPeer: relay.peer }));
+			return streamResult(opened);
+		})
+			.catch(() => {})
+			.finally(() => accepting.set(relay, accepting.get(relay)! - 1));
 	}
 	await streamResult(r, signal);
 }

@@ -180,6 +180,8 @@ type RPCConn struct {
 	// settled: our $goaway is on its way, all before it has had the time to arrive, and nothing came after it.
 	settled bool
 	greeted bool // something went out on the lane of the connection, which comes first (5.6)
+	// accepting: the running calls of node.relay.accept, at a node that holds a reservation there (RL4)
+	accepting atomic.Int32
 	// lookupConn is the registration with cfg.Lookup for the single hop (lookup.go)
 	lookupConn  *LookupConn
 	out         map[uint64]*callEntry // own calls, until the ID is free

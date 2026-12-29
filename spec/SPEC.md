@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.208)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.209)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3686,7 +3686,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Verbindungen insgesamt (eigene mitgezählt, seit 0.101) | 1024 | neue Verbindung sofort schließen; eine eigene wählt der Knoten dann nicht (Fehler `limit`) |
 | Verbindungen pro Peer-ID (eigene mitgezählt, seit 0.101) | 4 | neue Verbindung schließen; eine eigene wählt der Knoten dann nicht (Fehler `limit`) |
 | Verbindungen pro IPv4-Adresse bzw. IPv6-/64 (IPv4 in IPv6, `::ffff:a.b.c.d`, zählt als IPv4; Verbindungen über den lokalen Transport zählen nicht, 11.1; hinter einem Proxy aus `ws.trustedProxies` zählt die weitergereichte IP, 3.1) | 16 | neue Verbindung schließen |
-| gleichzeitig laufende Handshakes (bis zur ersten gültigen Transport-Nachricht, 4) | 64; über QUIC verlangt der Knoten ab 16, deren QUIC-Handshake noch läuft, zuerst den Beweis der Adresse (3.2, seit 0.159) | den ältesten schließen, der neue bekommt seinen Platz (seit 0.165): Sonst hielten 64 Verbindungen, die nichts senden, jeden anderen fern |
+| gleichzeitig laufende Handshakes (bis zur ersten gültigen Transport-Nachricht, 4) | 64, davon über ein Relay (12.3) höchstens ein Viertel, also 16 (seit 0.209; dort macht der älteste über dasselbe Relay Platz); über QUIC verlangt der Knoten ab 16, deren QUIC-Handshake noch läuft, zuerst den Beweis der Adresse (3.2, seit 0.159) | den ältesten schließen, der neue bekommt seinen Platz (seit 0.165): Sonst hielten 64 Verbindungen, die nichts senden, jeden anderen fern |
 | neue Handshakes pro IP (ohne den lokalen Transport, 11.1) | 10 pro Sekunde | neue Verbindung schließen |
 | Dauer eines Handshakes (über WebSocket ab der TCP-Annahme, mit dem Upgrade, 3.1; bis zur ersten gültigen Transport-Nachricht, 4) | 10 s | Verbindung schließen |
 | Zeit bis zur Zulassung (8.10) | 10 s | Verbindung schließen |
@@ -3727,7 +3727,10 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag), Zugriffe (9.3) eigene 100 | verwerfen und zählen; Eintrag `dropped` (9.3) |
 | Audit-Log: Größe (seit 0.147) | 16 777 216 Byte (16 MiB) je Tag (UTC), Zugriffe eigene 16 777 216 Byte | bis zum Ende des Tages verwerfen und zählen; alte Einträge verdrängt das nie, sonst könnte ein Angreifer Spuren überschreiben (9.3) |
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
-| Relay: weitergeleitete Verbindungen (ohne die der Gäste) | 256 | `ERROR 429` |
+| Relay: Verbindungen von Peers mit dem Recht (12.3; je Peer und je Ziel seit 0.209) | je Peer 120 Versuche pro Minute (auch gescheiterte; festes Fenster) und 32 zugleich, davon 4 zum selben Ziel; 48 zugleich je Ziel; 256 zugleich im Knoten | `ERROR 429` `relayed connections` |
+| Relay: Wünsche, die auf den Inhaber einer Reservierung warten (12.3, seit 0.209) | 16 | `ERROR 429` an den Wählenden |
+| Relay: Inhaber nimmt keinen Wunsch ab (12.3, seit 0.209) | 10 s | Reservierung mit `ERROR 504` `wishes not taken` beenden |
+| Ziel: Wünsche von einem Relay (12.3, seit 0.209) | 10 pro Sekunde; 56 zugleich (so viele lässt ein Relay für ein Ziel zu, mit denen der Gäste) | warten, bis die Sekunde um ist; über 56 auslassen |
 | Relay: Verbindungen von Gästen (12.3, seit 0.125) | je IPv4-Adresse, IPv6-/64 bzw. Relay-Peer 10 Versuche pro Minute (auch gescheiterte; festes Fenster) und 4 zugleich; 8 zugleich je Ziel; 32 zugleich im Knoten | `ERROR 429` `guests` |
 | mDNS: Antworten (2, seit 0.172 auch pro IP) | 20 pro Sekunde, davon 5 pro IP | nicht antworten |
 | Relay: eine Verbindung eines Gastes (seit 0.125) | 256 KiB in beiden Richtungen zusammen, 180 s ab der Annahme durch das Ziel | beide Aufrufe mit `ERROR 429` `guest limit` beenden |
@@ -3746,7 +3749,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Mainline: eigene Suchen (2.5, seit 0.142) | 4 zugleich; je 3 offene Anfragen, 200 Anfragen, 15 s | warten; danach gilt, was da ist |
 | Mainline: eine Antwort (2.5, seit 0.142) | 1500 Byte, 8 Ebenen, 8 Knoten, `token` 128 Byte, `v` 996 Byte | verwerfen |
 | Mainline: `mainline.cache` (2.5, seit 0.142) | 64 Kontakte, 7 Tage | die ältesten weglassen |
-| Relay: Datenrate pro Verbindung | 1 MB/s | nicht mehr lesen (Gegendruck) |
+| Relay: Datenrate pro Verbindung, je Richtung | 1 MB/s; wer wenig sendet, spart höchstens eine Sekunde davon an (seit 0.209) | nicht mehr lesen (Gegendruck) |
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
 | offene `node.conn.hold` (12.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
@@ -5009,7 +5012,8 @@ veröffentlichen, die funktionieren.
    Internet öffnet und Hole Punching hinter einer IPv6-Firewall meist gelingt (12.4); wer
    einen Knoten dauerhaft erreichbar braucht, gibt den Port von Hand im Router frei.
    Lauscht der Knoten für QUIC, bittet er auch um eine Weiterleitung für diesen UDP-Port (seit 0.168); die externe Adresse
-   ist ebenso ein Kandidat.
+   ist ebenso ein Kandidat. Der Knoten fragt nur einen Router mit einer privaten oder Link-local-Adresse (in Rust
+   seit 0.209): Die Suche geht an das ganze lokale Netz, und eine Antwort könnte sonst auf irgendeinen Rechner im Internet zeigen.
    Mit `dht` bittet der Knoten auch um eine Weiterleitung für den UDP-Port der DHT (seit 0.128, 2.3),
    außer mit `"mode": "client"`. Sie gilt nicht als Adresse; ob sie wirkt, zeigt `inbound` (2.4).
 2. **`node.nat.observed`** (ID 59, kind 0, `[]` → `multiaddr / null`): liefert die
@@ -5107,7 +5111,9 @@ A                                   Relay                                   B
 - **Reservierung**: eine je Peer-ID; eine neue ersetzt die alte, die mit `DONE` (Ergebnis
   `null`) endet, ebenso nach 1 h (9.2). Der Knoten erneuert sie. Das **erste Item**
   `[0, Peer-ID des Inhabers]` bestätigt die Reservierung (seit 0.74); die conn-id 0 kommt
-  sonst nie vor. Die offene Reservierung löst auf keiner Seite `$ping` aus (5, seit 0.178): Ein Relay,
+  sonst nie vor. Wünsche warten auf einen Inhaber, der gerade keinen abnimmt, aber nur 16 und nur 10 s lang; dann endet
+  die Reservierung mit `ERROR 504` und dem Text `wishes not taken`. Eine neue Reservierung und das Ende nach 1 h warten
+  nicht auf ihn (seit 0.209, PLANUNG RL5). Die offene Reservierung löst auf keiner Seite `$ping` aus (5, seit 0.178): Ein Relay,
   das verschwunden ist, erkennt der Transport; eines, dessen Programm hängt, erst der nächste echte Aufruf.
 - Hat das Ziel keine Reservierung oder nimmt es nicht innerhalb von 10 s an, endet
   `node.relay.connect` mit `ERROR 503` und dem Text `no reservation` bzw. `not accepted`; an sich
@@ -5128,12 +5134,17 @@ A                                   Relay                                   B
   Zulassung, Rechte, Audit), aber ohne IP-Adresse und ohne das Vertrauen des lokalen
   Transports: `node.nat.observed` antwortet `null`, `node.nat.dialback` `ERROR 403`.
   Lebendigkeit (4) gilt innen wie außen.
+- **Viele Wünsche über ein Relay** (seit 0.209, PLANUNG RL2, RL4): Die Grenzen je IP-Adresse greifen hier nicht. Darum
+  nimmt das Ziel von einem Relay höchstens 10 Wünsche pro Sekunde und 56 Verbindungen zugleich an, und seine Handshakes
+  über dieses Relay belegen höchstens ein Viertel der Plätze (9.2). Darüber macht der älteste über **dasselbe** Relay
+  Platz, nie einer von anderswo. Gibt eine Seite die innere Verbindung auf, bricht sie auch den Aufruf beim Relay ab,
+  selbst wenn die andere Seite nicht endet. Was sie noch gesendet hat, darf vorher hinaus, höchstens 10 s lang.
 - `node.relay.*` braucht ein Recht beim Relay (z. B. `right_prefix("node.relay.")`), weil ein
   Relay Bandbreite kostet. Zum Wählen genügt `right("node.relay.connect")`. Eine Einladung (2)
   bringt kein Recht beim Relay mit: Ohne eigenes erreicht der Eingeladene einen Knoten, der nur
   über dieses Relay erreichbar ist, nur als Gast (unten).
 - Ein Knoten verwendet nur Relays aus seiner konfigurierten Liste (13.2). Ein Relay
-  speichert keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs (13.3).
+  speichert keine Verbindungsprotokolle, es zählt nur im Arbeitsspeicher (13.3).
 - Ein Knoten hinter NAT SOLL auf der Verbindung zum Relay TCP-Keepalives senden
   (empfohlen alle 60–120 s), damit die NAT-Zuordnung nicht verfällt. Das kostet etwa
   80–160 KB pro Tag, nur für diese Verbindung.
@@ -5153,7 +5164,8 @@ A                                   Relay                                   B
   diesem Relay oder eine neue (Peer-ID aus der Adresse, eigene Tokens aus `held/` mit
   `node.relay.reserve` und `node.relay.accept`). Endet die Reservierung nach 1 h, durch Ersatz
   oder weil die Verbindung `$goaway` sagt, reserviert er sofort neu, über die dann bevorzugte;
-  nach Fehlern (auch `403`) nach 10 s, dann doppelt so lang bis 5 min, je ±20 % Zufall.
+  nach Fehlern (auch `403`) nach 10 s, dann doppelt so lang bis 5 min, je ±20 % Zufall. Ebenso, wenn das Relay eine
+  Reservierung beendet, die keine 10 s gehalten hat (seit 0.209).
 - Angenommene Verbindungen behandelt er wie eingehende über TCP; `admin.peers` zeigt als
   Adresse `relay`.
 - **Record**: Ohne `announce` stehen hinter den direkten Adressen (12.2) die Adressen der
@@ -5180,13 +5192,14 @@ trägt dann Verkehr von Unbekannten.
   Der Wählende nimmt dann diese IDs, sonst wie bisher die aus dem Manifest. Was das Relay sonst
   anbietet, erfährt ein Gast nicht. Eine eigene Methode mit ID 59 lehnt ein solcher Knoten beim
   Start ab.
-- **Grenzen** für Gäste stehen in 9.2. Peers mit dem Recht zählen dort nicht mit und verlieren nie
-  einen Platz an Gäste. Jeder Versuch zählt, auch einer ohne Reservierung: Ein Gast kann erkennen,
+- **Grenzen** für Gäste stehen in 9.2. Peers mit dem Recht zählen dort nicht mit, haben eigene (9.2, seit 0.209) und
+  verlieren nie einen Platz an Gäste. Jeder Versuch zählt, auch einer ohne Reservierung: Ein Gast kann erkennen,
   ob ein Peer mit bekannter Peer-ID gerade eine Reservierung hat, und das bremst solches Abfragen.
 - **Danach**: Gelingt Hole Punching, braucht der Eingeladene das Relay nicht mehr. Sonst (etwa mit
   symmetrischem NAT) hat er nur kurze Verbindungen als Gast. Endet eine, baut der
   Verbindungsmanager beim nächsten Aufruf eine neue auf, wenn die Anwendung die Adressen aus der
-  Einladung mitgibt (12.1). Für dauernden Verkehr braucht er ein eigenes Recht beim Relay.
+  Einladung mitgibt (12.1). Für dauernden Verkehr braucht er ein eigenes Recht beim Relay: Die Grenzen bremsen
+  einen Gast, sie sperren ihn nicht aus; mit immer neuen Verbindungen bekommt er bis zu 10 in der Minute.
 - Das Ziel stimmt nicht eigens zu: Es ist dann erreichbar wie ein Knoten mit öffentlicher Adresse,
   geschützt durch den geschlossenen Modus und die Grenzen aus 9.2.
 
@@ -5240,7 +5253,7 @@ Regeln (seit 0.75, PLANUNG P1–P9):
   niemand einen Knoten seine lokalen Dienste anwählen lässt. Eine leere Liste, mehr als 8
   Einträge für einen Transport oder andere Formen geben `400`.
 - **Grenzen**: je Aufrufer höchstens 3 `node.nat.punch` pro Minute, im Knoten höchstens 4
-  laufende Versuche, sonst `429`. `node.nat.sync` gilt nur innerhalb von 10 s nach dem
+  laufende Versuche, sonst `429`. Die Vorbereitung der Antwort (Probe, Fragen nach der eigenen Adresse) zählt mit. `node.nat.sync` gilt nur innerhalb von 10 s nach dem
   letzten `node.nat.punch` desselben Aufrufers über dieselbe Verbindung, sonst wird es
   verworfen.
 - **Auslösen** (seit 0.108): Der Verbindungsmanager löst es von selbst aus (12.1). Eine
@@ -5253,7 +5266,10 @@ Regeln (seit 0.75, PLANUNG P1–P9):
 - **Beide kennen ihre öffentliche IP** (B seit 0.76, PLANUNG D5): Hat eine Seite noch keine beobachtete
   Adresse, fragt sie bis zu 3 Verbindungen mit `node.nat.observed`: A vor dem Aufruf von `node.nat.punch`
   (Frist 5 s), B vor der Antwort darauf (Frist 2 s). Sonst fehlte hinter NAT der Kandidat, über den die
-  Gegenseite sie erreicht. Nach 1 min fragt sie neu (seit 0.168): Router ändern Ports.
+  Gegenseite sie erreicht. Nach 1 min fragt sie neu (seit 0.168): Router ändern Ports. Wer sich selbst mit diesem
+  Knoten verbunden hat, könnte die Adresse eines Fremden nennen, die die Gegenseite dann anwählt. Sein Wort zählt
+  darum nur, wenn ein zweiter Peer dieselbe IP nennt; das eines Peers, den der Knoten selbst angewählt hat,
+  zählt allein (seit 0.209, PLANUNG RL7).
 - `node.nat.sync` ist ein `NOTIFY` und braucht wie alle `node.nat.*` kein Recht; das gilt
   auch für `NOTIFY` (8.5). Gefunden in 4b.6: Vorher verwarf B das `sync` still, weil der
   Authorizer es ablehnte, und wählte nie.
@@ -5821,7 +5837,7 @@ konfiguriert werden:
 | Cache statischer ML-KEM-Schlüssel | 90 Tage nach der letzten Verbindung |
 | Widerrufe | bis zum Feld `until` des Eintrags (8.8) |
 | Wen der Knoten nach Widerrufen gefragt hat (seit 0.208) | höchstens zwei Intervalle (30 min); nur im Arbeitsspeicher |
-| Relay | keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs |
+| Relay | keine Verbindungsprotokolle; wer zu wem, solange die Verbindung offen ist, und die Versuche je Peer-ID (bei Gästen je IP-Adresse) wie „Zähler für Grenzen“, höchstens 2 min; nur im Arbeitsspeicher |
 | Lastmeldungen | werden nicht gespeichert |
 | Manifeste | ohne Frist (keine Personendaten) |
 

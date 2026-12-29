@@ -143,12 +143,20 @@ type GuestLimits struct {
 	// PerSource, PerTarget and Total: connections at the same time per source, per target and at
 	// the relay.
 	PerSource, PerTarget, Total int
+	// PerPair: connections at the same time of one source to one target; with 0 only PerSource counts.
+	PerPair int
 }
 
 // DefaultGuestLimits are the GuestLimits of a relay.
 var DefaultGuestLimits = GuestLimits{Bytes: 256 * 1024, Time: 180 * time.Second, PerMinute: 10, PerSource: 4, PerTarget: 8, Total: 32}
 
-// guestBook is what a relay counts for its guests; nothing of it is stored (13.3).
+// relayPeerLimits is what one peer with the right may do at a relay (SPEC 9.2, PLANUNG RL3): far more than a
+// guest, but not take all places of the relay or of one target. PerTarget with that of the guests is
+// RelayAccepts.
+var relayPeerLimits = GuestLimits{PerMinute: 120, PerSource: 32, PerPair: 4, PerTarget: 48, Total: RelayMaxConnections}
+
+// guestBook is what a relay counts for its guests, and in a second one for the peers with the right; nothing
+// of it is stored (13.3).
 type guestBook struct {
 	limits GuestLimits
 	mu     sync.Mutex
@@ -190,20 +198,23 @@ func sweepGuests(b *guestBook, now time.Time) {
 // enter takes a place for a connection of source to target; gives how to leave it, nil without a
 // free one.
 func (b *guestBook) enter(source string, target PeerID) func() {
-	from, to := "from "+source, "to "+string(target)
+	from, to, pair := "from "+source, "to "+string(target), "pair "+source+" "+string(target)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.total >= b.limits.Total || b.open[from] >= b.limits.PerSource || b.open[to] >= b.limits.PerTarget {
+	l := b.limits
+	if b.total >= l.Total || b.open[from] >= l.PerSource || b.open[to] >= l.PerTarget || l.PerPair > 0 && b.open[pair] >= l.PerPair {
 		return nil
 	}
 	b.total++
-	b.open[from]++
-	b.open[to]++
+	keys := []string{from, to, pair}
+	for _, k := range keys {
+		b.open[k]++
+	}
 	return func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.total--
-		for _, k := range []string{from, to} {
+		for _, k := range keys {
 			if b.open[k]--; b.open[k] == 0 {
 				delete(b.open, k)
 			}

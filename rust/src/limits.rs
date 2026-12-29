@@ -91,6 +91,8 @@ type Close = Box<dyn FnOnce() + Send>;
 /// What the gate knows about an [`Admission`].
 struct Admitted {
     ip: Vec<u8>,
+    /// the relay it came over (12.3)
+    relay: Option<PeerId>,
     /// once it counts for the peer
     peer: Option<PeerId>,
     /// `None`: it cannot make room for another one
@@ -159,19 +161,20 @@ pub fn ip_key(ip: IpAddr) -> Vec<u8> {
 /// at once. The local transport (11.1) comes with the address `::`: only `total` and
 /// `handshakes` apply to it, not the per-IP limits (9.2).
 pub fn admit_conn(g: &Gate, ip: IpAddr, now: Instant) -> Option<Admission> {
-    admit(g, ip, now, Arc::default(), None)
+    admit(g, (ip, None), now, Arc::default(), None)
 }
 
 /// `admit_conn` for a connection that `close` ends if its handshake has to make room for another
-/// one; `gone` is told by it.
+/// one; `gone` is told by it. `from`: the address, and the relay it came over. How many come over a relay, and how
+/// fast, `relay_listen` decides (PLANUNG RL2).
 fn admit(
     g: &Gate,
-    ip: IpAddr,
+    from: (IpAddr, Option<&PeerId>),
     now: Instant,
     gone: Arc<Notify>,
     close: Option<Close>,
 ) -> Option<Admission> {
-    let (number, oldest) = enter(&mut g.state.lock().unwrap(), &g.limits, ip, now, close)?;
+    let (number, oldest) = enter(&mut g.state.lock().unwrap(), &g.limits, from, now, close)?;
     if let Some(close) = oldest {
         close();
     }
@@ -183,7 +186,7 @@ fn admit(
 fn enter(
     st: &mut GateState,
     l: &Limits,
-    ip: IpAddr,
+    (ip, relay): (IpAddr, Option<&PeerId>),
     now: Instant,
     close: Option<Close>,
 ) -> Option<(u64, Option<Close>)> {
@@ -205,7 +208,7 @@ fn enter(
     if st.total >= l.total {
         return None;
     }
-    let oldest = handshake_slot(st, l)?;
+    let oldest = handshake_slot(st, l, relay)?;
     if !local {
         st.rate.get_mut(&key).unwrap().1 += 1;
         *st.per_ip.entry(key.clone()).or_insert(0) += 1;
@@ -214,20 +217,34 @@ fn enter(
     st.next += 1;
     st.total += 1;
     st.handshakes.insert(number);
-    let (ip, peer) = (key, None);
-    st.admitted.insert(number, Admitted { ip, peer, close });
+    let new = Admitted {
+        ip: key,
+        relay: relay.cloned(),
+        peer: None,
+        close,
+    };
+    st.admitted.insert(number, new);
     Some((number, oldest))
 }
 
 /// Room for one more running handshake; `None`: there is none. If the table is full, the oldest one
 /// goes, and the caller closes it: a handshake takes a few round trips, so what has been there
 /// longest is most likely a connection that sends nothing, and those must not keep others out (9.2,
-/// PLANUNG HS2).
-fn handshake_slot(st: &mut GateState, l: &Limits) -> Option<Option<Close>> {
-    if st.handshakes.len() < l.handshakes {
+/// PLANUNG HS2). Those over one relay get a quarter of the places, because nobody sees from whom they are; above
+/// it the oldest of the same relay goes (RL2).
+fn handshake_slot(st: &mut GateState, l: &Limits, relay: Option<&PeerId>) -> Option<Option<Close>> {
+    let of_relay = |n: &&u64| relay.is_some() && st.admitted[*n].relay.as_ref() == relay;
+    let mut same = st.handshakes.iter().filter(of_relay);
+    let first = same.next().copied();
+    let full = first.is_some() && 1 + same.count() >= (l.handshakes / 4).max(1);
+    if !full && st.handshakes.len() < l.handshakes {
         return Some(None);
     }
-    let oldest = *st.handshakes.first()?;
+    let oldest = if full {
+        first?
+    } else {
+        *st.handshakes.first()?
+    };
     let close = st.admitted.get_mut(&oldest)?.close.take()?;
     release_state(st, oldest);
     Some(Some(close))
@@ -416,7 +433,7 @@ const LOCAL_IP: IpAddr = IpAddr::V6(Ipv6Addr::UNSPECIFIED);
 /// One accepted connection: limits from 9.2, HELLOs, call layer. `addr` is `None`
 /// for the local transport (no IP in the audit log).
 pub fn serve_conn(node: &NodeShared, stream: BoxStream, addr: Option<SocketAddr>) {
-    serve_conn_from(node, stream, addr, invite_key(addr))
+    serve_conn_from(node, stream, (addr, None), invite_key(addr))
 }
 
 /// Key of the brake of `$invite` (EL11): over the network the IP; local: none.
@@ -439,16 +456,17 @@ pub(crate) fn invite_key_relayed(relay: Option<&PeerId>) -> String {
 /// A connection over a relay (12.3): no IP; the brake of `$invite` counts per relay peer
 /// (EL11).
 pub fn serve_conn_relayed(node: &NodeShared, stream: BoxStream, relay: Option<&PeerId>) {
-    serve_conn_from(node, stream, None, Some(invite_key_relayed(relay)))
+    let key = invite_key_relayed(relay);
+    serve_conn_from(node, stream, (None, relay), Some(key))
 }
 
 fn serve_conn_from(
     node: &NodeShared,
     stream: BoxStream,
-    addr: Option<SocketAddr>,
+    (addr, relay): (Option<SocketAddr>, Option<&PeerId>),
     invite_from: Option<String>,
 ) {
-    let Some(a) = admit_or_close(node, addr) else {
+    let Some(a) = admit_from(node, addr, relay) else {
         drop(stream);
         return;
     };
@@ -480,6 +498,14 @@ fn log_rejected(rpc: &RpcConfig, peer: Option<&PeerId>, addr: Option<SocketAddr>
 /// rejection and returns `None` (the caller closes the connection). The caller also closes it once
 /// `gone` tells that it had to make room, up to [`serve_admitted`].
 pub fn admit_or_close(node: &NodeShared, addr: Option<SocketAddr>) -> Option<Admission> {
+    admit_from(node, addr, None)
+}
+
+fn admit_from(
+    node: &NodeShared,
+    addr: Option<SocketAddr>,
+    relay: Option<&PeerId>,
+) -> Option<Admission> {
     let ip = addr.map_or(LOCAL_IP, |a| a.ip());
     let gone = Arc::new(Notify::new());
     let (cfg, told) = (node.cfg.clone(), gone.clone());
@@ -487,7 +513,7 @@ pub fn admit_or_close(node: &NodeShared, addr: Option<SocketAddr>) -> Option<Adm
         log_rejected(&(cfg.rpc)(), None, addr, "handshakes");
         told.notify_one();
     });
-    let a = admit(&node.gate, ip, Instant::now(), gone, Some(close));
+    let a = admit(&node.gate, (ip, relay), Instant::now(), gone, Some(close));
     if a.is_none() {
         log_rejected(&(node.cfg.rpc)(), None, addr, reject_reason(&node.gate, ip));
     }
@@ -708,7 +734,7 @@ mod tests {
         let enter = |name: &'static str, ip: IpAddr| {
             let of = closed.clone();
             let close: Close = Box::new(move || of.lock().unwrap().push(name));
-            admit(&g, ip, now, Arc::default(), Some(close))
+            admit(&g, (ip, None), now, Arc::default(), Some(close))
         };
         let peer = PeerId(vec![7; 34]);
         let counts = || {
@@ -738,6 +764,37 @@ mod tests {
         assert_eq!(counts(), (0, 0, 0, 0, 0));
         assert!(g.state.lock().unwrap().admitted.is_empty());
         assert_eq!(*closed.lock().unwrap(), ["first"]);
+    }
+
+    // RL2: handshakes over a relay push out only those over the same relay.
+    #[test]
+    fn a_share_for_each_relay() {
+        let g = create_gate(Limits {
+            handshakes: 16,
+            ..DEFAULT_LIMITS
+        });
+        let closed = Arc::new(Mutex::new(vec![]));
+        let enter = |name: String, ip: IpAddr, relay: Option<&PeerId>| {
+            let of = closed.clone();
+            let close: Close = Box::new(move || of.lock().unwrap().push(name));
+            admit(&g, (ip, relay), Instant::now(), Arc::default(), Some(close)).unwrap()
+        };
+        let (one, two) = (PeerId(vec![1; 34]), PeerId(vec![2; 34]));
+        let mut all = vec![
+            enter("direct".into(), OLD, None),
+            enter("local".into(), LOCAL_IP, None),
+        ];
+        all.extend((0..100).map(|i| enter(format!("a{i}"), LOCAL_IP, Some(&one))));
+        all.extend((0..5).map(|i| enter(format!("b{i}"), LOCAL_IP, Some(&two))));
+        let running = g.state.lock().unwrap().handshakes.len();
+        assert_eq!(running, 2 + 4 + 4, "a quarter for each relay");
+        let gone = closed.lock().unwrap().clone();
+        assert!(gone.len() == 97 && gone[0] == "a0" && gone[95] == "a95" && gone[96] == "b0");
+        for a in &all {
+            release_conn(&g, a);
+        }
+        let st = g.state.lock().unwrap();
+        assert_eq!((st.total, st.handshakes.len()), (0, 0));
     }
 
     // The sweep runs with the listener and ends with it.

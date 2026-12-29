@@ -10,29 +10,31 @@
 use crate::Hello;
 use crate::cbor::Value;
 use crate::guests::{
-    GUEST_LIMITS, GuestBook, GuestLimits, NO_RESERVATION, NOT_ACCEPTED, RELAY_REASON_WAIT,
-    Relaying, guest_attempt, guest_book, guest_enter, guest_leave, open_relayed, relay_refusal,
-    sweep_guests,
+    GUEST_LIMITS, GuestBook, GuestLimits, NO_RESERVATION, NOT_ACCEPTED, RELAY_PEER_LIMITS,
+    RELAY_REASON_WAIT, Relaying, guest_attempt, guest_book, guest_enter, guest_leave, open_relayed,
+    relay_refusal, sweep_guests,
 };
 use crate::identity::{PeerId, parse_peer_id};
 use crate::limits::{NodeShared, serve_conn_relayed};
 use crate::manifest::{KIND_DUPLEX, KIND_OUTPUT, find_method};
 use crate::noise::HandshakeConfig;
 use crate::rpc::{
-    CODE_BAD_REQUEST, CODE_NOT_FOUND, CODE_TOO_MANY, CODE_UNREACHABLE, Call, CallError, EntryRef,
-    Input, Output, RpcConn, ServiceMethod, Stream, call_error, close_rpc, input_next,
-    open_stream_name, output_send, remote_manifest, stream_close_send, stream_handler, stream_recv,
-    stream_send,
+    CODE_BAD_REQUEST, CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, CODE_UNREACHABLE, Call,
+    CallError, EntryRef, Input, Output, RpcConn, ServiceMethod, Stream, call_error, close_rpc,
+    input_next, open_stream_name, output_send, remote_manifest, stream_close_send, stream_handler,
+    stream_recv, stream_send,
 };
 use crate::rpc_access::rest_admission;
 use crate::rpc_outbound::{cancel_entry, open_call_with};
 use crate::schema::json_value;
 use crate::transport::{BoxStream, SecureConn, TransportError, connect_hello_with};
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -45,8 +47,18 @@ pub const RELAY_CONNECT_ID: u64 = 64;
 pub const RELAY_ACCEPT_ID: u64 = 65;
 /// Limits of a relay (SPEC 9.2).
 pub const RELAY_MAX_RESERVATIONS: usize = 128;
-/// At most this many relayed connections at the same time.
+/// At most this many relayed connections at the same time, without those of guests.
 pub const RELAY_MAX_CONNECTIONS: usize = 256;
+/// Wishes that wait for the holder of a reservation; above it the caller gets `ERROR 429` (RL5).
+pub const RELAY_WISHES: usize = 16;
+/// A holder that takes no wish for this long loses its reservation (RL5).
+pub const RELAY_TAKE: Duration = Duration::from_secs(10);
+/// At most this many relayed connections a node takes from one relay at the same time (RL2, RL4).
+pub const RELAY_ACCEPTS: usize = 56;
+/// At most this many wishes a node takes from one relay per second; the others wait (RL2).
+pub const RELAY_ACCEPT_RATE: u32 = 10;
+/// How long a relayed connection that was dropped waits for the end of the other side (12.3).
+const RELAY_LINGER: Duration = Duration::from_secs(2);
 /// Bytes per second and direction of a relayed connection (R6).
 pub const RELAY_RATE: f64 = 1_000_000.0;
 /// A reservation ends after this long and is renewed (R3).
@@ -70,14 +82,20 @@ struct Pending {
     tx: oneshot::Sender<Handover>,
 }
 
+/// The reservation of a target. A newer one takes its place: then `replaced` is dropped.
+struct Reservation {
+    generation: u64,
+    wishes: mpsc::Sender<(u64, PeerId)>,
+    _replaced: oneshot::Sender<()>,
+}
+
 pub(crate) struct RelayState {
-    /// per target: generation and the channel to its `node.relay.reserve`
-    reservations: HashMap<PeerId, (u64, mpsc::UnboundedSender<(u64, PeerId)>)>,
+    reservations: HashMap<PeerId, Reservation>,
     pending: HashMap<u64, Pending>,
     next: u64,
-    /// without those of guests
-    connections: usize,
     guests: GuestBook,
+    /// the same for the peers with the right (RL3)
+    peers: GuestBook,
 }
 
 type Shared = Arc<Mutex<RelayState>>;
@@ -88,14 +106,21 @@ pub(crate) fn relay_state(guests: GuestLimits) -> Arc<Mutex<RelayState>> {
         reservations: HashMap::new(),
         pending: HashMap::new(),
         next: 0,
-        connections: 0,
         guests: guest_book(guests),
+        peers: guest_book(RELAY_PEER_LIMITS),
     }))
 }
 
-/// Removes what limits the guests no more (13.3).
+/// Removes what limits the guests and the peers with the right no more (13.3).
 pub(crate) fn sweep_relay(state: &Mutex<RelayState>, now: Instant) {
-    sweep_guests(&mut state.lock().unwrap().guests, now);
+    let mut s = state.lock().unwrap();
+    sweep_guests(&mut s.guests, now);
+    sweep_guests(&mut s.peers, now);
+}
+
+/// Where the calls of guests or those of peers with the right count.
+fn book(s: &mut RelayState, guest: bool) -> &mut GuestBook {
+    if guest { &mut s.guests } else { &mut s.peers }
 }
 
 /// Removes a reservation when its call ends, unless a newer one replaced it.
@@ -105,24 +130,26 @@ impl Drop for ReservationGuard {
         let mut s = self.0.lock().unwrap();
         if s.reservations
             .get(&self.1)
-            .is_some_and(|(g, _)| *g == self.2)
+            .is_some_and(|r| r.generation == self.2)
         {
             s.reservations.remove(&self.1);
         }
     }
 }
 
-/// Frees the place of a relayed connection, for a guest that of its source and target, and a
-/// pending wish.
-struct ConnGuard(Shared, u64, Option<(String, PeerId)>);
+/// Frees the place of a relayed connection, that of its source and target, and a pending wish.
+struct ConnGuard {
+    state: Shared,
+    id: u64,
+    guest: bool,
+    source: String,
+    target: PeerId,
+}
 impl Drop for ConnGuard {
     fn drop(&mut self) {
-        let mut s = self.0.lock().unwrap();
-        match &self.2 {
-            Some((from, to)) => guest_leave(&mut s.guests, from, to),
-            None => s.connections -= 1,
-        }
-        s.pending.remove(&self.1);
+        let mut s = self.state.lock().unwrap();
+        guest_leave(book(&mut s, self.guest), &self.source, &self.target);
+        s.pending.remove(&self.id);
     }
 }
 
@@ -138,7 +165,8 @@ async fn reserve(state: Shared, call: Call, o: Output) -> Result<Value, CallErro
         .peer
         .clone()
         .ok_or_else(|| err(CODE_BAD_REQUEST, "no peer"))?;
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = mpsc::channel(RELAY_WISHES);
+    let (replaced_tx, mut replaced) = oneshot::channel();
     let generation = {
         let mut s = state.lock().unwrap();
         if !s.reservations.contains_key(&peer) && s.reservations.len() >= RELAY_MAX_RESERVATIONS {
@@ -146,25 +174,37 @@ async fn reserve(state: Shared, call: Call, o: Output) -> Result<Value, CallErro
         }
         s.next += 1;
         let g = s.next;
-        // a new reservation replaces the old one: its channel closes, it ends with DONE
-        s.reservations.insert(peer.clone(), (g, tx));
+        // a new reservation replaces the old one, which ends with DONE
+        let new = Reservation {
+            generation: g,
+            wishes: tx,
+            _replaced: replaced_tx,
+        };
+        s.reservations.insert(peer.clone(), new);
         g
     };
     let _guard = ReservationGuard(state, peer.clone(), generation);
-    // the first item confirms the reservation (PLANUNG U2); conn-id 0 is never a wish
-    output_send(&o, Value::Array(vec![Value::Int(0), Value::Bytes(peer.0)])).await?;
     let end = tokio::time::sleep(RELAY_RESERVATION);
     tokio::pin!(end);
+    // the first item confirms the reservation (PLANUNG U2); conn-id 0 is never a wish
+    let mut next = (0, peer);
     loop {
+        let item = Value::Array(vec![Value::Int(next.0 as i128), Value::Bytes(next.1.0)]);
+        // neither the end of the reservation nor its time waits for a holder that takes nothing (RL5)
         tokio::select! {
-            wish = rx.recv() => match wish {
-                Some((id, from)) => {
-                    output_send(&o, Value::Array(vec![Value::Int(id as i128), Value::Bytes(from.0)])).await?;
-                }
-                None => return Ok(Value::Null),
-            },
+            sent = output_send(&o, item) => sent?,
+            _ = tokio::time::sleep(RELAY_TAKE) => return Err(err(CODE_TIMEOUT, "wishes not taken")),
+            _ = &mut replaced => return Ok(Value::Null),
             _ = &mut end => return Ok(Value::Null),
         }
+        next = tokio::select! {
+            wish = rx.recv() => match wish {
+                Some(w) => w,
+                None => return Ok(Value::Null),
+            },
+            _ = &mut replaced => return Ok(Value::Null),
+            _ = &mut end => return Ok(Value::Null),
+        };
     }
 }
 
@@ -177,20 +217,17 @@ fn guest_limit() -> CallError {
 /// the bytes a guest has left.
 async fn pump(from: &Input, to: &Output, budget: Option<&AtomicI64>) -> Result<(), CallError> {
     let ended = |code| err(code, "relayed connection");
-    let start = Instant::now();
-    let mut bytes = 0f64;
+    let mut pace = pace(Instant::now());
     loop {
         match input_next(from).await {
             Ok(None) => return Ok(()),
             Ok(Some(Value::Bytes(b))) => {
-                bytes += b.len() as f64;
                 let n = b.len() as i64;
                 if budget.is_some_and(|l| l.fetch_sub(n, Ordering::Relaxed) < n) {
                     return Err(guest_limit());
                 }
-                // one second of burst, then back pressure by reading slower
-                let due = start + Duration::from_secs_f64((bytes / RELAY_RATE - 1.0).max(0.0));
-                tokio::time::sleep_until(due.into()).await;
+                // back pressure by reading slower
+                tokio::time::sleep(pace_wait(&mut pace, Instant::now(), b.len())).await;
                 output_send(to, Value::Bytes(b))
                     .await
                     .map_err(|_| ended(CODE_UNREACHABLE))?;
@@ -220,45 +257,50 @@ async fn connect(
     }
     // guests have their own places, so they never take one from a peer with the right (RF4);
     // every attempt counts, so that asking who has a reservation is slow (RF8)
-    let guest = call.guest.clone();
-    let mut limits = None;
-    if let Some(source) = &guest {
+    let guest = call.guest.is_some();
+    let source =
+        (call.guest.clone()).unwrap_or_else(|| crate::limits::invite_key_relayed(Some(&from)));
+    let too_many = || {
+        let what = ["relayed connections", "guests"][guest as usize];
+        err(CODE_TOO_MANY, what)
+    };
+    let limits = {
         let mut s = state.lock().unwrap();
-        if !guest_attempt(&mut s.guests, source, Instant::now()) {
-            return Err(err(CODE_TOO_MANY, "guests"));
+        let book = book(&mut s, guest);
+        if !guest_attempt(book, &source, Instant::now()) {
+            return Err(too_many());
         }
-        limits = Some(s.guests.limits);
-    }
+        guest.then_some(book.limits)
+    };
     // the admission deadline of a guest rests while its connection runs (8.10)
     let _rest = limits.map(|l| rest_admission(&call.conn, RELAY_ACCEPT_TIMEOUT + l.time));
     let (tx, rx) = oneshot::channel();
     let _guard = {
         let mut s = state.lock().unwrap();
-        if guest.is_none() && s.connections >= RELAY_MAX_CONNECTIONS {
-            return Err(err(CODE_TOO_MANY, "relayed connections"));
-        }
-        let Some((_, reservation)) = s.reservations.get(&target) else {
+        let Some(reservation) = s.reservations.get(&target) else {
             return Err(err(CODE_UNREACHABLE, NO_RESERVATION));
         };
-        let reservation = reservation.clone();
-        if let Some(source) = &guest
-            && !guest_enter(&mut s.guests, source, &target)
-        {
-            return Err(err(CODE_TOO_MANY, "guests"));
+        let wishes = reservation.wishes.clone();
+        if !guest_enter(book(&mut s, guest), &source, &target) {
+            return Err(too_many());
         }
         s.next += 1;
         let id = s.next;
-        if guest.is_none() {
-            s.connections += 1;
-        }
-        let place = guest.map(|source| (source, target.clone()));
+        let to = target.clone();
         s.pending.insert(id, Pending { target, tx });
         drop(s);
-        let guard = ConnGuard(state, id, place);
-        if reservation.send((id, from)).is_err() {
-            return Err(err(CODE_UNREACHABLE, NO_RESERVATION));
+        let guard = ConnGuard {
+            state,
+            id,
+            guest,
+            source,
+            target: to,
+        };
+        match wishes.try_send((id, from)) {
+            Ok(()) => guard,
+            Err(mpsc::error::TrySendError::Full(_)) => return Err(too_many()),
+            Err(_) => return Err(err(CODE_UNREACHABLE, NO_RESERVATION)),
         }
-        guard
     };
     let (b_in, b_out, done) = match tokio::time::timeout(RELAY_ACCEPT_TIMEOUT, rx).await {
         Ok(Ok(h)) => h,
@@ -379,13 +421,69 @@ pub fn relay_stream(s: Stream) -> BoxStream {
     relay_stream_heard(s, Arc::default())
 }
 
+/// How many bytes one direction may pass on at once, as of `at`.
+struct Pace {
+    at: Instant,
+    credit: f64,
+}
+
+fn pace(at: Instant) -> Pace {
+    let credit = RELAY_RATE;
+    Pace { at, credit }
+}
+
+/// How long `n` bytes wait. Whoever sends nothing saves up one second at most (RL6).
+fn pace_wait(p: &mut Pace, now: Instant, n: usize) -> Duration {
+    let saved = p.credit + now.duration_since(p.at).as_secs_f64() * RELAY_RATE;
+    p.at = now;
+    p.credit = saved.min(RELAY_RATE) - n as f64;
+    Duration::from_secs_f64((-p.credit / RELAY_RATE).max(0.0))
+}
+
+/// The end of a relayed connection that its user holds; `_held` tells the tasks behind it once it is dropped.
+struct RelayStream {
+    app: tokio::io::DuplexStream,
+    _held: oneshot::Sender<()>,
+}
+
+impl AsyncRead for RelayStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.app).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for RelayStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.app).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.app).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.app).poll_shutdown(cx)
+    }
+}
+
 /// `relay_stream`; `heard` is set with the first item of the other side.
 fn relay_stream_heard(s: Stream, heard: Arc<AtomicBool>) -> BoxStream {
     let (app, pumps) = tokio::io::duplex(4 * RELAY_CHUNK);
+    let (held, dropped) = oneshot::channel::<()>();
+    let (sending, sent) = oneshot::channel::<()>();
     let (mut rd, mut wr) = tokio::io::split(pumps);
     let s = Arc::new(s);
     let (s1, s2) = (s.clone(), s.clone());
-    let out = tokio::spawn(async move {
+    let mut out = tokio::spawn(async move {
+        let _sending = sending;
         let mut buf = vec![0u8; RELAY_CHUNK];
         loop {
             match rd.read(&mut buf).await {
@@ -405,7 +503,7 @@ fn relay_stream_heard(s: Stream, heard: Arc<AtomicBool>) -> BoxStream {
             }
         }
     });
-    let inb = tokio::spawn(async move {
+    let mut inb = tokio::spawn(async move {
         loop {
             let item = stream_recv(&s2).await;
             if matches!(item, Ok(Some(_))) {
@@ -424,11 +522,27 @@ fn relay_stream_heard(s: Stream, heard: Arc<AtomicBool>) -> BoxStream {
         let _ = wr.shutdown().await;
     });
     tokio::spawn(async move {
-        let _ = tokio::join!(out, inb);
-        // both directions are at an end: close the own input (R7)
-        let _ = stream_close_send(&s);
+        let over = async {
+            let _ = dropped.await;
+            // what was written still goes out, if the other side takes it
+            let _ = tokio::time::timeout(RELAY_TAKE, sent).await;
+            tokio::time::sleep(RELAY_LINGER).await;
+        };
+        tokio::select! {
+            // both directions are at an end: close the own input (R7)
+            _ = async { tokio::join!(&mut out, &mut inb) } => {
+                let _ = stream_close_send(&s);
+            }
+            // nobody is there any more, and the other side does not end: a hard end, else the call would stay
+            // open as long as that side likes (RL4)
+            _ = over => {
+                out.abort();
+                inb.abort();
+                cancel_entry(&s.c, &s.e);
+            }
+        }
     });
-    Box::new(app)
+    Box::new(RelayStream { app, _held: held })
 }
 
 /// Connects through a relay to `cfg.remote` (which must have a reservation there) and
@@ -554,6 +668,22 @@ async fn open_reservation(relay: &RpcConn) -> Result<Stream, CallError> {
     })
 }
 
+/// A running call of `node.relay.accept` over this connection to the relay.
+struct Accepting(RpcConn);
+
+/// Counts one more; `None`: there are [`RELAY_ACCEPTS`] already.
+fn accepting(relay: &RpcConn) -> Option<Accepting> {
+    let before = relay.accepting.fetch_add(1, Ordering::Relaxed);
+    let one = Accepting(relay.clone());
+    (before < RELAY_ACCEPTS).then_some(one)
+}
+
+impl Drop for Accepting {
+    fn drop(&mut self) {
+        self.0.accepting.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Holds a reservation at a relay and serves every accepted wish like an incoming
 /// connection of `node` (limits, admission, rights; without IP, R8). `on_reserved` runs once
 /// the relay confirms the reservation (U2). The task ends with the reservation (after 1 h,
@@ -565,6 +695,7 @@ pub fn relay_listen(
 ) -> JoinHandle<Result<(), CallError>> {
     tokio::spawn(async move {
         let r = open_reservation(&relay).await?;
+        let mut second = (tokio::time::Instant::now(), 0);
         while let Some(item) = stream_recv(&r).await? {
             let Value::Array(a) = item else { continue };
             let Some(id) = a.first().cloned() else {
@@ -576,13 +707,64 @@ pub fn relay_listen(
                 }
                 continue;
             }
-            let (relay, node) = (relay.clone(), node.clone());
+            // a relay that lies gets no more calls and connections than one that does not (RL4)
+            let Some(running) = accepting(&relay) else {
+                continue;
+            };
+            // above the rate the wishes wait, first here and then at the relay (RL2)
+            if second.0.elapsed() >= Duration::from_secs(1) {
+                second = (tokio::time::Instant::now(), 0);
+            }
+            second.1 += 1;
+            if second.1 > RELAY_ACCEPT_RATE {
+                tokio::time::sleep_until(second.0 + Duration::from_secs(1)).await;
+                second = (tokio::time::Instant::now(), 1);
+            }
+            let node = node.clone();
             tokio::spawn(async move {
-                if let Ok(s) = open_stream_name(&relay, "node.relay.accept", vec![id]).await {
+                let relay = &running.0;
+                if let Ok(s) = open_stream_name(relay, "node.relay.accept", vec![id]).await {
+                    let end = crate::rpc::stream_end(&s);
                     serve_conn_relayed(&node, relay_stream(s), relay.peer.as_ref());
+                    let _ = end.await;
                 }
             });
         }
         crate::rpc::stream_result(&r).await.map(|_| ())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RL6: a connection saves up one second at most.
+    #[test]
+    fn a_second_saved_up() {
+        let start = Instant::now();
+        let mut p = pace(start);
+        let mut now = start + Duration::from_secs(3600);
+        let mut passed = |until: Duration| {
+            let mut n = 0;
+            loop {
+                let mut next = Pace { ..p };
+                let wait = pace_wait(&mut next, now, 10_000);
+                if now + wait > start + until {
+                    return n;
+                }
+                (p, now, n) = (next, now + wait, n + 10_000);
+            }
+        };
+        let hour = Duration::from_secs(3600);
+        assert_eq!(
+            passed(hour) as f64,
+            RELAY_RATE,
+            "after an hour without a byte"
+        );
+        let more = passed(hour + Duration::from_secs(1)) as f64;
+        assert!(
+            (more - RELAY_RATE).abs() <= 20_000.0,
+            "{more} a second later"
+        );
+    }
 }

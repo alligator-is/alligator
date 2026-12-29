@@ -307,8 +307,8 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
     ("privacy.relay.where", "Arbeitsspeicher", "memory"),
     (
         "privacy.relay.keep",
-        "wird nicht aufgeschrieben, nur Zähler ohne Peer-IDs",
-        "not written down, only counters without peer IDs",
+        "wird nicht aufgeschrieben; gezählt wird nur im Speicher, solange die Verbindung offen ist, Versuche höchstens 2 Minuten",
+        "not written down; counted only in memory while the connection is open, attempts for 2 minutes at most",
     ),
     ("privacy.load", "Lastmeldungen", "load reports"),
     (

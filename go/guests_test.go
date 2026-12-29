@@ -346,7 +346,7 @@ func TestGuestPlaces(t *testing.T) {
 	for _, f := range leave[1:] {
 		f()
 	}
-	if b.total != 1 || len(b.open) != 2 {
+	if b.total != 1 || len(b.open) != 3 { // source, target and both
 		t.Fatal(b.total, len(b.open))
 	}
 	if DefaultGuestLimits != (GuestLimits{Bytes: 262144, Time: 180 * time.Second, PerMinute: 10, PerSource: 4, PerTarget: 8, Total: 32}) {

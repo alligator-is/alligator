@@ -153,7 +153,7 @@ func TestSweepGuests(t *testing.T) {
 	}
 	sweepGuests(b, at(60))
 	wantKeys(t, "attempts", b.tries)
-	if b.total != 1 || len(b.open) != 2 {
+	if b.total != 1 || len(b.open) != 3 { // source, target and both
 		t.Fatal("open connections no longer count")
 	}
 	if !b.attempt("old", at(60)) {

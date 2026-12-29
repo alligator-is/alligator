@@ -196,6 +196,7 @@ func holdReservation(ctx context.Context, n *RunningNode, rec *ownRecord, u *rel
 	if err != nil {
 		return false
 	}
+	from := time.Now()
 	done := make(chan error, 1)
 	go func() { done <- ServeListener(lctx, ln, n.svc, n.nc) }()
 	t := time.NewTicker(ReachTick)
@@ -203,7 +204,8 @@ func holdReservation(ctx context.Context, n *RunningNode, rec *ownRecord, u *rel
 	for {
 		select {
 		case err := <-done:
-			return errors.Is(err, net.ErrClosed) && rec.admin.Reserved()[u.index[0]] && ctx.Err() == nil
+			// a relay that ends it at once again and again is not asked without a pause (RL4)
+			return errors.Is(err, net.ErrClosed) && rec.admin.Reserved()[u.index[0]] && ctx.Err() == nil && time.Since(from) >= RelayRetryMin
 		case <-RPCAway(conn):
 			return rec.admin.Reserved()[u.index[0]] && ctx.Err() == nil
 		case <-t.C:

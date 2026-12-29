@@ -351,6 +351,31 @@ func (p *punchCtx) seen(ctx context.Context) punchSeen {
 	return seen
 }
 
+// seenIP is what one peer says; dialed: this node dialed it.
+type seenIP struct {
+	ip     netip.Addr
+	dialed bool
+}
+
+// seenIPs are the public IPs of this node, out of what each of the peers asked says. The word of a peer that
+// came by itself counts only if a second one says the same: else it could name the address of somebody
+// else, whom the other side of a punch would then dial (PLANUNG RL7).
+func seenIPs(said []seenIP) []netip.Addr {
+	votes := map[netip.Addr]int{}
+	var out []netip.Addr
+	for _, s := range said {
+		before := votes[s.ip]
+		votes[s.ip]++
+		if s.dialed {
+			votes[s.ip]++
+		}
+		if before < 2 && votes[s.ip] >= 2 {
+			out = append(out, s.ip)
+		}
+	}
+	return out
+}
+
 // askSeen asks up to 3 peers connected over TCP or QUIC how they see this node (12.2), all at once; those
 // first that see a port at which it listens (quic).
 func askSeen(ctx context.Context, conns []*RPCConn, quic []netip.AddrPort) punchSeen {
@@ -375,9 +400,16 @@ func askSeen(ctx context.Context, conns []*RPCConn, quic []netip.AddrPort) punch
 	}
 	wg.Wait()
 	seen := punchSeen{at: time.Now()}
+	said := make([]seenIP, 0, len(answers))
+	for i, b := range answers {
+		if ip, ok := maIP(b); ok && AddrScope(b) == ScopePublic {
+			said = append(said, seenIP{ip, ask[i].SC.Initiator})
+		}
+	}
+	believed := seenIPs(said)
 	for i, b := range answers {
 		ip, ok := maIP(b)
-		if !ok || AddrScope(b) != ScopePublic {
+		if !ok || !slices.Contains(believed, ip) {
 			continue
 		}
 		seen.ips = append(seen.ips, ip)
@@ -467,6 +499,21 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 	rpc := rpcFor(n.nc.RPCFunc(), peer) // the own tokens for peer (PLANUNG EL26)
 	hello := Hello{Features: n.nc.Features(), ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 	won := make(chan *SecureConn, 3*PunchMaxAddrs)
+	// whatever comes after the end of this attempt is closed (RL7)
+	defer func() {
+		go func() {
+			for over := time.After(2 * PunchTimeout); ; {
+				select {
+				case c := <-conns:
+					c.Close()
+				case x := <-won:
+					closeConn(x)
+				case <-over:
+					return
+				}
+			}
+		}()
+	}()
 	win := func(sc *SecureConn) {
 		select {
 		case won <- sc:
@@ -520,16 +567,6 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 				win(sc)
 			}()
 		case sc := <-won:
-			go func() { // later winners are closed
-				for {
-					select {
-					case x := <-won:
-						closeConn(x)
-					case <-time.After(PunchTimeout):
-						return
-					}
-				}
-			}()
 			return adoptConn(n, sc, rpc)
 		case <-actx.Done():
 			return nil

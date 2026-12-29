@@ -224,7 +224,7 @@ test("places for guests per source, per target and in all (RF4)", () => {
 	leave[0]!();
 	assert.ok(guestEnter(b, "s4", "a"), "a free place");
 	for (const f of leave.slice(1)) f();
-	assert.deepEqual([b.total, b.open.size], [1, 2]);
+	assert.deepEqual([b.total, b.open.size], [1, 3], "source, target and both");
 	assert.deepEqual(GUEST_LIMITS, { bytes: 262_144, ms: 180_000, perMinute: 10, perSource: 4, perTarget: 8, total: 32 });
 });
 

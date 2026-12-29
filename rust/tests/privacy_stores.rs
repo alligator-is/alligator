@@ -757,6 +757,7 @@ const STORES: &[(&str, &str)] = &[
     ("guests.tries", COUNT),
     ("guests.from", CONN),
     ("guests.to", CONN),
+    ("guests.pairs", CONN),
     (
         "invite_confirm.waiting",
         "a redemption that waits for a person, at most 110 s",

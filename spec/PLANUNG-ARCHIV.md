@@ -8278,3 +8278,27 @@ Credits gibt es am Anfang), und über QUIC zwischen neuen alle 24, mit einem alt
 Tests: `go/fast_queue_test.go`, `go/fast_order_test.go`, `rust/src/fast_queue_tests.rs`, `rust/src/fast_queue_ways_tests.rs`, `rust/src/fast_order_tests.rs`, `js/src/fast-queue.test.ts`;
 über alle Sprachen die Methoden `pieces` und `scraps` der Test-Peers (`interop/run.ts`, `interop/quic.ts`, dort auch über eine schlechte Leitung). `alligator node methods` zeigt
 `source fast queue 32 unordered`. Die Anleitung zu QUIC hat dafür einen Schritt.
+
+### RL Relay und Router: eigene Durchsicht (angenommen und umgesetzt 2026-12-29, SPEC 0.209)
+
+Das Relay und das Hole Punching noch einmal ganz durchgesehen, mit der Frage: Was kann ein einzelner Peer, ein Inhaber einer Reservierung oder ein Relay anderen antun?
+Die Verschlüsselung war nirgends betroffen: Ein Relay sieht weiterhin nur verschlüsselte Bytes. Es ging um Plätze, Speicher und Bandbreite.
+
+| Nr. | Frage | Entscheid |
+|---|---|---|
+| RL2 | Wer verdrängt wen im Ziel? | Innere Verbindungen haben keine IP-Adresse, die Grenzen je IP greifen also nicht. Seit HS2 macht der älteste Handshake Platz; viele stille Verbindungen über ein Relay verdrängten so auch direkte. Jetzt haben alle Handshakes über ein Relay zusammen höchstens ein Viertel der Plätze, und darüber geht der älteste **desselben** Relays. Das Ziel nimmt höchstens 10 Wünsche pro Sekunde von einem Relay an; mehr warten beim Relay. |
+| RL3 | Wie viel darf ein Peer mit Recht? | Bisher zählte nur die Summe, 256. Einer allein konnte sie belegen. Jetzt gilt dasselbe Zählen wie bei Gästen mit größeren Zahlen: 120 Versuche pro Minute, 32 zugleich, 4 zum selben Ziel, 48 je Ziel. Eine Verbindung genügt je Paar; 4 lassen Platz für das Holen des statischen Schlüssels und für einen neuen Aufbau, während der alte noch endet. |
+| RL4 | Und wenn das Relay selbst lügt? | Es konnte beliebig viele Wünsche schicken, und jeder kostete das Ziel einen Aufruf und eine Verbindung. Jetzt laufen höchstens 56 Aufrufe von `node.relay.accept` zugleich: 48 für Peers mit Recht und 8 für Gäste, so viele, wie ein ehrliches Relay zulässt. Ein Relay, das jede Reservierung sofort beendet, wird erst nach der Pause wieder gefragt. In Rust blieb der Aufruf offen, wenn das Ziel die innere Verbindung aufgab und die andere Seite nichts sagte; jetzt endet er 2 s, nachdem die letzten Bytes hinaus sind. |
+| RL5 | Ein Inhaber nimmt seine Wünsche nicht ab? | Sie sammelten sich beim Relay an, in Rust und TypeScript ohne Grenze, und der Inhaber hielt damit auch das Ende der eigenen Reservierung auf. Jetzt warten höchstens 16, darüber sagt das Relay `429`. Nach 10 s endet die Reservierung mit `504`. |
+| RL6 | Gilt die Datenrate wirklich? | Sie galt im Mittel seit dem Anfang. Wer eine Stunde schwieg, durfte danach 3,6 GB auf einmal senden. Jetzt spart man höchstens eine Sekunde an. |
+| RL7 | Hole Punching | Nannte ein Fremder, der sich selbst verbunden hatte, eine falsche öffentliche Adresse, gab der Knoten sie als Kandidat weiter, und die Gegenseite wählte sie an. Jetzt braucht es zwei gleiche Aussagen oder einen Peer, den der Knoten selbst angewählt hat. Dazu: In TypeScript zählt die Vorbereitung zu den 4 laufenden Versuchen; in Go bleibt nach einem Versuch keine Verbindung in der Schlange hängen. |
+| RL8 | Port-Mapping in Rust | Rust fragte jede Adresse, die auf die Suche antwortete. Jetzt nur private und Link-local-Adressen, wie Go und TypeScript schon bisher. |
+
+**Bewusst so gelassen:** Ein Gast kann nach dem Ende einer Verbindung gleich die nächste beginnen, bis zu 10 in der Minute. Die Grenzen sollen ihn bremsen; wer das nicht will,
+lässt `guests` aus. Tun sich viele Peers mit Recht zusammen, können sie ein Ziel weiterhin über dieses Relay unerreichbar machen, aber nicht direkt; der Betreiber sieht sie in
+`admin.peers` und kann ihnen das Recht nehmen.
+
+**Mit alten Knoten:** Alle Kombinationen verstehen sich. Ein altes Ziel nimmt von einem neuen Relay weniger Verbindungen an als bisher, ein neues von einem alten höchstens 56.
+
+Tests: `js/src/relay-limits.test.ts`, `go/relay_limits_test.go`, `rust/tests/relay_limits.rs` und neben dem Code in `rust/src/` (`relay.rs`, `guests.rs`, `limits.rs`,
+`quic_punch.rs`, `portmap.rs`).

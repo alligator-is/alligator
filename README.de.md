@@ -1100,3 +1100,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Widerrufe kommen zuverlässiger an (RE9 bis RE12, 2026-12-29): Ein Knoten fragt je Root und Viertelstunde bis zu drei verschiedene Peers statt einen; vorher konnte ihm einer allein
   Widerrufe vorenthalten. Lange Listen kommen in Teilen ganz an. Wessen Token wieder gilt, ist gleich wieder zugelassen, und auch ein Aufruf ohne Höchstdauer endet mit dem
   Recht. In Go bleibt nach dem Ende einer Verbindung keine Schlange von `NOTIFY`s übrig (NO6). Alte und neue Knoten verstehen sich. SPEC 0.208.
+- Ein Einzelner kann ein Relay nicht mehr für andere blockieren (RL, 2026-12-29): Ein Relay zählt jetzt je Peer und je Ziel, auch bei Peers mit Recht; bisher konnte einer alle
+  Plätze belegen. Ein Knoten hinter einem Relay hält für Handshakes über dieses Relay eigene Plätze frei, so stören sie die direkten nicht, und ein Relay, das lügt, bekommt
+  nicht mehr Verbindungen von ihm als ein ehrliches. Beim Hole Punching zählt die eigene Adresse nur, wenn sie nicht von einem einzelnen Fremden kommt. Alte und neue Knoten
+  verstehen sich. SPEC 0.209.

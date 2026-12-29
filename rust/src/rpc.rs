@@ -345,6 +345,8 @@ pub struct RpcInner {
     pub(crate) named: u64,
     /// when it was set up (for 5.2)
     pub(crate) opened: Instant,
+    /// the running calls of `node.relay.accept`, at a node that holds a reservation there (RL4)
+    pub(crate) accepting: AtomicUsize,
     /// tokens of the peer that did not count, for `MAX_REJECTED_TOKENS`
     pub(crate) rejected: std::sync::atomic::AtomicUsize,
     pub remote_hello: Option<Hello>,
@@ -469,6 +471,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         streams,
         outbox: new_outbox(cfg.write_timeout),
         transport: Mutex::new(conn.transport),
+        accepting: AtomicUsize::new(0),
         sent_messages: AtomicU64::new(0),
         sent_frames: AtomicU64::new(0),
         buffered: AtomicUsize::new(0),

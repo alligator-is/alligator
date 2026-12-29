@@ -119,12 +119,20 @@ export type GuestLimits = {
 	perSource: number;
 	perTarget: number;
 	total: number;
+	/** connections at the same time of one source to one target; without it only `perSource` counts */
+	perPair?: number;
 };
 
 /** The {@link GuestLimits} of a relay. */
 export const GUEST_LIMITS: GuestLimits = { bytes: 256 * 1024, ms: 180_000, perMinute: 10, perSource: 4, perTarget: 8, total: 32 };
 
-/** What a relay counts for its guests; nothing of it is stored (13.3). */
+/**
+ * What one peer with the right may do at a relay (SPEC 9.2, PLANUNG RL3): far more than a guest, but not
+ * take all places of the relay or of one target. `perTarget` with that of the guests is `RELAY_ACCEPTS`.
+ */
+export const RELAY_PEER_LIMITS: GuestLimits = { bytes: Infinity, ms: Infinity, perMinute: 120, perSource: 32, perPair: 4, perTarget: 48, total: 256 };
+
+/** What a relay counts for its guests, and in a second one for the peers with the right; nothing of it is stored (13.3). */
 export type GuestBook = { limits: GuestLimits; minute: { start: number; n: Map<string, number> }; open: Map<string, number>; total: number };
 
 /** An empty {@link GuestBook}. */
@@ -148,12 +156,13 @@ export function sweepGuests(b: GuestBook, now = Date.now()): void {
 
 /** Takes a place for a connection of `source` to `target`; gives how to leave it, `undefined` without a free one. */
 export function guestEnter(b: GuestBook, source: string, target: string): (() => void) | undefined {
-	const [from, to] = [`from ${source}`, `to ${target}`];
+	const [from, to, pair] = [`from ${source}`, `to ${target}`, `${source} ${target}`];
 	const n = (k: string) => b.open.get(k) ?? 0;
-	if (b.total >= b.limits.total || n(from) >= b.limits.perSource || n(to) >= b.limits.perTarget) return undefined;
+	const { total, perSource, perTarget, perPair = perSource } = b.limits;
+	if (b.total >= total || n(from) >= perSource || n(to) >= perTarget || n(pair) >= perPair) return undefined;
 	const add = (d: 1 | -1) => {
 		b.total += d;
-		for (const k of [from, to]) {
+		for (const k of [from, to, pair]) {
 			if (n(k) + d > 0) b.open.set(k, n(k) + d);
 			else b.open.delete(k);
 		}

@@ -44,7 +44,7 @@ import { toHex } from "./bytes.ts";
 import { tokenRefsOf } from "./access.ts";
 import { createDialbacks, NAT_IDS, natMethods, socketMultiaddr, sweepDialbacks } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake, sweepPunch } from "./punch.ts";
-import { createGuestBook, sweepGuests } from "./guests.ts";
+import { createGuestBook, RELAY_PEER_LIMITS, sweepGuests } from "./guests.ts";
 import { FORWARD_OPEN, forwardMethods } from "./forward.ts";
 import { relayMethods } from "./relay.ts";
 import { dhtRunStatus, type DhtRunStatus } from "./dht-run.ts";
@@ -418,6 +418,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const meet = (conn: RpcConn) => dht?.runs.forEach((r) => void dhtMeetConn(r, conn));
 	// what the relay and the dialbacks count, so that the node can remove what is over (13.3)
 	const guests = createGuestBook();
+	const relayUsers = createGuestBook(RELAY_PEER_LIMITS);
 	const dialbacks = createDialbacks();
 	// renewals of the network key go from node to node (2.6); `watch` writes them down
 	let watch: KeyWatch | undefined;
@@ -464,7 +465,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminPrivacyMethods(setup, admin),
 		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => connectVia(p, a, s)),
 		...load,
-		...(c.relay.serve ? relayMethods({ guests: c.relay.guests, book: guests }) : []),
+		...(c.relay.serve ? relayMethods({ guests: c.relay.guests, book: guests, peers: relayUsers }) : []),
 		// port forwarding to the named targets (12.6), only if there are any
 		...(Object.keys(c.forward).length > 0 ? forwardMethods(c.forward) : []),
 		// reachability help and hole punching, each only if switched on (12.2, 12.4, Y2);
@@ -625,6 +626,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			for (const d of [dialLimits, checkLimits]) sweepDialLimits(d);
 			sweepInviteBrake(setup.inviteBrake);
 			sweepGuests(guests);
+			sweepGuests(relayUsers);
 			sweepDialbacks(dialbacks);
 			sweepPunch(punch);
 			sweepBusyChecks(setup.authorizer);

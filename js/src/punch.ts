@@ -266,19 +266,31 @@ async function probe(p: PunchCtx, x: number, via: RelayVia | undefined): Promise
 	return [];
 }
 
+/**
+ * The public IPs of this node, out of what each of the peers asked says. The word of a peer that came by itself
+ * (`dialed` false) counts only if a second one says the same: else it could name the address of somebody else,
+ * whom the other side of a punch would then dial (PLANUNG RL7).
+ */
+export function seenIps(answers: { ip: string; dialed: boolean }[]): string[] {
+	const votes = new Map<string, number>();
+	for (const a of answers) votes.set(a.ip, (votes.get(a.ip) ?? 0) + (a.dialed ? 2 : 1));
+	return [...votes].filter(([, n]) => n >= 2).map(([ip]) => ip);
+}
+
 /** Asks up to 3 peers connected over TCP how they see this node and keeps the public IPs. */
 async function refreshObserved(p: PunchCtx, signal?: AbortSignal): Promise<void> {
-	const ips: string[] = [];
+	const answers: { ip: string; dialed: boolean }[] = [];
 	for (const c of p.conns().filter((c) => !isRelayed(c.sc.socket) && c.sc.socket.remoteAddress !== undefined && !probeConn(c)).slice(0, 3)) {
 		try {
 			const v = await askObserved(c, AbortSignal.any([AbortSignal.timeout(PUNCH_PROBE_MS), ...(signal ? [signal] : [])]));
-			if (v instanceof Uint8Array && addrScope(v) === "public") ips.push(ipOf((dialTarget(v).address as Target).host));
+			if (v instanceof Uint8Array && addrScope(v) === "public") answers.push({ ip: ipOf((dialTarget(v).address as Target).host), dialed: c.sc.initiator });
 		} catch {
 			// skipped
 		}
 	}
+	const ips = seenIps(answers);
 	if (!ips.length) return;
-	p.observed = [...new Set(ips)];
+	p.observed = ips;
 	p.observedAt = Date.now();
 }
 
@@ -319,7 +331,9 @@ export function punchMethods(p: PunchCtx): ServiceMethod[] {
 				const mine = p.calls.get(peer) ?? [];
 				if (mine.length >= PUNCH_PER_CALLER || p.running >= PUNCH_PARALLEL) throw callError(CODE.tooMany, "node.nat.punch");
 				p.calls.set(peer, [...mine, now]);
-				const { x, own } = await prepare(p, call.conn);
+				// the probe from X counts too (RL7)
+				p.running++;
+				const { x, own } = await prepare(p, call.conn).finally(() => p.running--);
 				p.pending.set(peer, { targets, at: Date.now(), conn: call.conn, x });
 				return own;
 			},

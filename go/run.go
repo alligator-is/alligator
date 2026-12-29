@@ -165,6 +165,7 @@ type RunningNode struct {
 	dialLimits, checkLimits *DialLimits
 	// what the relay counts for its guests, and the dialbacks for others (12.2, 12.3)
 	guests    *guestBook
+	relayed   *guestBook // the same for the peers with the right
 	dialbacks *dialbacks
 	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
 	renewMu       sync.Mutex
@@ -249,9 +250,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if c.Load { // load reports only on request of the node (12.5, 13.2)
 		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
 	}
-	guests, dialbacks := newGuestBook(DefaultGuestLimits), newDialbacks()
+	guests, relayed, dialbacks := newGuestBook(DefaultGuestLimits), newGuestBook(relayPeerLimits), newDialbacks()
 	if c.Relay.Serve { // relay for others, only on request (12.3, 13.2)
-		methods = append(methods, RelayMethodsWith(RelayOptions{Guests: c.Relay.Guests, book: guests})...)
+		methods = append(methods, RelayMethodsWith(RelayOptions{Guests: c.Relay.Guests, book: guests, peers: relayed})...)
 	}
 	if len(c.Forward) > 0 { // port forwarding to the named targets (12.6)
 		methods = append(methods, ForwardMethods(c.Forward)...)
@@ -309,6 +310,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		closeWait:    time.Duration(c.Limits.CloseWaitS) * time.Second,
 		punch:        punch,
 		guests:       guests,
+		relayed:      relayed,
 		dialbacks:    dialbacks,
 		wsTimers:     opts.WSTimers,
 		join:         join,
@@ -448,6 +450,7 @@ func sweepNode(n *RunningNode) {
 	sweepTCPFirst(n.mgr)
 	sweepInviteBrake(n.Setup.brake, now)
 	sweepGuests(n.guests, now)
+	sweepGuests(n.relayed, now)
 	sweepDialbacks(n.dialbacks, now)
 	if n.punch != nil {
 		sweepPunch(n.punch, now)

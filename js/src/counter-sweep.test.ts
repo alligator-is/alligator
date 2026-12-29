@@ -122,7 +122,7 @@ test("attempts of guests at a relay", () => {
 	assert.equal(guestAttempt(b, OLD, 1_059_999), false, "still limited");
 	sweepGuests(b, 1_060_000);
 	assert.equal(b.minute.n.size, 0);
-	assert.deepEqual([b.total, b.open.size], [1, 2], "open connections still count");
+	assert.deepEqual([b.total, b.open.size], [1, 3], "open connections still count");
 	assert.ok(guestAttempt(b, OLD, 1_060_000));
 });
 

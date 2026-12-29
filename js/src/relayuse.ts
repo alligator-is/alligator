@@ -137,9 +137,11 @@ export function startRelays(o: {
 					moved = true;
 					ac.abort();
 				});
+				const from = Date.now();
 				try {
 					await relayListen(conn, o.server, ac.signal, () => setReserved(r, u, true));
-					renew = isReserved(r, u) && !ac.signal.aborted;
+					// a relay that ends it at once again and again is not asked without a pause (RL4)
+					renew = isReserved(r, u) && !ac.signal.aborted && Date.now() - from >= RELAY_RETRY_MIN_MS;
 				} catch {
 					// error or abort: wait below
 				} finally {

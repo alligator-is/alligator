@@ -103,7 +103,7 @@ async fn find_gateway(m: &PortMapper) -> Option<Gateway<Tokio>> {
         } else {
             end
         };
-        match timeout_at(next, first_found(&mut running)).await {
+        match timeout_at(next, first_found(&mut running, m.test.search.is_some())).await {
             Ok(Some(g)) => return Some(g),
             // all failed at once, e.g. without a network
             Ok(None) if n < SEARCHES => sleep_until(next).await,
@@ -113,16 +113,27 @@ async fn find_gateway(m: &PortMapper) -> Option<Gateway<Tokio>> {
     None
 }
 
-/// The first gateway that one of the searches finds; `None` when all have ended without one.
+/// The first gateway that one of the searches finds; `None` when all have ended without one. The router of a
+/// home has a private or link-local address; nobody else is asked for a port (RL8). `test`: over loopback.
 async fn first_found(
     running: &mut JoinSet<Result<Gateway<Tokio>, SearchError>>,
+    test: bool,
 ) -> Option<Gateway<Tokio>> {
     while let Some(r) = running.join_next().await {
-        if let Ok(Ok(g)) = r {
+        if let Ok(Ok(g)) = r
+            && at_home(g.addr.ip(), test)
+        {
             return Some(g);
         }
     }
     None
+}
+
+fn at_home(ip: IpAddr, test: bool) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || test && ip.is_loopback(),
+        IpAddr::V6(_) => false, // the search runs over IPv4
+    }
 }
 
 fn search_options(m: &PortMapper, left: Duration) -> SearchOptions {
@@ -271,6 +282,31 @@ mod tests {
 
     const SERVICE: &str = "urn:schemas-upnp-org:service:WANIPConnection:1";
     const EXTERNAL: &str = "203.0.113.2";
+
+    // RL8: only a router of the own network is asked for a port.
+    #[test]
+    fn routers_at_home() {
+        let is = |ip: &str, test| at_home(ip.parse().unwrap(), test);
+        for ip in [
+            "192.168.1.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "169.254.3.4",
+            "::ffff:10.0.0.1",
+        ] {
+            assert!(is(ip, false), "{ip}");
+        }
+        for ip in [
+            "203.0.113.2",
+            "8.8.8.8",
+            "127.0.0.1",
+            "172.32.0.1",
+            "fd00::1",
+        ] {
+            assert!(!is(ip, false), "{ip}");
+        }
+        assert!(is("127.0.0.1", true) && !is("203.0.113.2", true));
+    }
 
     /// What the gateway answers to an action for a port.
     enum Answer {
