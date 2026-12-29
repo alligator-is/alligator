@@ -579,6 +579,45 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await act(`(async () => A.click(${q(t("signing.lock"))}, await ${row}))()`, t("signing.locked"))
 	})
 
+	await step("Bald ablaufende Berechtigung erneuern: alle Rechte gezeigt, der Knoten bekommt sie gleich, keine Warnung mehr (OF5)", async () => {
+		const ts = nodes.find((n) => n.lang === "ts")!
+		const soon = async (want: boolean) => {
+			await workspace("workspace.overview")
+			await page(`A.until(() => A.text().includes(${q(head("overview.warn.tokenSoon"))}) === ${want}, "warning about the end: ${want}")`)
+		}
+		await soon(false)
+		// a zone for one day
+		await select(ts, "here")
+		await page(`A.details(${q(t("details.tokens"))})`)
+		await page(`(async () => { (await A.until(() => document.querySelector("[data-zones]"), "button for zones")).click(); await A.until(() => document.querySelector("[data-zones-dialog]"), "dialog for zones") })()`)
+		await setInput(`document.querySelector("[data-zones-input] input, input[data-zones-input]")`, "soon")
+		await page(`A.click(${q(t("access.days.1"))}, document.querySelector("[data-zones-dialog]"))`)
+		await act(`(async () => { (await A.until(() => document.querySelector("[data-zones-sign]:enabled"), "sign")).click() })()`, t("zones.done").replace("{groups}", "zone:soon"))
+		await soon(true)
+
+		await workspace("workspace.access")
+		const rows = `[...document.querySelectorAll("[data-access-section=node] [data-access]")].filter((r) => r.innerText.includes("zone:soon"))`
+		await page(`A.until(() => ${rows}.length === 1, "one permission for the zone")`)
+		await page(`${rows}[0].querySelector("[data-access-renew]").click()`)
+		const dialog = `document.querySelector("[data-manual-invite=renew]")`
+		// no node has a group of this name: the dialog shows it because the last permission has it
+		await page(`A.until(() => [...(${dialog}?.querySelectorAll("label") ?? [])].some((l) => l.innerText.includes("zone:soon") && document.getElementById(l.htmlFor)?.checked), "the group is shown and ticked")`)
+		assert.equal(await page<boolean>(`!!${dialog}.querySelector("[data-invite-entry]")`), false, "no invitation for a connected node")
+		await page(`A.click(${q(t("access.days.30"))}, ${dialog})`)
+		await act(`A.click(${q(t("signing.sign"))}, ${dialog})`, head("access.renewed"))
+		await page(`A.until(() => !${dialog} && ${rows}.length === 2 && ${rows}[0].innerText.includes(${q(t("access.replaced"))}), "the old one is replaced")`)
+		assert.equal(await page<number>(`document.querySelectorAll("[data-access-section=node] [data-access-renew]").length`), 0, "nothing left to renew")
+		await soon(false)
+
+		// revoking the new one ends the old one too
+		await workspace("workspace.access")
+		await page(`A.until(() => ${rows}.length === 2, "both in the list")`)
+		await page(`A.click(${q(t("access.revoke"))}, ${rows}[1])`)
+		await page(`(async () => { const b = await A.until(() => document.querySelector("input[data-netkey-exclude]"), "question about the network"); if (b.checked) b.click(); return true })()`)
+		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, t("access.revokedDone"))
+		await page(`A.until(() => ${rows}.length === 0, "both are gone")`)
+	})
+
 	/** Opens "Connect a device" below the list of nodes, with its advanced part (the connection code). */
 	const connectForm = async () => {
 		await workspace("workspace.network")

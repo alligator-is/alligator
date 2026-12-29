@@ -97,6 +97,7 @@ export function createSigningService(
 			keep([{
 				issuedMs: now(), expiresMs: token.expiresMs, rootId: root?.rootId ?? "", profile: root?.profile ?? "pq", holder: input.holder,
 				rights: input.rights, prefixes: input.prefixes, groups: input.groups, out: token.out, revocationId,
+				...(input.mandates?.length ? { partner: true as const } : {}),
 			}, ...issued.get()])
 			return token
 		},

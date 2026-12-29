@@ -6,14 +6,13 @@ import type { IssuedEntry, NodeEntry, RootInfo, RunNode, MetricSample } from "..
 import { dhtWeakKey } from "./app-key.ts"
 import { isAccess } from "./live.ts"
 import { mainlineWeakKey } from "./mainline.ts"
+import { endsSoon, isReplaced } from "./renew.ts"
 
 /** A root about to lock itself is shown from this many seconds on. */
 export const ROOT_SOON_S = 120
-/** A token is shown as running out this many ms before it does. */
-export const TOKEN_SOON_MS = 7 * 24 * 3600_000
 
 /** A warning: a text key with its values, and what it is about (to open it). */
-export type Warning = { level: "error" | "warning", key: string, params: Record<string, string | number>, about?: { node?: number, run?: number } }
+export type Warning = { level: "error" | "warning", key: string, params: Record<string, string | number>, about?: { node?: number, run?: number, access?: true } }
 
 /** Warnings from the state of the app: failed nodes, nodes that don't answer, a DHT on another port, a pkarr relay without the entry, a DHT with an app key that can be guessed, roots about to lock, tokens running out. */
 export function warnings(input: { nodes: NodeEntry[], run: RunNode[], roots: RootInfo[], issued: IssuedEntry[], now: number }): Warning[] {
@@ -43,10 +42,8 @@ export function warnings(input: { nodes: NodeEntry[], run: RunNode[], roots: Roo
 		if (r.locksInS !== undefined && r.locksInS <= ROOT_SOON_S) out.push({ level: "warning", key: "overview.warn.rootLocks", params: { path: r.path, s: r.locksInS } })
 	}
 	for (const e of input.issued) {
-		if (e.revokedMs !== undefined || e.expiresMs <= input.now) continue
-		if (e.expiresMs - input.now <= TOKEN_SOON_MS) {
-			out.push({ level: "warning", key: "overview.warn.tokenSoon", params: { holder: e.holder, days: Math.max(0, Math.ceil((e.expiresMs - input.now) / 86400_000)) } })
-		}
+		if (!endsSoon(e, input.issued, input.now)) continue
+		out.push({ level: "warning", key: "overview.warn.tokenSoon", params: { holder: e.holder, days: Math.max(0, Math.ceil((e.expiresMs - input.now) / 86400_000)) }, about: { access: true } })
 	}
 	return out
 }
@@ -140,9 +137,9 @@ export function clock(s: number): string {
 	return `${h ? h + ":" : ""}${mm}:${String(sec).padStart(2, "0")}`
 }
 
-/** Active tokens (not revoked, not expired), the next to expire first; at most `max`. */
+/** Active tokens (not revoked, not expired, not replaced by a later one), the next to expire first; at most `max`. */
 export function nextExpiring(issued: IssuedEntry[], now: number, max = 5): IssuedEntry[] {
-	return issued.filter((e) => e.revokedMs === undefined && e.expiresMs > now).sort((a, b) => a.expiresMs - b.expiresMs).slice(0, max)
+	return issued.filter((e) => e.revokedMs === undefined && e.expiresMs > now && !isReplaced(e, issued)).sort((a, b) => a.expiresMs - b.expiresMs).slice(0, max)
 }
 
 /** Time left as "3 d", "5 h", "12 min" or "40 s" (nothing left: "0 s"). */

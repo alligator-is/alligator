@@ -363,6 +363,8 @@ export type IssuedToken = { token: string, bytes: number, seal: boolean, expires
 export type IssuedEntry = {
 	issuedMs: number, expiresMs: number, rootId: string, profile: "pq" | "classic", holder: string,
 	rights: string[], prefixes: string[], groups: string[], out: string | null, revocationId?: string, revokedMs?: number,
+	/** Issued as a partner of another root, with its mandate (SPEC 8.13). */
+	partner?: true,
 }
 
 /** A block of a token: the authority block first, then restrictions. */

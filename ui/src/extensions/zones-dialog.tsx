@@ -7,7 +7,7 @@ import { useState } from "react"
 import { Button, Caption1, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, ToggleButton } from "@fluentui/react-components"
 import { SignatureRegular } from "@fluentui/react-icons"
 import { NetworkServiceIdentity, NotificationServiceIdentity, SigningServiceIdentity, type NodeEntry } from "../core/identities.ts"
-import { DURATIONS } from "../services/invite.ts"
+import { DURATIONS, handOver } from "../services/renew.ts"
 import { zoneGroups } from "../services/zones.ts"
 import { useOptionalService, useService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -32,9 +32,7 @@ export function ZonesDialog({ node, onClose, onDone }: { node: NodeEntry, onClos
 		setBusy(true)
 		try {
 			const token = await signing.issue({ root: root.path, holder: node.peer, rights: [], prefixes: [], groups, expiresMs: Date.now() + days * 86_400_000 })
-			const trusted = await network.admin(node.id, "roots.ls", []) as string[]
-			// of a master key the node does not trust itself: then it has to be told which one it is
-			await network.admin(node.id, "tokens.put", trusted.includes(root.rootId) ? [token.token] : [token.token, root.rootId])
+			await handOver(network, node.id, token.token, root.rootId)
 			notifications?.notify({ intent: "success", title: t("zones.done", { groups: groups.join(", ") }) })
 			onClose()
 			await onDone()

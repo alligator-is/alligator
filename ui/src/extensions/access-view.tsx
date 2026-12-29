@@ -17,9 +17,10 @@ import {
 	ShellServiceIdentity, SigningServiceIdentity, type IssuedEntry, type NodeEntry, type RootInfo, type RunNode, type TicketInfo,
 } from "../core/identities.ts"
 import { groups as readGroups } from "../services/admin-forms.ts"
-import { accessRows, DURATIONS, grantable, holderKind, invitationText, type AccessRow, ticketAddrs } from "../services/invite.ts"
+import { accessRows, grantable, holderKind, invitationText, type AccessRow, ticketAddrs } from "../services/invite.ts"
 import { invites } from "../services/invite-watch.ts"
 import { samePath } from "../services/node-rows.ts"
+import { allowsText, alsoRevoked, DURATIONS, handOver, sameDuration, withOwn } from "../services/renew.ts"
 import { nodeName } from "../services/run-forms.ts"
 import { LAST_ROOT_KEY, svgDataUrl } from "../services/signing-forms.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
@@ -71,10 +72,11 @@ function useInviteNode(): NodeEntry | undefined {
 	return local.find((n) => n.id === id) ?? local[0]
 }
 
-type Prefill = { holder: string, name: string, rights: string[], groups: string[] }
-
-/** Dialog "Invite a device": for whom, what, how long; then the invitation to copy. */
-function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Prefill, onClose: () => void }) {
+/**
+ * Dialog "Invite a device": for whom, what, how long; then the invitation to copy. With `renewing` it signs the next
+ * permission for the same holder with the same master key, and shows everything the last one allows.
+ */
+function InviteDialog({ open, renewing, onClose }: { open: boolean, renewing?: IssuedEntry, onClose: () => void }) {
 	const styles = useStyles()
 	const t = useText()
 	const signing = useService(SigningServiceIdentity)
@@ -102,25 +104,29 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 	const [rights, setRights] = useState<string[]>([])
 	const [groups, setGroups] = useState<string[]>([])
 	const [known, setKnown] = useState<string[]>([])
-	const [days, setDays] = useState<number>(30)
+	const [days, setDays] = useState<number>(renewing ? sameDuration(renewing) : 30)
 	const [busy, setBusy] = useState(false)
 	const [invite, setInvite] = useState<{ text: string, warning: string | null }>()
 	const [qr, setQr] = useState<TicketInfo["qr"] | "off">("off")
 	// what can be allowed: the methods of all connected nodes (a permission holds on every node that trusts the key)
-	const methods = grantable(all.filter((n) => n.problem === undefined).flatMap((n) => n.methods ?? []))
+	const methods = withOwn(grantable(all.filter((n) => n.problem === undefined).flatMap((n) => n.methods ?? [])), renewing?.rights ?? [])
+	const groupNames = withOwn(known, renewing?.groups ?? [])
+	// a connected node gets its next permission at once, without an invitation
+	const target = renewing ? all.find((n) => n.peer === renewing.holder && invites(n, "admin.tokens.put")) : undefined
 	useEffect(() => {
 		if (!open) return
-		setHolder(prefill?.holder ?? "")
-		setName(prefill?.name ?? "")
-		setRights(prefill?.rights ?? [])
-		setGroups(prefill?.groups ?? [])
+		setHolder(renewing?.holder ?? "")
+		setName(renewing ? names[renewing.holder] ?? "" : "")
+		setRights(renewing?.rights ?? [])
+		setGroups(renewing?.groups ?? [])
 		setInvite(undefined)
 		setQr("off")
-		if (node) void network.call(node.id, "admin.groups.ls", []).then((g) => setKnown(readGroups(g).map((x) => x.name)), () => setKnown([]))
+		const from = node ?? target
+		if (from) void network.call(from.id, "admin.groups.ls", []).then((g) => setKnown(readGroups(g).map((x) => x.name)), () => setKnown([]))
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open])
 	const toggle = (list: string[], set: (l: string[]) => void, v: string, on: boolean) => set(on ? [...list, v] : list.filter((x) => x !== v))
-	const ready = node !== undefined && holder.trim() !== "" && (rights.length > 0 || groups.length > 0)
+	const ready = (node ?? target) !== undefined && holder.trim() !== "" && (rights.length > 0 || groups.length > 0)
 	const sign = () => signer.withRoot((root) => void (async () => {
 		setBusy(true)
 		try {
@@ -128,28 +134,38 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 				root: root.path, holder: holder.trim(), rights, prefixes: [], groups, expiresMs: Date.now() + days * 86_400_000,
 			})
 			if (name.trim()) nicknames?.set(holder.trim(), name.trim())
-			const ticket = await signing.createTicket(node!.to, entryAddrs, false)
-			const appKey = await run!.appKey(node!.to)
+			const label = name.trim() || idLabel(holder.trim(), hidden, names)
+			// a node that does not take it gets an invitation like a device, if there is a node to invite to
+			const handed = target !== undefined && await handOver(network, target.id, token.token, root.rootId, node !== undefined).then(() => true, () => false)
+			if (handed || !node) {
+				if (handed) notifications?.notify({ intent: "success", title: t("access.renewed", { name: label }) })
+				onClose()
+				return
+			}
+			const ticket = await signing.createTicket(node.to, entryAddrs, false)
+			const appKey = await run!.appKey(node.to)
 			setInvite({ text: invitationText({ ticket: ticket.ticket, token: token.token, appKey }), warning: ticket.warning })
-			notifications?.notify({ intent: "success", title: t("access.invited", { name: name.trim() || idLabel(holder.trim(), hidden, names) }) })
+			notifications?.notify({ intent: "success", title: t("access.invited", { name: label }) })
 		} catch {
 			// reported by the services
 		} finally {
 			setBusy(false)
 		}
-	})())
+	})(), renewing?.rootId || undefined)
+	const title = t(renewing ? "access.renewTitle" : "access.manualTitle")
 	return (
 		<Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose() }}>
-			<DialogSurface style={{ maxWidth: 560 }} aria-label={t("access.manualTitle")} data-manual-invite="">
+			<DialogSurface style={{ maxWidth: 560 }} aria-label={title} data-manual-invite={renewing ? "renew" : ""}>
 				<DialogBody>
-					<DialogTitle action={<HelpButton guide="manual" before={onClose} />}>{t("access.manualTitle")}</DialogTitle>
+					<DialogTitle action={<HelpButton guide={renewing ? "revoke" : "manual"} before={onClose} />}>{title}</DialogTitle>
 					<DialogContent style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-						{!node ? <Caption1 className={styles.error}>{t("access.noNode")}</Caption1> : null}
+						{renewing ? <Caption1 className={styles.hint}>{t(target ? "access.renewNode" : "access.renewHint")}</Caption1> : null}
+						{!node && !target ? <Caption1 className={styles.error}>{t("access.noNode")}</Caption1> : null}
 						<div className={styles.step}>
 							<Text className={styles.stepTitle}>{t("access.step1")}</Text>
 							<div className={styles.head}>
 								<Input className={styles.grow} value={name} placeholder={t("access.namePlaceholder")} onChange={(_, d) => setName(d.value)} />
-								<Menu>
+								{renewing ? null : <Menu>
 									<MenuTrigger disableButtonEnhancement><Button>{t("access.myDevices")}</Button></MenuTrigger>
 									<MenuPopover>
 										<MenuList>
@@ -161,16 +177,16 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 											))}
 										</MenuList>
 									</MenuPopover>
-								</Menu>
+								</Menu>}
 							</div>
-							<Field hint={t("access.idHint")}><IdInput value={holder} placeholder={t("access.idPlaceholder")} onChange={(_, d) => setHolder(d.value)} /></Field>
+							<Field hint={renewing ? undefined : t("access.idHint")}><IdInput value={holder} readOnly={renewing !== undefined} placeholder={t("access.idPlaceholder")} onChange={(_, d) => setHolder(d.value)} /></Field>
 						</div>
 						<div className={styles.step}>
 							<Text className={styles.stepTitle}>{t("access.step2")}</Text>
-							{methods.length === 0 && known.length === 0 ? <Caption1 className={styles.hint}>{t("access.noMethods")}</Caption1> : null}
+							{methods.length === 0 && groupNames.length === 0 ? <Caption1 className={styles.hint}>{t("access.noMethods")}</Caption1> : null}
 							<div className={styles.checks}>
 								{methods.map((m) => <Checkbox key={m} label={m} checked={rights.includes(m)} onChange={(_, d) => toggle(rights, setRights, m, !!d.checked)} />)}
-								{known.map((g) => (
+								{groupNames.map((g) => (
 									<Checkbox key={"g:" + g} label={<><PeopleTeamRegular style={{ verticalAlign: "-2px" }} /> {g}</>} checked={groups.includes(g)}
 										onChange={(_, d) => toggle(groups, setGroups, g, !!d.checked)} />
 								))}
@@ -182,7 +198,7 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 								{DURATIONS.map((d) => <ToggleButton key={d} size="small" appearance={days === d ? "primary" : "secondary"} checked={days === d} onClick={() => setDays(d)}>{t(`access.days.${d}`)}</ToggleButton>)}
 							</div>
 						</div>
-						{node ? (
+						{node && !target ? (
 							<div className={styles.step} data-invite-entry="">
 								<Text className={styles.stepTitle}>{t("access.step4")}</Text>
 								<div className={styles.head}>
@@ -270,31 +286,29 @@ function RootLine() {
 }
 
 /** One person or device in "who may do what". */
-function AccessItem({ entry, state, daysLeft, kind, onExtend, onRevoke }: {
-	entry: IssuedEntry, state: "valid" | "expired" | "revoked", daysLeft: number, kind: "device" | "node", onExtend: () => void, onRevoke: () => void,
-}) {
+function AccessItem({ entry, state, daysLeft, replaced, renew, kind, onExtend, onRevoke }: AccessRow & { kind: "device" | "node", onExtend: () => void, onRevoke: () => void }) {
 	const styles = useStyles()
 	const t = useText()
 	const nicknames = useOptionalService(NicknameServiceIdentity)
 	const names = useStore(nicknames?.names ?? NO_NAMES)
 	const hidden = useHideIds()
 	const label = idLabel(entry.holder, hidden, names)
-	const what = [...entry.rights, ...entry.prefixes.map((p) => p + "*"), ...entry.groups.map((g) => t("access.group", { name: g }))].join(", ")
+	const what = allowsText(entry, t("overview.tokenAll"), (name) => t("access.group", { name }))
 	const when = state === "valid" ? t("access.daysLeft", { n: daysLeft }) : state === "expired" ? t("access.expired") : t("access.revoked")
 	return (
 		<div className={`${styles.row} ${state === "valid" ? "" : styles.dim}`} data-access={state}>
 			<Avatar icon={kind === "node" ? <ServerRegular /> : <PhoneLaptopRegular />} size={32} color={state === "valid" ? "brand" : "neutral"} />
 			<div className={styles.grow}>
 				<Text weight="semibold" block truncate wrap={false}>{label}</Text>
-				<Caption1 className={styles.hint} block>{t("access.may", { what: what || "–" })} · {when}</Caption1>
+				<Caption1 className={styles.hint} block>{t("access.may", { what })} · {when}{replaced ? ` · ${t("access.replaced")}` : ""}</Caption1>
+				{renew === "partner" ? <Caption1 className={styles.hint} block>{t("access.renewPartner", { section: t("details.partners") })}</Caption1> : null}
 			</div>
+			{renew === "button" ? <Button size="small" icon={<ArrowCounterclockwiseRegular />} onClick={onExtend} data-access-renew="">{t("access.extend")}</Button> : null}
 			{state === "valid" ? (
 				<Tooltip content={entry.revocationId ? t("access.revokeHint") : t("access.cannotRevoke")} relationship="description">
 					<Button size="small" icon={<ProhibitedRegular />} disabled={!entry.revocationId} onClick={onRevoke}>{t("access.revoke")}</Button>
 				</Tooltip>
-			) : (
-				<Button size="small" icon={<ArrowCounterclockwiseRegular />} onClick={onExtend}>{t("access.extend")}</Button>
-			)}
+			) : null}
 		</div>
 	)
 }
@@ -323,19 +337,25 @@ export function AccessView() {
 	const nodePeers = [...connected.map((n) => n.peer), ...started.map((n) => n.peer).filter((p): p is string => !!p)]
 	const kindOf = (r: AccessRow) => holderKind(r.entry.holder, nodePeers)
 	const [all, setAll] = useState(false)
-	const [inviting, setInviting] = useState<Prefill | null>()
+	const [inviting, setInviting] = useState<IssuedEntry | null>()
 	const signer = useSigner()
-	const rows = accessRows(issued, Date.now()).filter((r) => all || r.state === "valid")
-	const hiddenCount = issued.length - accessRows(issued, Date.now()).filter((r) => r.state === "valid").length
+	const everything = accessRows(issued, Date.now())
+	const rows = everything.filter((r) => all || r.state === "valid")
+	const hiddenCount = everything.filter((r) => r.state !== "valid").length
 	const [revoking, setRevoking] = useState<{ entry: IssuedEntry, kind: "device" | "node" }>()
 	// the question about the network key only where a node knows it
 	const keyNodes = connected.some((n) => invites(n, "admin.key.renew"))
 	const revoke = (e: IssuedEntry, exclude: boolean) => signer.withRoot((root) => void (async () => {
 		try {
-			const r = await signing.revoke(root.path, e.revocationId!, 0)
-			// handed to every connected node; a node that refuses keeps the file for later
 			const nodes = network.nodes.get()
-			const done = await Promise.all(nodes.map((n) => network.admin(n.id, "revocations.put", [r.out], true).then(() => 1, () => 0)))
+			let done = nodes.map(() => 1)
+			// the ones it has replaced too: they would still let the holder in
+			for (const x of [e, ...alsoRevoked(e, signing.issued.get(), Date.now())]) {
+				const r = await signing.revoke(root.path, x.revocationId!, 0)
+				// handed to every connected node; a node that refuses keeps the file for later
+				const took = await Promise.all(nodes.map((n) => network.admin(n.id, "revocations.put", [r.out], true).then(() => 1, () => 0)))
+				done = done.map((d, i) => d & took[i]!)
+			}
 			notifications?.notify({ intent: "success", title: t("access.revokedDone"), body: t("access.revokedNodes", { n: done.reduce<number>((a, b) => a + b, 0), m: nodes.length }) })
 			// only nodes that took the revocation belong to this network
 			if (exclude && !await excludeAt(network, signing, root.path, nodes.filter((_, i) => done[i] === 1), e.holder)) notifications?.notify({ intent: "warning", title: t("netkey.notHere") })
@@ -372,7 +392,7 @@ export function AccessView() {
 								: list.map((r, i) => (
 									<AccessItem key={`${r.entry.holder}:${r.entry.issuedMs}:${i}`} {...r} kind={k}
 										onRevoke={() => { if (keyNodes) setRevoking({ entry: r.entry, kind: k }); else revoke(r.entry, false) }}
-										onExtend={() => setInviting({ holder: r.entry.holder, name: nicknames?.names.get()[r.entry.holder] ?? "", rights: r.entry.rights, groups: r.entry.groups })} />
+										onExtend={() => setInviting(r.entry)} />
 								))}
 						</div>
 					</div>
@@ -385,7 +405,7 @@ export function AccessView() {
 			<Caption1 className={styles.hint}><ArrowClockwiseRegular style={{ verticalAlign: "-2px" }} /> {t("access.listHint")}</Caption1>
 			<Details sections={ACCESS_SECTIONS} />
 			{/* mounted only while inviting: a closed Fluent dialog mounted with the view showed up in the preview */}
-			{inviting !== undefined ? <InviteDialog open prefill={inviting ?? undefined} onClose={() => setInviting(undefined)} /> : null}
+			{inviting !== undefined ? <InviteDialog open renewing={inviting ?? undefined} onClose={() => setInviting(undefined)} /> : null}
 			{revoking ? <RevokeDialog name={idLabel(revoking.entry.holder, hidden, names)} preset={revoking.kind === "device"}
 				onRevoke={(out) => revoke(revoking.entry, out)} onClose={() => setRevoking(undefined)} /> : null}
 			{signer.dialog}

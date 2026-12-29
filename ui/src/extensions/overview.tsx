@@ -18,11 +18,12 @@ import {
 import { createStore } from "../core/store.ts"
 import { logKindText, logReducer, peersReducer, type LogItem, type PeerItem } from "../services/live.ts"
 import {
-	clock, counts, latestEvents, layoutGraph, leftText, nextExpiring, sparkline, TOKEN_SOON_MS, totalSeries, warnings, type GraphPoint, type Warning,
+	clock, counts, latestEvents, layoutGraph, leftText, nextExpiring, sparkline, totalSeries, warnings, type GraphPoint, type Warning,
 } from "../services/overview.ts"
+import { allowsText, TOKEN_SOON_MS } from "../services/renew.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMask, useLive, useNickname } from "./node-view.tsx"
+import { idLabel, IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMask, useLive, useNickname } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
 import { newestRuns, samePath } from "../services/node-rows.ts"
 import { ticketDialog, useOwnPeers } from "./signing-panels.tsx"
@@ -315,13 +316,20 @@ function WarningRow({ warning }: { warning: Warning }) {
 	const hidden = useHideIds()
 	// a ticket (alg1…) is long: shortened, hidden like an ID when IDs are hidden
 	const target = (to: string) => /^alg1/i.test(to) ? (hidden ? "alg1…" : `${to.slice(0, 14)}…${to.slice(-6)}`) : mask(to)
-	const onClick = about?.node !== undefined ? () => open.node(about.node!) : about?.run !== undefined ? () => open.run(about.run!) : undefined
+	const { to, holder } = warning.params
+	const nickname = useNickname(typeof holder === "string" ? holder : "")
+	const params = {
+		...warning.params, ...(typeof to === "string" ? { to: target(to) } : {}),
+		...(typeof holder === "string" ? { holder: nickname ?? idLabel(holder, hidden) } : {}),
+	}
+	const onClick = about?.node !== undefined ? () => open.node(about.node!) : about?.run !== undefined ? () => open.run(about.run!)
+		: about?.access ? () => open.workspace("access") : undefined
 	return (
 		<div className={styles.warn}>
 			{warning.level === "error"
 				? <ErrorCircleRegular style={{ color: tokens.colorPaletteRedForeground1, flexShrink: 0, marginTop: 2 }} />
 				: <WarningRegular style={{ color: tokens.colorPaletteYellowForeground2, flexShrink: 0, marginTop: 2 }} />}
-			<Body1 className={styles.grow} style={{ wordBreak: "break-word" }}>{t(warning.key, warning.params && { ...warning.params, ...(typeof warning.params.to === "string" ? { to: target(warning.params.to) } : {}) })}</Body1>
+			<Body1 className={styles.grow} style={{ wordBreak: "break-word" }}>{t(warning.key, params)}</Body1>
 			{onClick ? <Button size="small" appearance="subtle" icon={<ArrowRightRegular />} onClick={onClick}>{t("overview.open")}</Button> : null}
 		</div>
 	)
@@ -439,7 +447,7 @@ function TokensCard({ issued, now }: { issued: IssuedEntry[], now: number }) {
 				return (
 					<div key={i} className={styles.row} role="button" tabIndex={0} onClick={() => open.workspace("access")} onKeyDown={(k) => { if (k.key === "Enter") open.workspace("access") }}>
 						<span className={styles.grow} style={{ minWidth: 0, overflow: "hidden" }}><IdText id={e.holder} keep={6} peer /></span>
-						<Caption1 className={styles.hint}>{e.rights.length ? e.rights.join(", ") : t("overview.tokenAll")}</Caption1>
+						<Caption1 className={styles.hint}>{allowsText(e, t("overview.tokenAll"), (name) => t("access.group", { name }))}</Caption1>
 						<Badge size="small" appearance="tint" color={left <= TOKEN_SOON_MS ? "warning" : "subtle"}>{t("overview.expiresIn", { t: leftText(left) })}</Badge>
 					</div>
 				)

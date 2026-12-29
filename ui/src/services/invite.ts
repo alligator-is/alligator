@@ -6,19 +6,27 @@
  * no padding). So the whole text may be written in upper case and fits the alphanumeric mode of a QR code.
  */
 import type { IssuedEntry, MethodInfo } from "../core/identities.ts"
+import { endsSoon, isReplaced, ofPartner } from "./renew.ts"
 
 const DAY = 86_400_000
 
-/** One row of "who may do what". */
-export type AccessRow = { entry: IssuedEntry, state: "valid" | "expired" | "revoked", daysLeft: number }
+/**
+ * One row of "who may do what". `replaced`: the holder has a later one that allows at least the same. `renew`: it ends
+ * soon or no longer holds, and nothing has replaced it: "button", or "partner" if that needs the mandate again.
+ */
+export type AccessRow = { entry: IssuedEntry, state: "valid" | "expired" | "revoked", daysLeft: number, replaced: boolean, renew?: "button" | "partner" }
 
 /** The issued tokens as rows: valid ones first (soonest ending first), then expired and revoked, newest first. */
 export function accessRows(entries: IssuedEntry[], now: number): AccessRow[] {
-	const rows = entries.map((entry): AccessRow => ({
-		entry,
-		state: entry.revokedMs !== undefined ? "revoked" : entry.expiresMs <= now ? "expired" : "valid",
-		daysLeft: Math.max(0, Math.ceil((entry.expiresMs - now) / DAY)),
-	}))
+	const rows = entries.map((entry): AccessRow => {
+		const state = entry.revokedMs !== undefined ? "revoked" : entry.expiresMs <= now ? "expired" : "valid"
+		const replaced = isReplaced(entry, entries)
+		const due = state === "valid" ? endsSoon(entry, entries, now) : !replaced
+		return {
+			entry, state, daysLeft: Math.max(0, Math.ceil((entry.expiresMs - now) / DAY)), replaced,
+			...(due ? { renew: ofPartner(entry) ? "partner" as const : "button" as const } : {}),
+		}
+	})
 	const valid = rows.filter((r) => r.state === "valid").sort((a, b) => a.entry.expiresMs - b.entry.expiresMs)
 	const rest = rows.filter((r) => r.state !== "valid").sort((a, b) => b.entry.issuedMs - a.entry.issuedMs)
 	return [...valid, ...rest]
@@ -28,9 +36,6 @@ export function accessRows(entries: IssuedEntry[], now: number): AccessRow[] {
 export function grantable(methods: MethodInfo[] | undefined): string[] {
 	return [...new Set((methods ?? []).map((m) => m.name).filter((n) => !n.startsWith("$") && !n.startsWith("admin.") && !n.startsWith("node.")))].sort()
 }
-
-/** Durations to choose, in days. */
-export const DURATIONS = [1, 7, 30, 90] as const
 
 const B32 = "abcdefghijklmnopqrstuvwxyz234567"
 /** Base32 of the UTF-8 bytes (RFC 4648, lower case, no padding). */
