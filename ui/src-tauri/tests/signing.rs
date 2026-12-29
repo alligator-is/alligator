@@ -5,6 +5,7 @@ use alligator::identity::{Profile, create_identity, peer_id_text};
 use alligator::issue::decrypt_root_file;
 use alligator::renewals::{is_excluded, load_key_ring, ring_at};
 use alligator::revocations::verify_revocation;
+use alligator::roots::parse_root_id_text;
 use alligator_ui::admin::AppError;
 use alligator_ui::signing::*;
 use serde_json::Value as J;
@@ -320,42 +321,44 @@ fn partner_mandates() {
         max_days: 7,
     };
     let code = |r: Result<String, AppError>| r.unwrap_err().code;
-    assert_eq!(
-        code(partner_allow(&keys, &input(&own_id, "shop."))),
-        "partnerSelf"
-    );
-    assert_eq!(
-        code(partner_allow(&keys, &input(&classic_id, "shop."))),
-        "partnerProfile"
-    );
-    assert_eq!(
-        code(partner_allow(&keys, &input("nonsense", "shop."))),
-        "invalidArg"
-    );
+    let allow = |i: PartnerInput| ask_partner(i).and_then(|a| partner_allow(&keys, &a));
+    assert_eq!(code(allow(input(&own_id, "shop."))), "partnerSelf");
+    assert_eq!(code(allow(input(&classic_id, "shop."))), "partnerProfile");
+    assert_eq!(code(allow(input("nonsense", "shop."))), "invalidArg");
     for never in ["admin.", "admin", "admin.status", ""] {
-        assert_eq!(
-            code(partner_allow(&keys, &input(&other_id, never))),
-            "sign",
-            "{never}"
-        );
+        assert_eq!(code(allow(input(&other_id, never))), "sign", "{never}");
     }
     assert!(list().as_array().unwrap().is_empty());
-    // what the dialog shows is signed: a file with the root ID is read once
+    // the question names everything, and what goes to methods of the node itself
+    let ask = |partner: &str, prefix: &str| ask_partner(input(partner, prefix)).unwrap();
+    let shown = ask_text(&ask(&other_id, "shop."), "en");
+    let lines = format!(
+        "Partner: {other_id}\nMandate: 90 days, each permission at most 7 days\nMaster key: app.root\nAllowed: shop.*, org:partner"
+    );
+    assert_eq!(shown, lines);
+    for lang in ["de-CH", "fr", "it", "es", "xx"] {
+        let t = ask_text(&ask(&other_id, "a\nb"), lang);
+        assert!(t.contains(&other_id) && t.contains("a\u{fffd}b"), "{t}");
+        assert_eq!(t.lines().count(), 4);
+    }
+    for (prefix, of_node) in [("shop.", false), ("node.", true), ("n", true)] {
+        assert_eq!(ask(&other_id, prefix).of_node, of_node, "{prefix}");
+    }
+    let mut long = input(&other_id, "shop.");
+    long.groups = (0..12).map(|i| format!("g{i}")).collect();
+    assert_eq!(code(allow(long)), "partnerScopeLong");
+    // what it shows is signed: a file with the root ID is read once
     let id_file = dir.join("other-id.txt");
     std::fs::write(&id_file, &other_id).unwrap();
-    let mut shown = input(id_file.to_str().unwrap(), "shop.");
-    assert!(
-        allow_text(&mut shown)
-            .unwrap()
-            .starts_with("shop.*, org:partner · 90 d · bq")
-    );
-    assert_eq!(shown.partner, other_id);
+    let asked = ask(id_file.to_str().unwrap(), "shop.");
+    std::fs::write(&id_file, &classic_id).unwrap();
 
-    let given = json(&partner_allow(&keys, &input(&other_id, "shop.")).unwrap());
+    let given = json(&partner_allow(&keys, &asked).unwrap());
+    assert_eq!(given["partner"], other_id.as_str());
     let file = given["out"].as_str().unwrap().to_string();
     assert!(file.ends_with(".mandate") && given["text"].as_str().unwrap().starts_with("alm1"));
     // a second one of the same day does not take its place
-    let more = json(&partner_allow(&keys, &input(&other_id, "shop.")).unwrap());
+    let more = json(&allow(input(&other_id, "shop.")).unwrap());
     assert_ne!(more["out"], given["out"]);
     assert_eq!(list().as_array().unwrap().len(), 2);
     assert_eq!(list()[0]["state"], "holds");
@@ -389,22 +392,25 @@ fn partner_mandates() {
     let info = json(&token_inspect(token["token"].as_str().unwrap(), &other_id).unwrap());
     assert_eq!(info["mandates"][0]["issuer"], own_id.as_str());
     assert_eq!(info["mandates"][0]["state"], "holds");
+    // it is bound to the issuer of the mandate: at the own nodes of the partner it says nothing
+    let id: String = (parse_root_id_text(&own_id).unwrap().iter())
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let bound = format!("check if mandate(hex:{id})");
+    assert!(info["blocks"][0].to_string().contains(&bound));
 
-    // everything back: one revocation per mandate, once
-    assert_eq!(
-        code(partner_revoke(&keys, &own, &classic_id)),
-        "partnerUnknown"
-    );
-    let files = json(&partner_revoke(&keys, &own, &other_id).unwrap());
-    let files = files["files"].as_array().unwrap();
-    assert_eq!(files.len(), 2);
+    // everything back: one revocation for all mandates, also for a partner that is not in the list
+    assert_eq!(code(partner_revoke(&keys, &own, &own_id)), "partnerSelf");
+    let unknown = json(&partner_revoke(&keys, &own, &classic_id).unwrap());
+    assert_eq!(unknown["mandates"], 0);
+    let done = json(&partner_revoke(&keys, &own, &other_id).unwrap());
+    assert_eq!(done["mandates"], 2);
     let root = decrypt_root_file(&std::fs::read(&own).unwrap(), PASS).unwrap();
     let key = root.mldsa.as_ref().map(|k| k.public_key.clone());
-    for f in files {
-        let entry = std::fs::read(f.as_str().unwrap()).unwrap();
-        assert!(verify_revocation(&entry, &root.root_id, key.as_deref()).is_some());
-    }
+    let entry = std::fs::read(done["file"].as_str().unwrap()).unwrap();
+    assert!(verify_revocation(&entry, &root.root_id, key.as_deref()).is_some());
     assert_eq!(list()[1]["state"], "revoked");
+    assert_eq!(code(allow(input(&other_id, "shop."))), "partnerTakenBack");
     assert_eq!(
         code(partner_revoke(&keys, &own, &other_id)),
         "alreadyRevoked"

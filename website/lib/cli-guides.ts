@@ -190,7 +190,11 @@ export const CLI_GUIDES: CliGuide[] = [
 			},
 			{
 				code: [{ terminal: 2, text: "alligator token issue <peer-id> --prefix shop. --mandate partner-2027-03-29.mandate --file partner.root --out anna.token" }],
-				output: lines("token for bqgamaao…, valid until 2027-01-28T15:27:00Z, 313 bytes + seal", "written: anna.token"),
+				output: lines(
+					"token for bqgamaao…, valid until 2027-01-28T15:27:00Z, 407 bytes + seal",
+					"it counts only at nodes of the issuer of the mandate, not at your own",
+					"written: anna.token",
+				),
 			},
 			{
 				code: [{ terminal: 3, text: "alligator node call shop.list --peer alg1… --token anna.token --app-key-file app.key" }],
@@ -203,8 +207,9 @@ export const CLI_GUIDES: CliGuide[] = [
 			{
 				code: [{ terminal: 1, text: lines("alligator partner revoke bqkamaaj… --file my-net.root", "alligator node revocations put revocation-1.rev") }],
 				output: lines(
-					"revocation 1 signed (3540 bytes, valid until 2027-03-29T15:26:59Z): revocation-1.rev",
-					"bqkamaaj… may no longer issue anything (mandates revoked: 1). Its tokens end as soon as a node knows the revocation",
+					"revocation 1 signed (3540 bytes, valid until 2027-12-30T15:26:59Z): revocation-1.rev",
+					"bqkamaaj… may no longer issue anything. No mandate for it counts any more, not even one that is not in the list (in the list: 1). Its tokens end as soon as a node knows the revocation.",
+					"This stays so: for a new start the partner needs a new root",
 					"revocation added",
 				),
 			},

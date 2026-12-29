@@ -96,6 +96,8 @@ type azRoot struct {
 	pqKey []byte
 	// scope of a restricted root (PLANUNG BR1–BR5, ZB1), nil = unrestricted.
 	scope *RootScope
+	// issuer of a partner: who has signed its mandate (8.13), nil for a root in roots.
+	issuer []byte
 }
 
 type storedToken struct {
@@ -113,6 +115,8 @@ type storedToken struct {
 	// MaxDays (8.12).
 	rootEnd  int64
 	rootEnds bool
+	// mandateFrom: it counts only under a mandate of one of these (tokenMandateFrom); nil = not bound.
+	mandateFrom [][]byte
 }
 
 // groupEntry: groups of a token that passed evaluation, with its root (PLANUNG GZ5).
@@ -255,10 +259,10 @@ func RootPQKeyMatches(id, key []byte) bool {
 }
 
 // AddRoot adds a root (admin.roots.add); false if the ID is invalid or does not match the
-// profile. A new root has no scope; SetRootScope gives it one (PLANUNG BR1). A known root
-// stays as it is.
+// profile, or the key does not match the ID. A new root has no scope; SetRootScope gives it one
+// (PLANUNG BR1). A known root stays as it is.
 func AddRoot(az *Authorizer, id, pqKey []byte) bool {
-	if _, err := ParseRootID(id); err != nil {
+	if _, err := ParseRootID(id); err != nil || pqKey != nil && !RootPQKeyMatches(id, pqKey) {
 		return false
 	}
 	az.mu.Lock()
@@ -403,10 +407,7 @@ func TokenRef(token []byte) []byte {
 
 // VerifySeal checks the PQ seal and the key against the root ID (8.11).
 func VerifySeal(rootID, rootPQKey, revocationID0, seal []byte) bool {
-	if RootIDProfile(rootID) != "pq" || len(rootPQKey) != mldsaPubSize || len(seal) != sealSize {
-		return false
-	}
-	if h := blake2s.Sum256(rootPQKey); !bytes.Equal(h[:], rootID[36:]) {
+	if !RootPQKeyMatches(rootID, rootPQKey) || len(seal) != sealSize {
 		return false
 	}
 	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), rootPQKey)
@@ -429,12 +430,24 @@ func addTokenAt(az *Authorizer, peer []byte, t TokenBundle, now time.Time) strin
 	defer az.mu.Unlock()
 	p := hex.EncodeToString(peer)
 	// One whose mandates are over takes no slot, and it may come again with a new one (8.13).
-	list := slices.DeleteFunc(slices.Clone(az.peers[p]), func(x *storedToken) bool { return len(az.entriesFor(x.root.id, now)) == 0 })
+	list := slices.DeleteFunc(slices.Clone(az.peers[p]), func(x *storedToken) bool {
+		return !slices.ContainsFunc(az.entriesFor(x.root.id, now), x.countsUnder)
+	})
 	st, fresh, r := az.verifyToken(peer, t, list, now)
 	if st == nil {
 		return r
 	}
-	az.takeMandates(fresh, now)
+	// Bound to a mandate, and there is none for it here: no slot (8.13, PLANUNG DK33).
+	entries := az.entriesFor(st.root.id, now)
+	for _, h := range fresh {
+		entries = append(entries, h.root)
+	}
+	if !slices.ContainsFunc(entries, st.countsUnder) {
+		return "mandate"
+	}
+	if az.takeMandates(fresh, now) {
+		az.clearCaches()
+	}
 	az.peers[p] = append(list, st)
 	az.clearPeerCache(p)
 	return "ok"
@@ -538,6 +551,9 @@ func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToke
 		if root.pqKey == nil {
 			root.pqKey = bytes.Clone(key)
 		}
+	} else if root.pqKey == nil && RootPQKeyMatches(root.id, t.RootPQKey) {
+		// Not needed for the token here, but for what a hybrid root revokes (8.8, PLANUNG DK40).
+		root.pqKey = bytes.Clone(t.RootPQKey)
 	}
 	// Only tokens of this peer take a slot and admit it (8.10).
 	holders, err := TokenHolders(t.Token)
@@ -557,7 +573,7 @@ func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToke
 	}
 	end, ends := TokenEndOf(t.Token)
 	rootEnd, rootEnds := tokenExpiry(t.Token)
-	return &storedToken{ref: ref, root: root, biscuit: tok, revocationIDs: ids, usesArg: slices.Contains(syms, "arg"), groups: groups, end: end, ends: ends, rootEnd: rootEnd.Unix(), rootEnds: rootEnds}, fresh, "ok"
+	return &storedToken{ref: ref, root: root, biscuit: tok, revocationIDs: ids, usesArg: slices.Contains(syms, "arg"), groups: groups, end: end, ends: ends, rootEnd: rootEnd.Unix(), rootEnds: rootEnds, mandateFrom: tokenMandateFrom(t.Token)}, fresh, "ok"
 }
 
 func (az *Authorizer) clearPeerCache(p string) {
@@ -661,8 +677,8 @@ func CallFactsText(az *Authorizer, c CallFacts) (string, bool) {
 	return strings.Join(lines, "\n"), true
 }
 
-// callFactsMax: maximum facts of a call (peer, node, method, kind, time, arg).
-const callFactsMax = 5 + MaxArgFacts
+// callFactsMax: maximum facts of a call (peer, node, method, kind, time, mandate, arg).
+const callFactsMax = 6 + MaxArgFacts
 
 // Authorize decides a call (8.5). Without a token nothing is allowed.
 func Authorize(az *Authorizer, c CallFacts) Decision {
@@ -724,7 +740,7 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 					if len(groups) == 0 {
 						continue
 					}
-					switch az.runGroups(t, facts, full) {
+					switch az.runGroups(t, root, facts, full) {
 					case "allow":
 						entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
 					case "limit", "busy":
@@ -771,7 +787,7 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 		}
 		for _, root := range az.rulesFor(st, now) {
 			groups := scopedGroups(st, root)
-			if len(groups) == 0 || counted(az, peer, func() string { return az.runGroups(st, facts, az.isFull(peer)) }) != "allow" {
+			if len(groups) == 0 || counted(az, peer, func() string { return az.runGroups(st, root, facts, az.isFull(peer)) }) != "allow" {
 				continue
 			}
 			for _, g := range groups {

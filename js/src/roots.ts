@@ -99,6 +99,11 @@ export type Grant = {
 	groups?: string[];
 	/** Expiry; without expiry only deliberately (SPEC 8.3: at most 90 days). */
 	expires?: Date;
+	/**
+	 * Root IDs of the issuers of mandates: the token counts only under a mandate of one of them (8.13), so not
+	 * at the nodes of the one that signs it. Its names are those of the issuers.
+	 */
+	mandateFrom?: Uint8Array[];
 };
 
 /** Restriction (SPEC 8.6): only these methods or prefixes (with `.` at the end) and/or shorter expiry. */
@@ -141,6 +146,7 @@ export function grantCode(g: Grant): string {
 	for (const gr of g.groups ?? []) lines.push(`group(${datalogString(gr)});`);
 	if (lines.length === 1) throw alligatorError("token-empty", "token without right, prefix or group");
 	if (g.expires) lines.push(`check if time($t), $t < ${datalogDate(g.expires)};`);
+	if (g.mandateFrom?.length) lines.push(`check if ${g.mandateFrom.map((id) => `mandate(hex:${toHex(parseRootId(id))})`).join(" or ")};`);
 	return lines.join("\n");
 }
 
@@ -234,10 +240,14 @@ export function sealToken(root: Root, revocationId0: Uint8Array, opts: { determi
 	return ml_dsa65.sign(concatBytes(root.rootId, revocationId0), root.mldsa.secretKey, { context: SEAL_CONTEXT, ...(opts.deterministic ? { extraEntropy: false as const } : {}) });
 }
 
+/** Checks `root-pq-key` against the hash in the hybrid root ID (8.11). */
+export function rootPqKeyMatches(rootId: Uint8Array, key: Uint8Array): boolean {
+	return rootIdProfile(rootId) === "pq" && rootId.length === 68 && key.length === MLDSA_PUBLIC_SIZE && equalBytes(blake2s(key), rootId.subarray(36));
+}
+
 /** Checks seal and key against the root ID. */
 export function verifySeal(rootId: Uint8Array, rootPqKey: Uint8Array, revocationId0: Uint8Array, seal: Uint8Array): boolean {
-	if (rootIdProfile(rootId) !== "pq" || rootPqKey.length !== MLDSA_PUBLIC_SIZE || seal.length !== SEAL_SIZE) return false;
-	if (!equalBytes(blake2s(rootPqKey), rootId.subarray(36))) return false;
+	if (!rootPqKeyMatches(rootId, rootPqKey) || seal.length !== SEAL_SIZE) return false;
 	return ml_dsa65.verify(seal, concatBytes(rootId, revocationId0), rootPqKey, { context: SEAL_CONTEXT });
 }
 

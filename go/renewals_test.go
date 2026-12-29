@@ -469,7 +469,7 @@ func TestRenewalSignersPQ(t *testing.T) {
 	if !IsExcluded(r, peer) || !IsExcluded(r, root.ID) {
 		t.Error("not excluded")
 	}
-	token := &TokenBundle{Token: []byte{1, 2}, Seal: []byte{3}, RootPQKey: []byte{4}}
+	token := &TokenBundle{Token: []byte{1, 2}, Seal: bytes.Repeat([]byte{3}, sealSize), RootPQKey: bytes.Repeat([]byte{4}, mldsaPubSize)}
 	b, bKey := mustMakeRenewal(t, r, RenewalSigner{Identity: &id, Token: token}, renewNow+1, RenewalChange{}, "")
 	for _, key := range [][]byte{{}, {1}, root.PQKey} {
 		if got := TakeRenewal(r, RenewalEntry{Note: b.Note, Token: b.Token, RootPQKey: key}, []string{bKey}, renewNow+1, anySigner); got != "invalid" {

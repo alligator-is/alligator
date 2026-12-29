@@ -8,8 +8,7 @@
  * one leads to `allow`. Decisions are cached for up to 60 s per (peer, method),
  * unless a token uses `arg`.
  */
-import { blake2s } from "@noble/hashes/blake2.js";
-import { authorityEnd, type BiscuitLib, loadBiscuit, tokenEndOf, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols, tokenWeight } from "./biscuit.ts";
+import { authorityEnd, type BiscuitLib, loadBiscuit, tokenEndOf, tokenGroups, tokenHolders, tokenMandateFrom, tokenPrecheck, tokenSymbols, tokenWeight } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { monotonicNow } from "./clock.ts";
@@ -17,7 +16,7 @@ import type { AccessFact, RootScope } from "./config.ts";
 import { accessCode } from "./config.ts";
 import { isAlligatorError } from "./errors.ts";
 import type { Profile } from "./identity.ts";
-import { createRoot, isRightName, revocationIds, rootIdEd25519, rootIdProfile, verifySeal } from "./roots.ts";
+import { createRoot, isRightName, revocationIds, rootIdEd25519, rootIdProfile, rootPqKeyMatches, verifySeal } from "./roots.ts";
 
 /** Policies from SPEC 8.5 (normative). */
 export const POLICIES = `allow if peer($p), holder($p), method($m), right($m);
@@ -120,14 +119,14 @@ export const MAX_ARG_FACTS = 16;
 /** Longest string taken over as an `arg` fact (bytes UTF-8). */
 export const MAX_ARG_STRING = 1024;
 
-import { entriesFor, EVERYBODY, findPartner, type FoundPartner, type HeldMandate, isRevoked, rulesFor, takeMandates } from "./authorizer-partner.ts";
+import { countsUnder, entriesFor, EVERYBODY, findPartner, type FoundPartner, type HeldMandate, isRevoked, mandateFact, rulesFor, takeMandates } from "./authorizer-partner.ts";
 import { tokenRef, type TokenBundle } from "./token.ts";
 export type { BundleMandate, TokenBundle } from "./token.ts";
 export { MAX_BUNDLE_MANDATES, tokenRef } from "./token.ts";
-export { MAX_MANDATES, MAX_PARTNER_MANDATES } from "./authorizer-partner.ts";
+export { checkedBundle, MAX_MANDATES, MAX_PARTNER_MANDATES } from "./authorizer-partner.ts";
 
-/** A trusted root; `scope` only for a restricted root (PLANUNG BR1–BR5, ZB1). */
-export type TrustedRoot = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; scope?: RootScope };
+/** A trusted root; `scope` only for a restricted root (PLANUNG BR1–BR5, ZB1), `issuer` for a partner: who has signed its mandate (8.13). */
+export type TrustedRoot = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; scope?: RootScope; issuer?: Uint8Array };
 
 type StoredToken = {
 	ref: string;
@@ -141,6 +140,8 @@ type StoredToken = {
 	groups: string[];
 	/** What its root has signed about that ({@link authorityEnd}): no other block counts for `maxDays` (8.12). */
 	rootEnd?: number;
+	/** It counts only under a mandate of one of these ({@link tokenMandateFrom}). */
+	mandateFrom?: Uint8Array[];
 	/** Unix second from which on it holds no more ({@link tokenEndOf}). */
 	end: number | undefined;
 };
@@ -265,17 +266,17 @@ export function rootPqKeyOf(az: Authorizer, id: Uint8Array): Uint8Array | undefi
 /** Sets the ML-DSA-65 key of a known root (e.g. from `roots/<root-id>.pq`); `false` if the root is missing or the key does not match the hash. */
 export function setRootPqKey(az: Authorizer, id: Uint8Array, key: Uint8Array): boolean {
 	const r = az.roots.find((x) => equalBytes(x.id, id));
-	if (!r || rootIdProfile(id) !== "pq" || id.length !== 68 || key.length !== 1952 || !equalBytes(blake2s(key), id.subarray(36))) return false;
+	if (!r || !rootPqKeyMatches(id, key)) return false;
 	r.pqKey = key.slice();
 	return true;
 }
 
 /**
- * Adds a root (admin.roots.add); `false` if the ID does not match the profile. A new root has
+ * Adds a root (admin.roots.add); `false` if the ID does not match the profile or the key not the ID. A new root has
  * no scope; `setRootScope` gives it one (PLANUNG BR1). A known root stays as it is.
  */
 export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array): boolean {
-	if (az.profile === "pq" && rootIdProfile(id) !== "pq") return false;
+	if ((az.profile === "pq" && rootIdProfile(id) !== "pq") || (pqKey && !rootPqKeyMatches(id, pqKey))) return false;
 	if (az.roots.some((r) => equalBytes(r.id, id))) return true;
 	let key: unknown;
 	try {
@@ -338,10 +339,12 @@ export function setAccess(az: Authorizer, facts: AccessFact[]): void {
 export function addToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, nowMs = Date.now()): AddResult {
 	const p = toHex(peer);
 	// One whose mandates are over takes no slot, and it may come again with a new one (8.13).
-	const list = (az.peers.get(p) ?? []).filter((x) => entriesFor(az, x.root, nowMs).length > 0);
+	const list = (az.peers.get(p) ?? []).filter((x) => entriesFor(az, x.root, nowMs).some((e) => countsUnder(x, e)));
 	const r = verifyToken(az, peer, t, list, nowMs);
 	if (typeof r === "string") return r;
-	if (r.fresh.length) takeMandates(az, r.fresh, nowMs);
+	// Bound to a mandate, and there is none for it here: no slot (8.13, PLANUNG DK33).
+	if (![...entriesFor(az, r.token.root, nowMs), ...r.fresh.map((h) => h.root)].some((e) => countsUnder(r.token, e))) return "mandate";
+	if (r.fresh.length && takeMandates(az, r.fresh, nowMs)) clearCaches(az);
 	list.push(r.token);
 	az.peers.set(p, list);
 	clearPeerCache(az, p);
@@ -395,10 +398,13 @@ function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: Sto
 		const key = t.rootPqKey ?? rootPqKeyOf(az, root.id);
 		if (!key || !verifySeal(root.id, key, ids[0]!, t.seal)) return "seal";
 		root.pqKey ??= key.slice();
+	} else if (t.rootPqKey && rootPqKeyMatches(owner, t.rootPqKey)) {
+		// Not needed for the token here, but for what a hybrid root revokes (8.8, PLANUNG DK40).
+		found.root.pqKey ??= t.rootPqKey.slice();
 	}
 	// Only tokens of this peer take a slot and admit it (8.10).
 	if (!tokenHolders(t.token).some((h) => equalBytes(h, peer))) return "holder";
-	const token = { ref, root: owner, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), weight: tokenWeight(t.token), groups: tokenGroups(t.token), end: tokenEndOf(t.token), rootEnd: authorityEnd(t.token) };
+	const token = { ref, root: owner, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), weight: tokenWeight(t.token), groups: tokenGroups(t.token), end: tokenEndOf(t.token), rootEnd: authorityEnd(t.token), mandateFrom: tokenMandateFrom(t.token) };
 	return { token, fresh: found.fresh };
 }
 
@@ -500,7 +506,7 @@ export function tokenHere(az: Authorizer, peer: Uint8Array, ref: Uint8Array, now
 	const t = az.peers.get(p)?.find((x) => x.ref === r);
 	if (!t) return undefined;
 	const code = groupCode(az, p, now);
-	const good = counted(az, p, () => rulesFor(az, t, now.getTime()).filter(() => run(az, p, t, code, 0) === "allow"));
+	const good = counted(az, p, () => rulesFor(az, t, now.getTime()).filter((r) => run(az, p, t, code + mandateFact(r), 0) === "allow"));
 	return good.length ? { root: t.root, groups: [...new Set(good.flatMap((root) => scopedGroups(t, root)))] } : undefined;
 }
 
@@ -569,8 +575,8 @@ export function callFacts(az: Authorizer, c: CallFacts): string | undefined {
  */
 type Outcome = "allow" | "deny" | "limit" | "busy";
 
-/** Maximum facts of a call: peer, node, method, kind, time and the `arg` facts. */
-const CALL_FACTS = 5 + MAX_ARG_FACTS;
+/** Maximum facts of a call: peer, node, method, kind, time, mandate and the `arg` facts. */
+const CALL_FACTS = 6 + MAX_ARG_FACTS;
 
 /**
  * Steps (facts looked at) per ms of the time limit. The library reads the clock only between
@@ -695,7 +701,7 @@ function evaluateAs(az: Authorizer, root: TrustedRoot, t: StoredToken, c: CallFa
 		if (!r.direct && r.groups.length === 0) return "deny";
 		policies = scopePolicies(r.direct, r.groups);
 	}
-	return run(az, toHex(c.peer), t, `${facts}\n${az.local}\n${policies}`, 0, full);
+	return run(az, toHex(c.peer), t, `${facts}\n${mandateFact(root)}${az.local}\n${policies}`, 0, full);
 }
 
 /** `evaluate` for a question of its own: asks the limit before and counts what it cost. */
@@ -802,7 +808,7 @@ export function holdsValidToken(az: Authorizer, peer: Uint8Array, now: Date, cal
 	return list.some((t) => {
 		const own: BusyChecks = { from: 0, n: BUSY_CHECKS - n, ms: BUSY_WINDOW_MS / BUSY_SHARE - ms };
 		const holds = (f: () => Outcome) => !isSpent(own) && counted(az, p, f, own) === "allow";
-		return holds(() => anyRule(az, t, now, () => run(az, p, t, code, 0, full))) || calls.some((c) => holds(() => evaluate(az, t, { ...c, peer, now }, full)));
+		return holds(() => anyRule(az, t, now, (r) => run(az, p, t, code + mandateFact(r), 0, full))) || calls.some((c) => holds(() => evaluate(az, t, { ...c, peer, now }, full)));
 	});
 }
 
@@ -836,7 +842,7 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 				for (const root of rulesFor(az, st, t)) {
 					const groups = scopedGroups(st, root);
 					if (!groups.length) continue;
-					const o = run(az, p, st, code, 0, full);
+					const o = run(az, p, st, code + mandateFact(root), 0, full);
 					if (o === "allow") entries.push({ root: toHex(st.root), groups });
 					else if (o !== "deny") limited = true;
 				}
@@ -866,7 +872,7 @@ export function heldGroups(az: Authorizer, peer: Uint8Array, bundles: TokenBundl
 		if (typeof st === "string") continue;
 		for (const root of rulesFor(az, st.token, now.getTime())) {
 			const groups = scopedGroups(st.token, root);
-			if (groups.length && counted(az, p, () => run(az, p, st.token, code, 0)) === "allow") for (const g of groups) out.add(g);
+			if (groups.length && counted(az, p, () => run(az, p, st.token, code + mandateFact(root), 0)) === "allow") for (const g of groups) out.add(g);
 		}
 	}
 	return [...out].sort();

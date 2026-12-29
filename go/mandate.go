@@ -27,7 +27,11 @@ const (
 	daySeconds       = 86_400
 )
 
-var mandateAAD = []byte("alligator/2 mandate")
+var (
+	mandateAAD = []byte("alligator/2 mandate")
+	// partnerPrefix comes before the root ID of a partner in PartnerRevocationID.
+	partnerPrefix = []byte("alligator/2 partner")
+)
 
 // ErrMandate: a mandate whose size, form or signature does not match 8.13.
 var ErrMandate = errors.New("alligator: invalid mandate")
@@ -175,6 +179,14 @@ func SignMandate(r *RootKey, m Mandate) ([]byte, error) {
 		return nil, ErrMandate
 	}
 	return signRootCose(r, mandateAAD, payload)
+}
+
+// PartnerRevocationID is the ID an issuer revokes to end everything it has given a partner (8.13, PLANUNG
+// DK34): SHA-512 of "alligator/2 partner" ‖ root ID of the partner. All mandates of this issuer for the partner
+// stop counting, also those it no longer knows of, and those it signs later.
+func PartnerRevocationID(partner []byte) []byte {
+	id := sha512.Sum512(append(bytes.Clone(partnerPrefix), partner...))
+	return id[:]
 }
 
 // MandateHolds: whether a mandate holds at this time (Unix seconds), revocations apart.

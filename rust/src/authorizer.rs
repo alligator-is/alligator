@@ -11,13 +11,15 @@ mod partner;
 pub use partner::*;
 
 use crate::biscuit::{
-    TokenError, TokenLimits, token_groups, token_holders, token_precheck, token_symbols,
-    token_weight,
+    TokenError, TokenLimits, token_groups, token_holders, token_mandate_from, token_precheck,
+    token_symbols, token_weight,
 };
 use crate::cbor::Value;
 use crate::config::{AccessFact, RootScope, access_code, is_right_name};
 use crate::identity::Profile;
-use crate::roots::{parse_root_id, root_id_from_seed, root_id_profile, verify_seal};
+use crate::roots::{
+    parse_root_id, root_id_from_seed, root_id_profile, root_pq_key_matches, verify_seal,
+};
 use biscuit_auth::error::RunLimit;
 use biscuit_auth::{Algorithm, AuthorizerBuilder, AuthorizerLimits as BLimits, Biscuit, PublicKey};
 use blake2::{Blake2s256, Digest};
@@ -103,6 +105,8 @@ struct AzRoot {
     pq_key: Option<Vec<u8>>,
     /// Scope of a restricted root (PLANUNG BR1–BR5, ZB1); `None` = unrestricted.
     scope: Option<RootScope>,
+    /// For a partner: who has signed its mandate (8.13).
+    issuer: Option<Vec<u8>>,
 }
 
 /// Policies for tokens of a root with a scope (8.12, PLANUNG BR5, TK1): with `direct` the rules for
@@ -189,6 +193,8 @@ struct StoredToken {
     end: Option<i64>,
     /// What its root has signed about that (`authority_end`): no other block counts for `maxDays` (8.12).
     root_end: Option<i64>,
+    /// It counts only under a mandate of one of these (`token_mandate_from`).
+    mandate_from: Option<Vec<Vec<u8>>>,
 }
 
 /// Groups of a token that passed evaluation, with its root (PLANUNG GZ5).
@@ -282,6 +288,7 @@ fn az_root(id: &[u8]) -> Option<AzRoot> {
         key,
         pq_key: None,
         scope: None,
+        issuer: None,
     })
 }
 
@@ -380,7 +387,7 @@ pub fn add_own_root(az: &mut Authorizer, seed: &[u8; 32]) -> Option<Vec<u8>> {
 /// Sets the ML-DSA-65 key of a root (read from `roots/<root-id>.pq`); `false`
 /// if the root is missing or the key does not match the hash in the root ID.
 pub fn set_root_pq_key(az: &mut Authorizer, id: &[u8], key: &[u8]) -> bool {
-    if !crate::roots::root_pq_key_matches(id, key) {
+    if !root_pq_key_matches(id, key) {
         return false;
     }
     match az.roots.iter_mut().find(|r| r.id == id) {
@@ -404,7 +411,8 @@ pub enum AddResult {
     Duplicate,
     Precheck(TokenError),
     Root,
-    /// It brings mandates (8.13), but none counts for the root that signed it.
+    /// It brings mandates (8.13), but none counts for the root that signed it; or it is bound to the
+    /// mandates of other issuers.
     Mandate,
     Seal,
     Revoked,
@@ -443,19 +451,32 @@ pub fn add_token_at(az: &mut Authorizer, peer: &[u8], t: &TokenBundle, now: i64)
     // One whose mandates are over takes no slot, and it may come again with a new one (8.13).
     let own = az.peers.get(peer).into_iter().flatten();
     let list: Vec<_> = own
-        .filter(|x| !entries_for(az, &x.root, now).is_empty())
+        .filter(|x| {
+            let mut rules = entries_for(az, &x.root, now).into_iter();
+            rules.any(|r| counts_under(x, r))
+        })
         .collect();
     let (stored, fresh) = match verify_token(az, peer, t, Some(&list), now) {
         Ok(v) => v,
         Err(r) => return r,
     };
     let keep: Vec<_> = list.iter().map(|x| x.token_ref.clone()).collect();
-    take_mandates(az, fresh, now);
-    if let Some(k) = &t.root_pq_key {
+    // Bound to a mandate, and there is none for it here: no slot (8.13, PLANUNG DK33).
+    let known = entries_for(az, &stored.root, now).into_iter();
+    let mut rules = known.chain(fresh.iter().map(|(h, _)| &h.root));
+    if !rules.any(|r| counts_under(&stored, r)) {
+        return AddResult::Mandate;
+    }
+    if take_mandates(az, fresh, now) {
+        clear_caches(az);
+    }
+    // In profile `classic` not needed for the token, but for what a hybrid root revokes (8.8, PLANUNG DK40).
+    let own_key = |k: &&Vec<u8>| root_pq_key_matches(&stored.root, k);
+    if let Some(k) = t.root_pq_key.as_ref().filter(own_key) {
         let partners = az.mandates.iter_mut().map(|h| &mut h.root);
         for r in az.roots.iter_mut().chain(partners) {
             if r.id == stored.root && r.pq_key.is_none() {
-                r.pq_key = Some(k.clone()); // checked in verify_token (8.11)
+                r.pq_key = Some(k.clone());
             }
         }
     }
@@ -598,6 +619,9 @@ fn verify_token(
     let Ok(weight) = token_weight(&t.token) else {
         return Err(AddResult::Precheck(TokenError::Format));
     };
+    let Ok(mandate_from) = token_mandate_from(&t.token) else {
+        return Err(AddResult::Precheck(TokenError::Format));
+    };
     let token = StoredToken {
         token_ref: r,
         root,
@@ -608,6 +632,7 @@ fn verify_token(
         groups,
         end: crate::token_end::token_end_of(&t.token),
         root_end: crate::token_end::authority_end(&t.token),
+        mandate_from,
     };
     Ok((token, found.fresh))
 }
@@ -646,7 +671,7 @@ pub fn token_here(
     let code = holder_code(az, peer, now);
     let good = counted(az, peer, |q| {
         let mut good = rules_for(az, t, now);
-        good.retain(|_| run(az, t, &code, 0, q) == Outcome::Allow);
+        good.retain(|r| run(az, t, &with_mandate(&code, r), 0, q) == Outcome::Allow);
         good
     });
     if good.is_empty() {
@@ -900,11 +925,14 @@ pub fn sweep_busy_checks(az: &Authorizer, now: Instant) {
     busy.retain(|_, w| now < busy_until(w));
 }
 
+/// Maximum facts of a call: peer, node, method, kind, time, mandate and the `arg` facts.
+const CALL_FACTS: u64 = 6 + MAX_ARG_FACTS as u64;
+
 /// `None`: time limit reached; `Busy`: too many steps.
 fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<Outcome> {
     let limits = BLimits {
         // max_facts counts all facts of the world; but the limit applies to those from the token (9.2).
-        max_facts: az.limits.facts + az.local_facts + extra + 5 + MAX_ARG_FACTS as u64,
+        max_facts: az.limits.facts + az.local_facts + extra + CALL_FACTS,
         max_iterations: az.limits.iterations,
         max_time: Duration::from_millis(az.limits.time_ms),
         max_steps: (az.limits.time_ms.saturating_mul(STEPS_PER_MS) / t.weight).max(1),
@@ -958,6 +986,7 @@ fn evaluate_as(
         None if takeover => STRICT_POLICIES,
         None => POLICIES,
     };
+    let facts = with_mandate(&facts, root);
     run(az, t, &format!("{facts}\n{}\n{policies}", az.local), 0, q)
 }
 
@@ -1046,7 +1075,7 @@ pub fn peer_groups(
                     if groups.is_empty() {
                         continue;
                     }
-                    match run(az, t, &code, 0, q) {
+                    match run(az, t, &with_mandate(&code, root), 0, q) {
                         Outcome::Allow => entries.push((t.root.clone(), groups)),
                         Outcome::Limit | Outcome::Busy => limited = true,
                         Outcome::Deny => {}
@@ -1088,7 +1117,7 @@ pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i
         };
         for root in rules_for(az, &t, now) {
             let groups = scoped_groups(&t, root);
-            let holds = |q: &mut Question| run(az, &t, &code, 0, q);
+            let holds = |q: &mut Question| run(az, &t, &with_mandate(&code, root), 0, q);
             if !groups.is_empty() && counted(az, peer, holds) == Outcome::Allow {
                 out.extend(groups);
             }

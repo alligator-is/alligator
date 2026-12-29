@@ -137,7 +137,7 @@ good("16 keys", ROOT, T0, [[K[i], T0 - i, T0 - i] for i in range(16)], [])
 good("1000 marks", ROOT, T0, [new, old], [[w, T0, 1] for w in W[:1000]])
 good("the largest time", ROOT, MAX_INT, [[K[1], MAX_INT, MAX_INT], old], [])
 # the signature covers the token next to it (only its bytes: whether it is valid is not asked here)
-TOKEN = [b"any token", b"its seal", b"the key of its root"]
+TOKEN = [b"any token", b"its seal".ljust(3309, b"."), b"the key of its root".ljust(1952, b".")]  # sizes as in 8.11
 good("a server with a token", SERVER, T0, [new, old], [], TOKEN[:1])
 good("a peer of profile pq with a token, its seal and key", PHONE, T0, [new, old], marks, TOKEN)
 

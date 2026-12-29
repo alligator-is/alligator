@@ -9,8 +9,8 @@ use alligator::identity::Profile;
 use alligator::issue::{
     DEFAULT_KDF, Grant, IssueError, MAX_TOKEN_DAYS, Restriction, Root, attenuate_token,
     create_revocation_log, create_root, decrypt_root_file, encrypt_root_file, grant_code,
-    inspect_token, issue_code, longest_token, outside_mandates, restore_revocation_log,
-    revocation_log_path, revoke_logged, token_expiry,
+    inspect_token, issue_code, restore_revocation_log, revocation_log_path, revoke_logged,
+    token_expiry, token_limit,
 };
 use alligator::peers::is_peer_name;
 use alligator::roots::{
@@ -234,14 +234,14 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
         prefixes: many(a, "prefix"),
         groups: many(a, "group"),
         expires: Some(expires / 1000),
+        ..Grant::default()
     };
     let only = forward_only(&mut grant, &many(a, "forward"))?;
     let (root, _) = open_root(a, io)?;
     let (known, mandates): (Vec<_>, Vec<_>) = mandates_arg(a, io, &root)?.into_iter().unzip();
-    if let Some(secs) = longest_token(&known, now / 1000) {
-        if let Some(name) = outside_mandates(&grant, &known) {
-            return Err(fail("mandateOutside", p!("name" => name)));
-        }
+    let limit = token_limit(&grant, &known, now / 1000)
+        .map_err(|name| fail("mandateOutside", p!("name" => name)))?;
+    if let Some(secs) = limit {
         let end = (now / 1000 + secs) * 1000;
         if one(a, "expires")?.is_none() {
             expires = expires.min(end);
@@ -250,6 +250,9 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
             return Err(fail("mandateMaxDays", p!("until" => until)));
         }
         grant.expires = Some(expires / 1000);
+        // its names are those of the issuer: at the own nodes they would mean something else (PLANUNG DK33)
+        grant.mandate_from = known.iter().map(|m| m.issuer.clone()).collect();
+        grant.mandate_from.dedup();
     }
     let code = grant_code(&grant).map_err(iss)? + &only;
     let mut t = issue_code(&root, &code).map_err(iss)?;
@@ -269,6 +272,9 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
             "seal" => seal
         ),
     ));
+    if !t.mandates.is_empty() {
+        io.err(&msg(io.lang, "mandateBound", &p!()));
+    }
     write_out(a, io, &token_text(&t))
 }
 

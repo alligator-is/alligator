@@ -6,7 +6,7 @@
 use super::{
     Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW, BusyChecks, CallFacts, Outcome, Question,
     StoredToken, TokenBundle, any_rule, counted, counted_too, evaluate, holder_code, is_full,
-    is_revoked, is_spent, run, verify_token,
+    is_revoked, is_spent, run, verify_token, with_mandate,
 };
 use crate::cbor::Value;
 use std::time::Instant;
@@ -139,7 +139,8 @@ pub fn holds_valid_token(az: &Authorizer, peer: &[u8], now: i64, calls: &[CallOf
         let mut holds = |f: &dyn Fn(&mut Question) -> bool| {
             !is_spent(&own) && counted_too(az, peer, full, Some(&mut own), |q| f(q))
         };
-        holds(&|q| any_rule(az, t, now, |_| run(az, t, &code, 0, q)) == Outcome::Allow)
+        let mine = |r: &_, q: &mut _| run(az, t, &with_mandate(&code, r), 0, q);
+        holds(&|q| any_rule(az, t, now, |r| mine(r, q)) == Outcome::Allow)
             || calls.iter().any(|c| holds(&|q| allows(t, c, q)))
     })
 }

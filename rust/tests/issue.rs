@@ -172,6 +172,7 @@ fn grant_and_restriction_codes_match_ts() {
             prefixes: strings(g, "prefixes"),
             groups: strings(g, "groups"),
             expires: g.get("expires").map(|e| e.as_i64().unwrap()),
+            mandate_from: vec![],
         };
         assert_eq!(grant_code(&grant).unwrap(), g["code"], "{}", g["name"]);
     }

@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 
 use alligator::authorizer::{BundleMandate, MAX_BUNDLE_MANDATES};
 use alligator::config::RootScope;
+use alligator::forward::FORWARD_OPEN;
 use alligator::issue::{
-    Grant, MandateState, Root, issued_mandates, longest_token, mandate_state, outside_mandates,
-    revoke_partner, sign_mandate_logged,
+    Grant, IssueError, MandateState, Root, issued_mandates, mandate_state, revoke_partner,
+    sign_mandate_logged, token_limit,
 };
 use alligator::mandate::{
     MAX_PARTNER_TOKEN_DAYS, Mandate, MandateGrant, mandate_holds, mandate_text, parse_mandate_text,
@@ -22,6 +23,10 @@ use crate::signing::{
     Keys, id_path, io_error, log_error, now_ms, read_root_id, sign_error, text_or_file, unlocked,
     write_rev,
 };
+
+/// So many methods and groups the question of the system still shows in full; the app signs no longer mandate.
+const MAX_SHOWN: usize = 12;
+const MAX_SHOWN_CHARS: usize = 400;
 
 const DAY: i64 = 86_400;
 
@@ -73,14 +78,69 @@ pub struct PartnerInput {
     pub max_days: u16,
 }
 
-/// What the dialog of the system shows before a mandate is signed: what, for how long and to whom.
-/// A file is read here once: `i` then holds the root ID itself, so that what was shown gets signed.
-pub fn allow_text(i: &mut PartnerInput) -> Result<String, AppError> {
-    let partner = root_id_text(&read_root_id(&i.partner)?);
-    i.partner.clone_from(&partner);
-    let mut what: Vec<String> = i.prefixes.iter().map(|p| format!("{p}*")).collect();
-    what.extend(i.groups.iter().cloned());
-    Ok(format!("{} · {} d · {partner}", what.join(", "), i.days))
+/// A mandate as the user is asked about it: what was shown gets signed, whatever a file says later.
+pub struct PartnerAsk {
+    input: PartnerInput,
+    partner: Vec<u8>,
+    /// It covers methods of the node itself, such as port forwarding: the question says so.
+    pub of_node: bool,
+}
+
+/// Prepares the question of the system; a file with the root ID is read only here.
+pub fn ask_partner(input: PartnerInput) -> Result<PartnerAsk, AppError> {
+    let partner = read_root_id(&input.partner)?;
+    let what = scope_names(&input);
+    if what.len() > MAX_SHOWN || what.join(", ").chars().count() > MAX_SHOWN_CHARS {
+        return Err(app_error("partnerScopeLong", &[]));
+    }
+    let of_node = (input.prefixes.iter())
+        .any(|p| FORWARD_OPEN.starts_with(p.as_str()) || p.starts_with("node."));
+    Ok(PartnerAsk {
+        input,
+        partner,
+        of_node,
+    })
+}
+
+/// What the dialog of the system shows: to whom and for how long, with which master key, and what. The long
+/// part comes last, so that it hides nothing (PLANUNG DK43).
+pub fn ask_text(a: &PartnerAsk, lang: &str) -> String {
+    let i = &a.input;
+    let (id, days, max) = (root_id_text(&a.partner), i.days, i.max_days);
+    let key = Path::new(i.root.trim()).file_name().unwrap_or_default();
+    // a name with a line feed must not look like a line of the app
+    let plain = |s: &str| s.replace(char::is_control, "\u{fffd}");
+    let key = plain(&key.to_string_lossy());
+    let what = plain(&scope_names(i).join(", "));
+    match lang.get(..2).unwrap_or_default() {
+        "de" => format!(
+            "Partner: {id}\nVollmacht: {days} Tage, jede Berechtigung höchstens {max} Tage\nHauptschlüssel: {key}\nErlaubt: {what}"
+        ),
+        "fr" => format!(
+            "Partenaire : {id}\nMandat : {days} jours, chaque autorisation {max} jours au plus\nClé maîtresse : {key}\nAutorisé : {what}"
+        ),
+        "it" => format!(
+            "Partner: {id}\nMandato: {days} giorni, ogni autorizzazione al massimo {max} giorni\nChiave principale: {key}\nConsentito: {what}"
+        ),
+        "es" => format!(
+            "Socio: {id}\nMandato: {days} días, cada permiso como máximo {max} días\nClave maestra: {key}\nPermitido: {what}"
+        ),
+        _ => format!(
+            "Partner: {id}\nMandate: {days} days, each permission at most {max} days\nMaster key: {key}\nAllowed: {what}"
+        ),
+    }
+}
+
+fn scope_names(i: &PartnerInput) -> Vec<String> {
+    let prefixes = i.prefixes.iter().map(|p| format!("{p}*"));
+    prefixes.chain(i.groups.iter().cloned()).collect()
+}
+
+fn allow_error(e: IssueError) -> AppError {
+    match e.code {
+        "partner-revoked" => app_error("partnerTakenBack", &[]),
+        _ => sign_error(e),
+    }
 }
 
 /// The day of a time in seconds, for a file name: `2027-03-29`.
@@ -122,18 +182,18 @@ fn write_mandate(root_file: &Path, until: i64, text: &str) -> Result<PathBuf, Ap
 }
 
 /// Lets a partner issue tokens (`alligator partner allow`): signs a mandate and writes it into a file for it.
-pub fn partner_allow(keys: &Keys, input: &PartnerInput) -> Result<String, AppError> {
-    let partner = read_root_id(&input.partner)?;
+pub fn partner_allow(keys: &Keys, asked: &PartnerAsk) -> Result<String, AppError> {
+    let PartnerAsk { input, partner, .. } = asked;
     let root = unlocked(keys, &input.root)?;
-    if partner == root.root_id {
+    if *partner == root.root_id {
         return Err(app_error("partnerSelf", &[]));
     }
-    if root_id_profile(&partner) != root_id_profile(&root.root_id) {
+    if root_id_profile(partner) != root_id_profile(&root.root_id) {
         return Err(app_error("partnerProfile", &[]));
     }
     let now = now_ms() / 1000;
     let grant = MandateGrant {
-        partner,
+        partner: partner.clone(),
         scope: RootScope {
             prefixes: input.prefixes.clone(),
             groups: input.groups.clone(),
@@ -143,7 +203,7 @@ pub fn partner_allow(keys: &Keys, input: &PartnerInput) -> Result<String, AppErr
         until: (now + i64::from(input.days) * DAY) as u64,
     };
     let path = PathBuf::from(input.root.trim());
-    let (m, mandate) = sign_mandate_logged(&root, &path, &grant, now).map_err(sign_error)?;
+    let (m, mandate) = sign_mandate_logged(&root, &path, &grant, now).map_err(allow_error)?;
     let text = mandate_text(&BundleMandate {
         mandate,
         issuer_pq_key: root.mldsa.as_ref().map(|k| k.public_key.clone()),
@@ -155,26 +215,20 @@ pub fn partner_allow(keys: &Keys, input: &PartnerInput) -> Result<String, AppErr
     Ok(j.to_string())
 }
 
-/// Takes everything back from a partner (`alligator partner revoke`): revokes all its mandates. Returns one
-/// revocation file each, for the nodes.
+/// Takes everything back from a partner (`alligator partner revoke`), also what is not in the list. `file` is
+/// the revocation for the nodes, `mandates` says how many of the list it ends.
 pub fn partner_revoke(keys: &Keys, root_path: &str, partner: &str) -> Result<String, AppError> {
     let partner = read_root_id(partner)?;
     let root = unlocked(keys, root_path)?;
     let path = PathBuf::from(root_path.trim());
-    let list = revoke_partner(&root, &path, &partner, None, now_ms() / 1000)
-        .map_err(|e| log_error(e, &path))?
-        .ok_or_else(|| app_error("partnerUnknown", &[]))?;
-    if list.is_empty() {
-        return Err(app_error("alreadyRevoked", &[]));
+    if partner == root.root_id {
+        return Err(app_error("partnerSelf", &[]));
     }
-    let files: Vec<String> = (list.iter())
-        .map(|r| {
-            Ok(write_rev(&path, r.seq, &r.entry, &None)?
-                .display()
-                .to_string())
-        })
-        .collect::<Result<_, AppError>>()?;
-    Ok(json!({ "files": files }).to_string())
+    let r = revoke_partner(&root, &path, &partner, now_ms() / 1000)
+        .map_err(|e| log_error(e, &path))?
+        .ok_or_else(|| app_error("alreadyRevoked", &[]))?;
+    let file = write_rev(&path, r.seq, &r.entry, &None)?;
+    Ok(json!({ "file": file.display().to_string(), "mandates": r.mandates }).to_string())
 }
 
 fn read_mandate_input(s: &str) -> Result<(Mandate, BundleMandate), AppError> {
@@ -199,10 +253,11 @@ pub(crate) fn bundle_json(list: &[BundleMandate]) -> Vec<J> {
     list.iter().map(|b| one(b).unwrap_or(J::Null)).collect()
 }
 
-/// The mandates for a new token of this root. What no node would take is refused here already (PLANUNG DK29).
+/// The mandates for a new token of this root, which is then bound to their issuers: at the own nodes its names
+/// would mean something else (PLANUNG DK33). What no node would take is refused here already (DK29).
 pub(crate) fn mandates_for(
     root: &Root,
-    grant: &Grant,
+    grant: &mut Grant,
     given: &[String],
 ) -> Result<Vec<BundleMandate>, AppError> {
     let now = now_ms() / 1000;
@@ -223,14 +278,15 @@ pub(crate) fn mandates_for(
         known.push(m);
         out.push(b);
     }
-    if let Some(longest) = longest_token(&known, now) {
-        if let Some(name) = outside_mandates(grant, &known) {
-            return Err(app_error("mandateOutside", &[("name", name)]));
-        }
+    let limit = token_limit(grant, &known, now)
+        .map_err(|name| app_error("mandateOutside", &[("name", &name)]))?;
+    if let Some(longest) = limit {
         if grant.expires.is_none_or(|e| e > now + longest) {
             let days = (longest / DAY).to_string();
             return Err(app_error("mandateMaxDays", &[("days", &days)]));
         }
+        grant.mandate_from = known.iter().map(|m| m.issuer.clone()).collect();
+        grant.mandate_from.dedup();
     }
     Ok(out)
 }

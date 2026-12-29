@@ -173,6 +173,8 @@ export type RpcConn = {
 	opened: number;
 	/** roots (hex) the other side does not know, with the time of its answer (monotonic, ms; 8.8) */
 	unknownRoots: Map<string, number>;
+	/** Tokens of the peer that did not count, for {@link MAX_REJECTED_TOKENS}. */
+	rejected: number;
 	/** last received message (for `$ping`, LB2) */
 	lastRecv: number;
 	/** the other side has answered a call of this side: it lets this side in (8.10) */
@@ -291,6 +293,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		last: Date.now(),
 		opened: monotonicNow(),
 		unknownRoots: new Map(),
+		rejected: 0,
 		lastRecv: Date.now(),
 		answered: false,
 		lastPause: 0,

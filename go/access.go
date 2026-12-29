@@ -67,22 +67,24 @@ func BundleValue(b TokenBundle) []any {
 	return v
 }
 
-// bytesList reads 1 to most byte strings; the result has most places.
-func bytesList(v any, most int) ([][]byte, bool) {
+// bytesList reads byte strings, at least one and at most one for each of sizes: 0 is any size, others are
+// fixed. The result has a place for each of sizes.
+func bytesList(v any, sizes ...int) ([][]byte, bool) {
 	a, ok := v.([]any)
-	if !ok || len(a) < 1 || len(a) > most {
+	if !ok || len(a) < 1 || len(a) > len(sizes) {
 		return nil, false
 	}
-	out := make([][]byte, most)
+	out := make([][]byte, len(sizes))
 	for i, x := range a {
-		if out[i], ok = x.([]byte); !ok {
+		if out[i], ok = x.([]byte); !ok || sizes[i] != 0 && len(out[i]) != sizes[i] {
 			return nil, false
 		}
 	}
 	return out, true
 }
 
-// BundleFromValue reads the answer of $token; false if it does not fit.
+// BundleFromValue reads the answer of $token; false if it does not fit. A seal and a key have a fixed size,
+// and a mandate a largest one: so nobody can hide a large file behind a token (PLANUNG DK37).
 func BundleFromValue(v any) (TokenBundle, bool) {
 	a, _ := v.([]any)
 	var mandates []BundleMandate
@@ -92,8 +94,8 @@ func BundleFromValue(v any) (TokenBundle, bool) {
 				return TokenBundle{}, false
 			}
 			for _, x := range list {
-				m, ok := bytesList(x, 2)
-				if !ok {
+				m, ok := bytesList(x, 0, mldsaPubSize)
+				if !ok || len(m[0]) > MaxMandateSize {
 					return TokenBundle{}, false
 				}
 				mandates = append(mandates, BundleMandate{m[0], m[1]})
@@ -101,7 +103,7 @@ func BundleFromValue(v any) (TokenBundle, bool) {
 			a = a[:len(a)-1]
 		}
 	}
-	bs, ok := bytesList(a, 3)
+	bs, ok := bytesList(a, 0, sealSize, mldsaPubSize)
 	if !ok {
 		return TokenBundle{}, false
 	}
@@ -481,6 +483,7 @@ func admit(c *RPCConn) {
 		c.admitTimer.Stop()
 	}
 	flushPending(c)
+	pollSoon(c)
 }
 
 func (c *RPCConn) helloLoadNow() bool {
@@ -519,6 +522,29 @@ func admissionOf(a *Access) time.Duration {
 	return a.Admission
 }
 
+// maxRejectedTokens: so many tokens that do not count a node checks on one connection for a peer it may not
+// admit (8.7, PLANUNG DK38): checking costs signatures, and a stranger can write as many as it likes.
+const maxRejectedTokens = 16
+
+// showedTooMany: has this peer, who may not be admitted, shown too many tokens that do not count?
+func showedTooMany(c *RPCConn) bool {
+	return c.rejected.Load() >= maxRejectedTokens && !admissible(c.cfg.Access, []byte(c.Peer))
+}
+
+// tryToken is AddToken with this limit, "limit" beyond it. It counts before it checks: tokens may come at the
+// same time.
+func tryToken(c *RPCConn, b TokenBundle) string {
+	if c.rejected.Add(1) > maxRejectedTokens && !admissible(c.cfg.Access, []byte(c.Peer)) {
+		c.rejected.Add(-1)
+		return "limit"
+	}
+	res := AddToken(c.cfg.Access.Authorizer, []byte(c.Peer), b)
+	if res == "ok" || res == "duplicate" {
+		c.rejected.Add(-1)
+	}
+	return res
+}
+
 // loadTokens loads tokens for the refs: from the store or with $token from the peer (hash
 // checked, 8.7), then AddToken. At most TokensPerPeer refs; errors of single tokens
 // do not count.
@@ -541,11 +567,14 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 			b, stored := StoreGet(a.Store, ref)
 			res := ""
 			if stored {
-				res = AddToken(a.Authorizer, []byte(c.Peer), b)
+				res = tryToken(c, b)
 			}
 			// Not there, or stored without a mandate that still counts: the peer may have a newer one (8.13).
 			fetch := !stored || res == "mandate" || res == "root"
 			if fetch {
+				if showedTooMany(c) {
+					return
+				}
 				v, err := Invoke(ctx, c, MethodToken, []any{ref})
 				if err != nil {
 					if stored {
@@ -561,10 +590,10 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 					auditConn(c, "token", "hash")
 					return
 				}
-				res = AddToken(a.Authorizer, []byte(c.Peer), b)
+				res = tryToken(c, b)
 			}
 			if res == "ok" && fetch {
-				StorePut(a.Store, b)
+				StorePut(a.Store, checkedBundle(a.Authorizer, []byte(c.Peer), b))
 			} else if res != "ok" && res != "duplicate" {
 				auditConn(c, "token", res)
 			}
@@ -577,6 +606,7 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 			if b.RootPQKey != nil || b.Mandates != nil {
 				learnPQKeys(c)
 			}
+			pollSoon(c) // now it is asked, also in the open mode
 		}()
 	}
 	wg.Wait()
@@ -599,21 +629,25 @@ func learnPQKeys(c *RPCConn) {
 // token its partner has revoked before drops out at once, if this node has its list; otherwise it asks
 // for it.
 func learnPartners(c *RPCConn) {
-	s, a := c.cfg.Revocations, c.cfg.Access
-	if s != nil && a != nil && syncPartners(s, a.Authorizer) {
-		go PollRevocations(context.Background(), c, false)
+	if s, a := c.cfg.Revocations, c.cfg.Access; s != nil && a != nil {
+		syncPartners(s, a.Authorizer)
 	}
 }
 
-// syncPartners: true if there is a new one.
-func syncPartners(s *RevocationStore, az *Authorizer) bool {
+// syncPartners: what the store keeps and what the authorizer has revoked fit together all the time. Two
+// connections may do this at once, so both stay locked until the end, the store first, as in
+// LearnRootPQKeys (PLANUNG DK42).
+func syncPartners(s *RevocationStore, az *Authorizer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	az.mu.Lock()
+	defer az.mu.Unlock()
 	now := time.Now()
-	added, gone, isNew := setPartnerRoots(s, partnerRoots(az, now), now)
-	ForgetRevoked(az, revokedBy(gone))
+	added, gone := s.setPartnerRoots(az.partnerRoots(now), now)
+	az.forgetRevoked(revokedBy(gone))
 	if len(added) > 0 {
-		RevokeBy(az, revokedBy(added))
+		az.revokeBy(revokedBy(added))
 	}
-	return isNew
 }
 
 // showsTokens: does the peer get to see the tokens of this node (8.7, PLANUNG GZ14)? Only whom this
@@ -679,6 +713,9 @@ func presentAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
 	a := c.cfg.Access
 	if a == nil {
 		return nil, nil
+	}
+	if showedTooMany(c) {
+		return nil, NewCallError(CodeTooMany, "")
 	}
 	defer admitting(c)()
 	loadTokens(ctx, c, refs)

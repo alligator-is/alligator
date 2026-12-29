@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { equalBytes } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 
 /** Limits of the precheck (SPEC 9.2). */
@@ -277,6 +278,41 @@ export function tokenHolders(token: Uint8Array): Uint8Array[] {
 
 /** Fixed symbols 0–27 of Biscuit v3: they are not in the symbol table of the block. */
 const DEFAULT_SYMBOLS = ["read", "write", "resource", "operation", "right", "time", "role", "owner", "tenant", "namespace", "user", "team", "service", "admin", "email", "group", "member", "ip_address", "client", "client_ip", "domain", "path", "version", "cluster", "node", "hostname", "nonce", "query"];
+
+/**
+ * The issuers a token is bound to (SPEC 8.13, PLANUNG DK33): the root IDs from the check
+ * `check if mandate(hex:…)` of the authority block, also with several alternatives (`or`). It counts only under a
+ * mandate of one of them. `undefined`: no check of this form. Directly from the protobuf: so a node knows it
+ * before it asks the library, also when it admits a peer. Expects a prechecked token.
+ */
+export function tokenMandateFrom(token: Uint8Array): Uint8Array[] | undefined {
+	const authority = protoFields(token).find((f) => f.no === 2)?.bytes;
+	const block = authority && protoFields(authority).find((f) => f.no === 1)?.bytes;
+	if (!block) throw alligatorError("token-format", "token without authority block");
+	const fields = protoFields(block);
+	const dec = new TextDecoder();
+	const idx = fields.filter((f) => f.no === 1).findIndex((f) => dec.decode(f.bytes!) === "mandate");
+	if (idx < 0) return undefined;
+	let out: Uint8Array[] | undefined;
+	for (const check of fields) {
+		if (check.no !== 6) continue;
+		const ids = protoFields(check.bytes!).map((q) => mandateIn(protoFields(q.bytes!), SYMBOL_OFFSET + idx));
+		if (!ids.every((id) => id !== undefined)) continue;
+		const named = ids as Uint8Array[];
+		out = out ? out.filter((a) => named.some((b) => equalBytes(a, b))) : named;
+	}
+	return out;
+}
+
+/** The ID from a query that is only `mandate(hex:…)`. */
+function mandateIn(rule: Field[], symbol: number): Uint8Array | undefined {
+	const body = rule.filter((f) => f.no === 2);
+	if (body.length !== 1 || rule.some((f) => f.no === 3)) return undefined;
+	const pred = protoFields(body[0]!.bytes!);
+	const terms = pred.filter((x) => x.no === 2);
+	if (pred.find((x) => x.no === 1)?.varint !== symbol || terms.length !== 1) return undefined;
+	return protoFields(terms[0]!.bytes!).find((x) => x.no === 5)?.bytes?.slice();
+}
 
 /**
  * Group names from the facts `group("…")` of the authority block (SPEC 8.3, PLANUNG GZ3),

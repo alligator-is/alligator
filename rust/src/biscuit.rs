@@ -474,6 +474,62 @@ const DEFAULT_SYMBOLS: [&str; 28] = [
     "query",
 ];
 
+/// The issuers a token is bound to (SPEC 8.13, PLANUNG DK33): the root IDs from the check
+/// `check if mandate(hex:…)` of the authority block, also with several alternatives (`or`). It counts only under
+/// a mandate of one of them. `None`: no check of this form. Directly from the protobuf: so a node knows it
+/// before it asks the library, also when it admits a peer. Expects a prechecked token.
+pub fn token_mandate_from(token: &[u8]) -> Result<Option<Vec<Vec<u8>>>, TokenError> {
+    let top = proto_fields(token)?;
+    let signed = proto_fields(first_bytes(&top, 2).ok_or(TokenError::Format)?)?;
+    let block = first_bytes(&signed, 1).ok_or(TokenError::Format)?;
+    let symbols = bytes_of(block, 1)?;
+    let Some(idx) = symbols.iter().position(|s| *s == b"mandate") else {
+        return Ok(None);
+    };
+    let mut out: Option<Vec<Vec<u8>>> = None;
+    for check in bytes_of(block, 6)? {
+        let queries = bytes_of(check, 1)?;
+        let ids = queries
+            .iter()
+            .map(|q| mandate_in(q, SYMBOL_OFFSET + idx as u64));
+        // another form: Datalog decides
+        let Some(named) = ids.collect::<Result<Option<Vec<_>>, _>>()? else {
+            continue;
+        };
+        out = Some(match out {
+            Some(ids) => ids.into_iter().filter(|id| named.contains(id)).collect(),
+            None => named,
+        });
+    }
+    Ok(out)
+}
+
+/// The ID from a query that is only `mandate(hex:…)`.
+fn mandate_in(query: &[u8], symbol: u64) -> Result<Option<Vec<u8>>, TokenError> {
+    let ([body], []) = (&bytes_of(query, 2)?[..], &bytes_of(query, 3)?[..]) else {
+        return Ok(None);
+    };
+    let name = proto_fields(body)?.iter().find_map(|x| match x {
+        Field::Varint(1, v) => Some(*v),
+        _ => None,
+    });
+    match bytes_of(body, 2)?[..] {
+        [term] if name == Some(symbol) => {
+            Ok(first_bytes(&proto_fields(term)?, 5).map(<[u8]>::to_vec))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The contents of all fields with this number.
+fn bytes_of(msg: &[u8], no: u64) -> Result<Vec<&[u8]>, TokenError> {
+    let one = |f| match f {
+        Field::Bytes(n, b) if n == no => Some(b),
+        _ => None,
+    };
+    Ok(proto_fields(msg)?.into_iter().filter_map(one).collect())
+}
+
 /// Group names from the facts `group("…")` of the authority block (SPEC 8.3, PLANUNG GZ3),
 /// directly from the protobuf, sorted and without duplicates. Rules, other blocks and facts
 /// with other terms do not count. Expects a prechecked token.

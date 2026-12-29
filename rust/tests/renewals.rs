@@ -279,8 +279,8 @@ fn a_pq_root_and_a_peer_of_profile_pq_sign() {
     let id = create_identity(&[2; 32], Profile::Pq).unwrap();
     let token = TokenBundle {
         token: vec![1, 2],
-        seal: Some(vec![3]),
-        root_pq_key: Some(vec![4]),
+        seal: Some(vec![3; 3309]),
+        root_pq_key: Some(vec![4; 1952]),
         mandates: Vec::new(),
     };
     let mut r = create_key_ring("start");

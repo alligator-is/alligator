@@ -34,7 +34,7 @@ import { openStream, streamResult, items } from "./stream.ts";
  * so a client without them, the browser (WS21), loads none of their files.
  */
 export type RpcParts = {
-	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "tokenAdmits" | "addToken" | "revokeBy" | "forgetRevoked" | "rootPqKeyOf"> & Pick<typeof PartnerFns, "partnerRoots">;
+	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "tokenAdmits" | "addToken" | "revokeBy" | "forgetRevoked" | "rootPqKeyOf"> & Pick<typeof PartnerFns, "checkedBundle" | "partnerRoots">;
 	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pruneRevocations" | "refetchAfterClock" | "revocationsSince" | "setPartnerRoots" | "storedRevocations">;
 	audit?: Pick<typeof AuditFns, "audit">;
 	lookup?: Pick<typeof LookupFns, "lookupAnswer" | "lookupArgs" | "lookupConnClosed" | "lookupConnOpened">;
@@ -220,6 +220,7 @@ function admit(c: RpcConn): void {
 	if (c.restTimer) clearTimeout(c.restTimer);
 	auditOpen(c);
 	flushPending(c);
+	if (c.revocations) void pollRevocations(c); // it is asked only from now on
 }
 
 /**
@@ -335,6 +336,23 @@ function flushPending(c: RpcConn): void {
 }
 
 /**
+ * So many tokens that do not count a node checks on one connection for a peer it may not admit (8.7, PLANUNG
+ * DK38): checking costs signatures, and a stranger can write as many as it likes.
+ */
+export const MAX_REJECTED_TOKENS = 16;
+
+/** Has this peer, who may not be admitted, shown too many tokens that do not count? */
+const showedTooMany = (c: RpcConn): boolean => c.rejected >= MAX_REJECTED_TOKENS && !admissible(c.access!, c.peer!);
+
+/** `addToken` with this limit; `limit` beyond it. */
+function tryToken(c: RpcConn, b: TokenBundle): AuthorizerFns.AddResult {
+	if (showedTooMany(c)) return "limit";
+	const res = part("access").addToken(c.access!.authorizer, c.peer!, b);
+	if (res !== "ok" && res !== "duplicate") c.rejected++;
+	return res;
+}
+
+/**
  * Loads tokens for the refs: from the store or with `$token` from the peer (hash checked,
  * 8.7), then `addToken`. At most `tokensPerPeer` refs; errors of single tokens do not count.
  */
@@ -346,10 +364,11 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 		refs.slice(0, a.authorizer.limits.tokensPerPeer).map(async (ref) => {
 			if (!(ref instanceof Uint8Array) || ref.length !== 16) return;
 			let b = part("access").storeGet(a.store, ref);
-			let res = b && part("access").addToken(a.authorizer, c.peer!, b);
+			let res = b && tryToken(c, b);
 			// Not there, or stored without a mandate that still counts: the peer may have a newer one (8.13).
 			const fetch = !b || res === "mandate" || res === "root";
 			if (fetch) {
+				if (showedTooMany(c)) return;
 				try {
 					b = bundleFromValue(await invoke(c, METHOD.token, [ref], signal));
 				} catch {
@@ -358,14 +377,15 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 				}
 				if (c.closed) return;
 				if (!b || !equalBytes(tokenRef(b.token), ref)) return void auditConn(c, "token", "hash");
-				res = part("access").addToken(a.authorizer, c.peer!, b);
+				res = tryToken(c, b);
 			}
 			if (!b) return;
-			if (res === "ok" && fetch) part("access").storePut(a.store, b);
+			if (res === "ok" && fetch) part("access").storePut(a.store, part("access").checkedBundle(a.authorizer, c.peer!, b));
 			else if (res !== "ok" && res !== "duplicate") auditConn(c, "token", res!);
 			if (res !== "ok") return;
 			if (b.mandates) learnPartners(c);
 			if (b.rootPqKey || b.mandates) learnPqKeys(c);
+			if (c.revocations) void pollRevocations(c); // now it is asked, also in the open mode
 		}),
 	);
 }
@@ -432,6 +452,7 @@ export async function presentAnswer(c: RpcConn, args: Value[]): Promise<Value> {
 	if (args.length !== 1 || !Array.isArray(refs) || !refs.every((r) => r instanceof Uint8Array && r.length === 16)) throw callError(CODE.badRequest, "list of token-refs expected");
 	const { access, peer } = c;
 	if (!access || !peer) return null;
+	if (showedTooMany(c)) throw callError(CODE.tooMany);
 	await whileAdmitting(c, async () => {
 		await loadTokens(c, refs as Uint8Array[]);
 		if (admissible(access, peer)) admit(c);
@@ -497,6 +518,12 @@ export function startRevocationPoll(c: RpcConn): void {
 }
 
 /**
+ * Does this node ask the peer for revocations (8.8, PLANUNG DK41)? Only whom it has dialed, and who may be
+ * admitted: a stranger need not know whose lists it keeps, and has none to offer that would count.
+ */
+const asksFor = (c: RpcConn): boolean => c.sc.initiator || !c.access || !c.peer || admissible(c.access, c.peer);
+
+/**
  * Polls the remote side for new revocations, for every root whose last poll
  * (across all connections) is at least `pollMs` ago, or immediately with `force`; `only` this root. A remote
  * side that does not know a root is asked for it again only after `pollMs`, other connections
@@ -523,6 +550,7 @@ export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Arr
 		syncPartners(s, az);
 		revoked(rv.learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id)));
 	}
+	if (!asksFor(c)) return count;
 	for (const root of s.roots.values()) {
 		const now = monotonicNow();
 		const hex = toHex(root.rootId);

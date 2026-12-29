@@ -179,6 +179,15 @@ pub fn mandate_holds(m: &Mandate, now: i64) -> bool {
     u64::try_from(now).is_ok_and(|now| m.from <= now + MANDATE_CLOCK_S && now < m.until)
 }
 
+const PARTNER_PREFIX: &[u8] = b"alligator/2 partner";
+
+/// The ID an issuer revokes to end everything it has given a partner (8.13, PLANUNG DK34): SHA-512 of
+/// `"alligator/2 partner" ‖ root ID of the partner`. All mandates of this issuer for the partner stop counting,
+/// also those it no longer knows of, and those it signs later.
+pub fn partner_revocation_id(partner: &[u8]) -> [u8; 64] {
+    Sha512::digest([PARTNER_PREFIX, partner].concat()).into()
+}
+
 const TEXT_PREFIX: &str = "alm1";
 
 /// Text form of a mandate, as the partner gets it (11.2): `alm1` + base32(CBOR `[mandate, ? issuer-pq-key]`).

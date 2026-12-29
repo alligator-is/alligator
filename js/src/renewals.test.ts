@@ -133,7 +133,7 @@ const NOW = 1_800_000_000_000;
 test("a pq root and a peer of profile pq sign; what travels with it", () => {
 	const root = createRoot(new Uint8Array(32).fill(1), "pq");
 	const id = createIdentity(new Uint8Array(32).fill(2), "pq");
-	const token = { token: new Uint8Array([1, 2]), seal: new Uint8Array([3]), rootPqKey: new Uint8Array([4]) };
+	const token = { token: new Uint8Array([1, 2]), seal: new Uint8Array(3309).fill(3), rootPqKey: new Uint8Array(1952).fill(4) };
 	const r = createKeyRing("start");
 	const a = makeRenewal(r, { root }, NOW, { out: [id.peerId, root.rootId] });
 	assert.match(a.key, /^[a-z2-7]{26}$/);

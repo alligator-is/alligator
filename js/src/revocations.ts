@@ -20,8 +20,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { equalBytes, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
-import { blake2s } from "@noble/hashes/blake2.js";
-import { revocationEntryPayload, rootIdProfile, verifyRevocation, type Revocation } from "./roots.ts";
+import { revocationEntryPayload, rootIdProfile, rootPqKeyMatches, verifyRevocation, type Revocation } from "./roots.ts";
 import { installRpcParts } from "./rpc.ts";
 
 /** Poll interval per root (SPEC 8.8: at least every 15 min). */
@@ -38,7 +37,10 @@ const CLOCK_SLACK_S = 300;
  */
 export type RevocationResult = "ok" | "known" | "conflict" | "expired" | "root" | "full" | "invalid";
 
-/** At most this many entries of a partner are kept (8.13): its list may not fill this node. */
+/**
+ * At most this many entries of a partner are kept (8.13): its list may not fill this node. Numbers of
+ * expired ones that are remembered count as well (PLANUNG DK36).
+ */
 export const MAX_PARTNER_REVOCATIONS = 10_000;
 
 /**
@@ -84,11 +86,6 @@ export type RevocationStore = {
 
 /** pq root without ML-DSA key: its revocations cannot be verified. */
 const waitsForKey = (r: RevocationRoot) => !r.rootPqKey && rootIdProfile(r.rootId) === "pq";
-
-/** Checks `root-pq-key` against the hash in the hybrid root ID (8.11). */
-export function rootPqKeyMatches(rootId: Uint8Array, key: Uint8Array): boolean {
-	return rootIdProfile(rootId) === "pq" && rootId.length === 68 && key.length === 1952 && equalBytes(blake2s(key), rootId.subarray(36));
-}
 
 /** Reads `roots/<root-id hex>.pq` for the pq roots (11.4); a file that does not match the hash is skipped. */
 export function loadRootPqKeys(dir: string, roots: Uint8Array[]): Map<string, Uint8Array> {
@@ -266,15 +263,19 @@ export function removeRevocationRoot(s: RevocationStore, rootId: Uint8Array): vo
 }
 
 function addToRoot(root: RevocationRoot, entry: Uint8Array, now: Date): { result: RevocationResult; revocation?: Revocation } {
+	// Before the signature: what is there already costs nothing, and a long list of a partner no more than what is kept of it.
+	const p = revocationEntryPayload(entry);
+	if (!p) return { result: "invalid" };
+	const old = root.entries.get(p.seq);
+	if (old && equalBytes(old.entry, entry)) return { result: "known", revocation: old.r };
+	if (root.partner && !old && root.entries.size + root.seen.size >= MAX_PARTNER_REVOCATIONS) return { result: "full", revocation: p }; // it comes again once there is room
 	let r: Revocation;
 	try {
 		r = verifyRevocation(entry, root.rootId, root.rootPqKey);
 	} catch {
 		return { result: "invalid" };
 	}
-	const old = root.entries.get(r.seq);
 	if (old) return { result: equalBytes(old.r.revocationId, r.revocationId) ? "known" : "conflict", revocation: r };
-	if (root.partner && root.entries.size >= MAX_PARTNER_REVOCATIONS) return { result: "full", revocation: r }; // it comes again once there is room
 	root.maxSeq = Math.max(root.maxSeq, r.seq);
 	if (expired(r, now)) {
 		dropSeq(root, r.seq, now);

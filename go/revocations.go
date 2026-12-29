@@ -198,7 +198,7 @@ type revRoot struct {
 }
 
 // MaxPartnerRevocations: at most this many entries of a partner are kept (8.13): its list may not fill
-// this node.
+// this node. Numbers of expired ones that are remembered count as well (PLANUNG DK36).
 const MaxPartnerRevocations = 10_000
 
 func newRevRoot(r RevocationRootConfig) *revRoot {
@@ -393,10 +393,8 @@ func (r *revRoot) revocations() []Revocation {
 
 // setPartnerRoots keeps the revocations of exactly these partners besides the roots (8.13, PLANUNG DK24):
 // takes on new ones with their files and forgets those without a mandate; their files stay in place. Gives
-// the revocations that count from now on, those that no longer do, and whether a partner is new.
-func setPartnerRoots(s *RevocationStore, partners []RevocationRootConfig, now time.Time) (added, gone []Revocation, isNew bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// the revocations that count from now on, and those that no longer do. The caller holds s.mu.
+func (s *RevocationStore) setPartnerRoots(partners []RevocationRootConfig, now time.Time) (added, gone []Revocation) {
 	for key, root := range s.roots {
 		if root.partner && !slices.ContainsFunc(partners, func(p RevocationRootConfig) bool { return bytes.Equal(p.RootID, root.id) }) {
 			gone = append(gone, root.revocations()...)
@@ -408,10 +406,10 @@ func setPartnerRoots(s *RevocationStore, partners []RevocationRootConfig, now ti
 			continue
 		}
 		root := s.addRoot(p, now)
-		root.partner, isNew = true, true
+		root.partner = true
 		added = append(added, root.revocations()...)
 	}
-	return added, gone, isNew
+	return added, gone
 }
 
 func revokedBy(list []Revocation) []RevokedBy {
@@ -434,18 +432,28 @@ func revExpired(r Revocation, now time.Time) bool {
 }
 
 func addToRoot(root *revRoot, entry []byte, now time.Time) (string, Revocation) {
+	// Before the signature: what is there already costs nothing, and a long list of a partner no more than
+	// what is kept of it.
+	p, ok := revocationEntryPayload(entry)
+	if !ok {
+		return "invalid", Revocation{}
+	}
+	old, stored := root.entries[p.Seq]
+	if stored && bytes.Equal(old.entry, entry) {
+		return "known", old.r
+	}
+	if root.partner && !stored && len(root.entries)+len(root.seen) >= MaxPartnerRevocations {
+		return "full", p // it comes again once there is room
+	}
 	r, err := VerifyRevocation(entry, root.id, root.pqKey)
 	if err != nil {
 		return "invalid", Revocation{}
 	}
-	if old, ok := root.entries[r.Seq]; ok {
+	if stored {
 		if !bytes.Equal(old.r.RevocationID, r.RevocationID) {
 			return "conflict", r
 		}
 		return "known", r
-	}
-	if root.partner && len(root.entries) >= MaxPartnerRevocations {
-		return "full", r // it comes again once there is room
 	}
 	root.maxSeq = max(root.maxSeq, r.Seq)
 	if revExpired(r, now) {
@@ -666,6 +674,18 @@ func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) []Rev
 	return found
 }
 
+// asksFor: does this node ask the peer for revocations (8.8, PLANUNG DK41)? Only whom it has dialed, and who may
+// be admitted, like those who see its tokens: a stranger need not know whose lists it keeps, and has none to
+// offer that would count.
+func asksFor(c *RPCConn) bool { return showsTokens(c) }
+
+// pollSoon asks the peer without waiting for the answer: it may be admitted now.
+func pollSoon(c *RPCConn) {
+	if c.cfg.Revocations != nil {
+		go PollRevocations(context.Background(), c, false)
+	}
+}
+
 // PollRevocations polls the other side for new revocations, for every root whose last
 // poll (across all connections) was at least one interval ago, or immediately with force.
 // A side that does not know a root is asked for it again only after one interval, other
@@ -708,6 +728,9 @@ func pollRevocations(ctx context.Context, c *RPCConn, force bool, only []byte) i
 	if a != nil {
 		syncPartners(s, a.Authorizer)
 		revoked(LearnRootPQKeys(s, func(id []byte) []byte { return RootPQKeyOf(a.Authorizer, id) }))
+	}
+	if !asksFor(c) {
+		return count
 	}
 	s.mu.Lock()
 	roots := slices.Collect(maps.Values(s.roots))

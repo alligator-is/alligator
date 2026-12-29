@@ -699,9 +699,8 @@ async fn streams_and_admin_ops() {
         &Grant {
             holder: node_peer.0.clone(),
             rights: vec!["echo".into()],
-            prefixes: vec![],
-            groups: vec![],
             expires: Some(4_000_000_000),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -726,10 +725,9 @@ async fn streams_and_admin_ops() {
     let other = create_root(&[11u8; 32], Profile::Pq).unwrap();
     let zone = Grant {
         holder: node_peer.0.clone(),
-        rights: vec![],
-        prefixes: vec![],
         groups: vec!["zone:ch".into()],
         expires: Some(4_000_000_000),
+        ..Default::default()
     };
     let mut args = vec![token_text(&issue_token(&other, &zone).unwrap())];
     assert_eq!(

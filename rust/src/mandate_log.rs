@@ -5,9 +5,11 @@
 use std::path::{Path, PathBuf};
 
 use crate::cbor::{Value, decode_sequence, encode_value};
+use crate::config::RootScope;
 use crate::issue::{Grant, IssueError, Root, err};
 use crate::mandate::{
-    MAX_PARTNER_TOKEN_DAYS, Mandate, MandateGrant, mandate_holds, read_mandate, sign_mandate,
+    MAX_MANDATE_DAYS, MAX_PARTNER_TOKEN_DAYS, Mandate, MandateGrant, mandate_holds,
+    partner_revocation_id, read_mandate, sign_mandate,
 };
 use crate::node::write_private;
 use crate::revocation_log::{revoke_logged, revoked_ids};
@@ -50,6 +52,7 @@ pub fn read_mandate_log(
 }
 
 /// Signs a mandate and adds it to the list. What ended before `now` (Unix seconds) goes out of the list.
+/// Error `partner-revoked`: this root has revoked the partner as a whole, no node would take it.
 pub fn sign_mandate_logged(
     root: &Root,
     root_file: &Path,
@@ -57,6 +60,9 @@ pub fn sign_mandate_logged(
     now: i64,
 ) -> Result<(Mandate, Vec<u8>), IssueError> {
     let mut list = read_mandate_log(&root.root_id, root_file)?;
+    if partner_revoked(root_file, &g.partner)? {
+        return Err(err("partner-revoked", "the partner is revoked"));
+    }
     list.retain(|(m, _)| !mandate_over(m, now));
     let bytes = sign_mandate(root, g)?;
     let mandate = read_mandate(&bytes).ok_or_else(|| log_err("invalid mandate"))?;
@@ -109,7 +115,10 @@ pub fn issued_mandates(
 ) -> Result<Vec<(Mandate, MandateState)>, IssueError> {
     let revoked = revoked_ids(root_file)?;
     let list = read_mandate_log(root_id, root_file)?;
-    let is_revoked = |m: &Mandate| revoked.iter().any(|id| *id == m.id);
+    let is_revoked = |m: &Mandate| {
+        let whole = partner_revocation_id(&m.partner);
+        revoked.iter().any(|id| *id == m.id || *id == whole)
+    };
     let state = |m: &Mandate| {
         if is_revoked(m) {
             return MandateState::Revoked;
@@ -123,66 +132,78 @@ pub fn issued_mandates(
     Ok(list.iter().map(|(m, _)| (m.clone(), state(m))).collect())
 }
 
-/// The longest a token may hold with one of these mandates, in seconds from `now`: nodes take no longer one.
-pub fn longest_token(mandates: &[Mandate], now: i64) -> Option<i64> {
-    let days = |m: &Mandate| i64::from(m.scope.max_days.unwrap_or(MAX_PARTNER_TOKEN_DAYS));
-    let one = |m: &Mandate| (days(m) * DAY).min(m.until as i64 - now);
-    mandates.iter().map(one).max()
-}
-
-/// The first right, prefix or group that none of these mandates allows: it would count on no node. A prefix wider
-/// than the scope still counts for what both have in common.
-pub fn outside_mandates<'a>(g: &'a Grant, mandates: &[Mandate]) -> Option<&'a str> {
-    let any = |f: &dyn Fn(&str) -> bool| {
-        (mandates.iter().flat_map(|m| &m.scope.prefixes)).any(|p| f(p.as_str()))
+/// The longest a token with these names may hold under the mandates, in seconds from `now`: nodes take no longer
+/// one. Each right, prefix and group may hold as long as the longest mandate that allows it, the token as long as
+/// the one that ends first; `None` without mandates. Error: the first name that none of them allows, it would
+/// count on no node. A prefix wider than the scope still counts for what both have in common.
+pub fn token_limit(g: &Grant, mandates: &[Mandate], now: i64) -> Result<Option<i64>, String> {
+    let time = |m: &Mandate| {
+        let days = m.scope.max_days.unwrap_or(MAX_PARTNER_TOKEN_DAYS);
+        (i64::from(days) * DAY).min(m.until as i64 - now)
     };
-    let right = |r: &String| !r.starts_with("admin.") && any(&|p| r.starts_with(p));
-    let prefix = |r: &String| any(&|p| r.starts_with(p) || p.starts_with(r.as_str()));
-    let group = |x: &String| mandates.iter().any(|m| m.scope.groups.contains(x));
-    (g.rights.iter().find(|r| !right(r)))
-        .or(g.prefixes.iter().find(|r| !prefix(r)))
-        .or(g.groups.iter().find(|x| !group(x)))
-        .map(String::as_str)
+    let longest = |name: &String, allows: &dyn Fn(&RootScope) -> bool| {
+        let fits = mandates.iter().filter(|m| allows(&m.scope));
+        fits.map(time).max().ok_or_else(|| name.clone())
+    };
+    let Some(mut limit) = mandates.iter().map(time).max() else {
+        return Ok(None);
+    };
+    for r in &g.rights {
+        let under = |p: &String| !r.starts_with("admin.") && r.starts_with(p.as_str());
+        limit = limit.min(longest(r, &|s| s.prefixes.iter().any(under))?);
+    }
+    for r in &g.prefixes {
+        let meets = |p: &String| r.starts_with(p.as_str()) || p.starts_with(r.as_str());
+        limit = limit.min(longest(r, &|s| s.prefixes.iter().any(meets))?);
+    }
+    for x in &g.groups {
+        limit = limit.min(longest(x, &|s| s.groups.contains(x))?);
+    }
+    Ok(Some(limit))
 }
 
-/// A new entry in the list of revocations: `entry` is the content of a `.rev` file, `until` the end of the
-/// mandate.
+/// The revocation of a partner as a whole: `entry` is the content of a `.rev` file, and `mandates` so many
+/// mandates in the list end with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RevokedMandate {
+pub struct RevokedPartner {
     pub seq: u64,
     pub entry: Vec<u8>,
     pub until: u64,
+    pub mandates: usize,
 }
 
-/// Revokes every mandate of a partner that is not over, those in the list and `also` (one whose list is
-/// lost), in the list of revocations of the root ([`revoke_logged`]). Returns what is new, nothing if all
-/// are revoked already, and `None` if there is no mandate of this partner.
+/// Ends everything a root has given a partner: revokes the partner as a whole ([`partner_revocation_id`], PLANUNG
+/// DK34) in the list of revocations of the root ([`revoke_logged`]), for as long as a mandate may hold. So it does
+/// not matter whether the list of mandates is complete. `None`: revoked already.
 pub fn revoke_partner(
     root: &Root,
     root_file: &Path,
     partner: &[u8],
-    also: Option<&Mandate>,
     now: i64,
-) -> Result<Option<Vec<RevokedMandate>>, IssueError> {
-    let mut all: Vec<Mandate> = also.cloned().into_iter().collect();
-    all.extend((read_mandate_log(&root.root_id, root_file)?.into_iter()).map(|(m, _)| m));
-    all.retain(|m| m.partner == partner && m.issuer == root.root_id && !mandate_over(m, now));
-    if all.is_empty() {
-        return Ok(None);
-    }
-    let mut out = Vec::new();
-    for m in &all {
-        match revoke_logged(root, root_file, &m.id, m.until) {
-            Err(e) if e.code == "already-revoked" => {}
-            r => {
-                let (seq, entry) = r?;
-                out.push(RevokedMandate {
-                    seq,
-                    entry,
-                    until: m.until,
-                });
-            }
+) -> Result<Option<RevokedPartner>, IssueError> {
+    let revoked = revoked_ids(root_file)?;
+    let mut list = read_mandate_log(&root.root_id, root_file)?;
+    list.retain(|(m, _)| m.partner == partner);
+    let longest = now.max(0) as u64 + MAX_MANDATE_DAYS * DAY as u64;
+    let until = list.iter().map(|(m, _)| m.until).fold(longest, u64::max) + DAY as u64;
+    list.retain(|(m, _)| !mandate_over(m, now) && !revoked.iter().any(|id| *id == m.id));
+    match revoke_logged(root, root_file, &partner_revocation_id(partner), until) {
+        Err(e) if e.code == "already-revoked" => Ok(None),
+        r => {
+            let (seq, entry) = r?;
+            Ok(Some(RevokedPartner {
+                seq,
+                entry,
+                until,
+                mandates: list.len(),
+            }))
         }
     }
-    Ok(Some(out))
+}
+
+/// Has this root revoked the partner as a whole ([`revoke_partner`])? Then no mandate for it counts any more, and
+/// a new one needs another root of the partner.
+pub fn partner_revoked(root_file: &Path, partner: &[u8]) -> Result<bool, IssueError> {
+    let id = partner_revocation_id(partner);
+    Ok(revoked_ids(root_file)?.iter().any(|x| *x == id))
 }

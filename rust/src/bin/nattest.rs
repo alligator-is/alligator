@@ -122,6 +122,7 @@ fn init(dir: &Path) {
             prefixes: vec!["node.relay.".into(), "admin.".into()],
             groups: vec![],
             expires: Some(expires),
+            mandate_from: vec![],
         };
         // tokens of an earlier init go (a repeated init in --debug would pile them up in HELLO)
         let _ = std::fs::remove_dir_all(held_dir(&d.join("node.json")));

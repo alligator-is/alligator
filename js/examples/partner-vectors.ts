@@ -1,5 +1,5 @@
 /**
- * Generates vectors/partner.json (SPEC 8.13, PLANUNG DK20 to DK25): what a node does with mandates:
+ * Generates vectors/partner.json (SPEC 8.13, PLANUNG DK20 to DK41): what a node does with mandates:
  * the form of a token that brings some along, and sequences of presenting, calling, revoking and
  * changing the trust in roots. Every expectation is written down here; the generator fails if the
  * TypeScript library decides otherwise.
@@ -8,14 +8,14 @@
  */
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { addRoot, addToken, authorize, createAuthorizer, peerGroups, removeRoot, revokeBy, setRootPqKey, setRootScope, tokenAdmits, type TokenBundle } from "../src/authorizer.ts";
-import { partnerRoots } from "../src/authorizer-partner.ts";
+import { addRoot, addToken, authorize, createAuthorizer, peerGroups, removeRoot, revokeBy, rootPqKeyOf, setRootPqKey, setRootScope, tokenAdmits, type TokenBundle } from "../src/authorizer.ts";
+import { checkedBundle, partnerRoots } from "../src/authorizer-partner.ts";
 import { toHex } from "../src/bytes.ts";
 import { encodeValue, type Value } from "../src/cbor.ts";
 import { parseAccess, type RootScope } from "../src/config.ts";
 import { createIdentity, type Profile } from "../src/identity.ts";
-import { type MandateScope, readMandate, signMandate } from "../src/mandate.ts";
-import { createRoot, inspectToken, issueToken, type Root } from "../src/roots.ts";
+import { type MandateScope, partnerRevocationId, readMandate, signMandate } from "../src/mandate.ts";
+import { createRoot, grantCode, inspectToken, issueTokenCode, type Root } from "../src/roots.ts";
 import { type BundleMandate, bundleFromValue, bundleValue } from "../src/token.ts";
 
 const out = process.argv[2] ?? "../spec/vectors/partner.json";
@@ -37,8 +37,11 @@ type Step =
 	| { scope: { root: string; scope: RootScope | null } }
 	| { addRoot: string }
 	| { removeRoot: string }
-	| { partners: string[]; at: number };
-type Plan = { name: string; profile: Profile; roots: string[]; keys?: Record<string, string>; steps: Step[] };
+	| { partners: string[]; at: number }
+	| { pqKeys: Record<string, boolean> }
+	| { kept: { peer: Peer; token: string }; expect: string };
+/** `hybrid`: a node of profile classic whose roots and partners are hybrid ones. */
+type Plan = { name: string; profile: Profile; hybrid?: true; roots: string[]; keys?: Record<string, string>; steps: Step[] };
 
 const tokens: Record<string, TokenBundle> = {};
 const rootIds: Record<string, string> = {};
@@ -55,12 +58,15 @@ async function make(profile: Profile) {
 		const m = signMandate(issuer, { partner: partner.rootId, scope: o.scope ?? scope, from: o.from ?? T0, until: o.until ?? T0 + 90 * DAY, nonce: nonce(n) }, { deterministic: true });
 		return { mandate: m, ...(issuer.mldsa ? { issuerPqKey: issuer.mldsa.publicKey } : {}) };
 	};
-	const token = async (name: string, by: Root, holder: Peer, expires: number | undefined, mandates: BundleMandate[] | undefined, grant: { rights?: string[]; prefixes?: string[]; groups?: string[] }) => {
-		const t = await issueToken(by, { holder: peers[holder], ...grant, ...(expires === undefined ? {} : { expires: new Date(expires * 1000) }) }, { deterministic: true });
+	const token = async (name: string, by: Root, holder: Peer, expires: number | undefined, mandates: BundleMandate[] | undefined, grant: { rights?: string[]; prefixes?: string[]; groups?: string[]; mandateFrom?: Uint8Array[]; more?: string }) => {
+		const { more, ...rights } = grant;
+		const code = grantCode({ holder: peers[holder], ...rights, ...(expires === undefined ? {} : { expires: new Date(expires * 1000) }) });
+		const t = await issueTokenCode(by, more ? `${code}\n${more}` : code, { deterministic: true });
 		tokens[x + name] = { ...t, ...(mandates ? { mandates } : {}) };
 		ids[x + name] = toHex((await inspectToken(t.token, by.rootId)).blocks[0]!.revocationId);
 	};
 	const idOf = (name: string, m: BundleMandate) => (ids[x + name] = toHex(readMandate(m.mandate)!.id));
+	ids[`${x}everything of partner`] = toHex(partnerRevocationId(r.partner.rootId));
 	return { r, mandate, token, idOf };
 }
 
@@ -89,7 +95,14 @@ await c.token("passed on by the partner", c.r.other, "alice", T0 + 20 * DAY, [m1
 	await c.token("mandate with a broken signature", c.r.partner, "alice", T0 + 20 * DAY, [{ mandate: forged }], all);
 	await c.token("a broken and a good mandate", c.r.partner, "alice", T0 + 20 * DAY, [{ mandate: forged }, { mandate: Uint8Array.of(1) }, m1], all);
 }
-for (let i = 0; i < 5; i++) await c.token(`mandate ${i + 1} of 5`, c.r.partner, "alice", T0 + 20 * DAY, [c.mandate(c.r.own, c.r.partner, 20 + i, { scope: { prefixes: [`p${i + 1}.`], groups: [], maxDays: 30 } })], all);
+for (let i = 0; i < 5; i++) await c.token(`mandate ${i + 1} of 5`, c.r.partner, "alice", T0 + 20 * DAY, [c.mandate(c.r.own, c.r.partner, 20 + i, { scope: { prefixes: [`p${i + 1}.`], groups: [], maxDays: 30 }, until: T0 + (80 + i) * DAY })], all);
+const later = c.mandate(c.r.own, c.r.partner, 8, { from: T0 + 85 * DAY, until: T0 + 170 * DAY });
+await c.token("bound", c.r.partner, "alice", T0 + 20 * DAY, [m1], { ...all, mandateFrom: [c.r.own.rootId] });
+await c.token("bound, for longer", c.r.partner, "alice", T0 + 100 * DAY, [later], { ...all, mandateFrom: [c.r.own.rootId] });
+await c.token("bound to another issuer", c.r.partner, "alice", T0 + 20 * DAY, [m1], { ...all, mandateFrom: [c.r.other.rootId] });
+await c.token("bound to one of two", c.r.partner, "alice", T0 + 20 * DAY, [m1], { ...all, mandateFrom: [c.r.other.rootId, c.r.own.rootId] });
+await c.token("bound twice, to different ones", c.r.partner, "alice", T0 + 20 * DAY, [m1], { ...all, mandateFrom: [c.r.own.rootId], more: `check if mandate(hex:${toHex(c.r.other.rootId)});` });
+await c.token("a time of its own", c.r.partner, "alice", T0 + 20 * DAY, [m1], { ...all, more: "time(2027-01-11T00:00:00Z);" });
 await c.token("own", c.r.own, "alice", T0 + 20 * DAY, undefined, { rights: ["base.read"] });
 await c.token("limited", c.r.limited, "bob", T0 + 20 * DAY, undefined, { prefixes: ["news."] });
 
@@ -100,6 +113,10 @@ await p.token("all", p.r.partner, "alice", T0 + 20 * DAY, [q1], all);
 await p.token("without the key of the issuer", p.r.partner, "alice", T0 + 20 * DAY, [{ mandate: q1.mandate }], all);
 await p.token("without mandate", p.r.partner, "bob", T0 + 20 * DAY, undefined, all);
 await p.token("with a foreign key", p.r.partner, "alice", T0 + 20 * DAY, [{ mandate: q1.mandate, issuerPqKey: p.r.partner.mldsa!.publicKey }], all);
+await p.token("own", p.r.own, "alice", T0 + 20 * DAY, undefined, { rights: ["base.read"] });
+await p.token("own, with a foreign key", p.r.own, "alice", T0 + 20 * DAY, undefined, { rights: ["base.read"] });
+tokens["pq own, with a foreign key"]!.rootPqKey = p.r.partner.mldsa!.publicKey;
+await p.token("bound", p.r.partner, "alice", T0 + 20 * DAY, [q1], { ...all, mandateFrom: [p.r.own.rootId] });
 
 const T1 = T0 + 10 * DAY;
 const present = (peer: Peer, token: string, expect = "ok", at = T1): Step => ({ present: { peer, token }, at, expect });
@@ -107,6 +124,7 @@ const call = (peer: Peer, method: string, expect: boolean, at = T1): Step => ({ 
 const allowed = ["shop.buy", "chat.send", "wiki.read"];
 const denied = ["base.read", "stock.list", "admin.status", "admin.roots.add", "admin.config.set", "node.load.get", "$lookup"];
 
+const hexOf = (t: TokenBundle) => toHex(encodeValue(bundleValue(t)));
 const plans: Plan[] = [
 	{
 		name: "a partner gets the scope of the mandate and nothing more",
@@ -206,14 +224,118 @@ const plans: Plan[] = [
 		],
 	},
 	{
-		name: "at most four mandates of a partner",
+		name: "at most four mandates of a partner: the one that ends first makes room",
 		profile: "classic",
 		roots: ["own"],
 		steps: [
 			...[1, 2, 3, 4].map((i) => present("alice", `mandate ${i} of 5`)),
+			call("alice", "p1.x", true),
 			present("alice", "mandate 5 of 5"),
-			call("alice", "p4.x", true),
-			call("alice", "p5.x", false),
+			...[1, 2, 3, 4, 5].map((i) => call("alice", `p${i}.x`, i > 1)),
+		],
+	},
+	{
+		name: "at most four mandates of a partner: in another order the same four",
+		profile: "classic",
+		roots: ["own"],
+		steps: [
+			...[5, 3, 1, 4, 2].map((i) => present("alice", `mandate ${i} of 5`)),
+			...[1, 2, 3, 4, 5].map((i) => call("alice", `p${i}.x`, i > 1)),
+			present("alice", "mandate 1 of 5", "duplicate"),
+		],
+	},
+	{
+		name: "a token that is bound to a mandate counts only under it",
+		profile: "classic",
+		roots: ["own"],
+		steps: [
+			present("alice", "bound to another issuer", "mandate"),
+			present("alice", "bound twice, to different ones", "mandate"),
+			{ partners: [], at: T1 },
+			present("alice", "bound"),
+			call("alice", "shop.buy", true),
+			call("alice", "chat.send", true),
+			call("alice", "base.read", false),
+			{ groups: "alice", at: T1, expect: ["org:partner"] },
+			{ admits: "alice", at: T1, expect: true },
+			present("alice", "bound to one of two"),
+			// it goes on with the next mandate of the same issuer
+			present("alice", "bound, for longer", "ok", T0 + 86 * DAY),
+			call("alice", "shop.buy", true, T0 + 95 * DAY),
+		],
+	},
+	{
+		name: "a token that is bound to a mandate counts for nothing where its root is trusted",
+		profile: "classic",
+		roots: ["partner"],
+		steps: [
+			present("alice", "bound", "mandate"),
+			present("alice", "bound to one of two", "mandate"),
+			call("alice", "shop.buy", false),
+			{ groups: "alice", at: T1, expect: [] },
+			{ admits: "alice", at: T1, expect: false },
+			present("alice", "all"), // one that is not bound counts there for all it names
+			call("alice", "base.read", true),
+		],
+	},
+	{
+		name: "a token that is bound to a mandate ends when its root becomes a trusted one",
+		profile: "classic",
+		roots: ["own"],
+		steps: [
+			present("alice", "bound"),
+			call("alice", "shop.buy", true),
+			{ addRoot: "partner" },
+			call("alice", "shop.buy", false),
+			{ admits: "alice", at: T1, expect: false },
+			{ removeRoot: "partner" },
+			call("alice", "shop.buy", false), // with the root its tokens went
+		],
+	},
+	{
+		name: "a time of its own does not make a token hold for longer",
+		profile: "classic",
+		roots: ["own"],
+		steps: [
+			present("alice", "a time of its own"),
+			call("alice", "shop.buy", true, T0 + 20 * DAY - 1),
+			call("alice", "shop.buy", false, T0 + 20 * DAY),
+			call("alice", "chat.send", false, T0 + 20 * DAY),
+			{ groups: "alice", at: T0 + 20 * DAY, expect: [] },
+			{ admits: "alice", at: T0 + 20 * DAY, expect: false },
+		],
+	},
+	{
+		name: "revoked: everything a partner has been given",
+		profile: "classic",
+		roots: ["own"],
+		steps: [
+			present("alice", "all"),
+			{ revoke: { root: "partner", ids: ["everything of partner"] } },
+			{ revoke: { root: "other", ids: ["everything of partner"] } },
+			call("alice", "shop.buy", true),
+			{ revoke: { root: "own", ids: ["everything of partner"] } },
+			call("alice", "shop.buy", false),
+			{ groups: "alice", at: T1, expect: [] },
+			{ admits: "alice", at: T1, expect: false },
+			{ partners: [], at: T1 },
+			present("alice", "both", "mandate"), // a mandate this node has not seen before
+			present("alice", "until after the mandate, with a new one", "mandate", T0 + 95 * DAY), // and one signed later
+			present("alice", "own"),
+			{ addRoot: "partner" }, // what the operator writes into roots is no mandate
+			present("alice", "all"),
+			call("alice", "wiki.read", true),
+		],
+	},
+	{
+		name: "stored is only what has been checked",
+		profile: "classic",
+		roots: ["own"],
+		steps: [
+			present("alice", "a broken and a good mandate"),
+			{ kept: { peer: "alice", token: "a broken and a good mandate" }, expect: hexOf({ ...tokens["a broken and a good mandate"]!, mandates: [m1] }) },
+			present("alice", "own"),
+			{ kept: { peer: "alice", token: "own" }, expect: hexOf(tokens.own!) },
 		],
 	},
 	{
@@ -327,6 +449,31 @@ const plans: Plan[] = [
 		],
 	},
 	{
+		name: "a classic node with hybrid roots learns their keys, for what they revoke",
+		profile: "classic",
+		hybrid: true,
+		roots: ["own"],
+		steps: [
+			{ pqKeys: { own: false, partner: false } },
+			present("alice", "own, with a foreign key"),
+			{ pqKeys: { own: false, partner: false } },
+			{ kept: { peer: "alice", token: "own, with a foreign key" }, expect: hexOf({ token: tokens["pq own, with a foreign key"]!.token, seal: tokens["pq own, with a foreign key"]!.seal! }) },
+			present("alice", "own"),
+			{ kept: { peer: "alice", token: "own" }, expect: hexOf(tokens["pq own"]!) },
+			{ pqKeys: { own: true, partner: false } },
+			present("alice", "all"),
+			{ pqKeys: { own: true, partner: true } },
+			call("alice", "shop.buy", true),
+			call("alice", "base.read", true),
+		],
+	},
+	{
+		name: "profile pq: a token that is bound to a mandate",
+		profile: "pq",
+		roots: ["own"],
+		steps: [present("alice", "own, with a foreign key", "seal"), present("alice", "bound"), call("alice", "shop.buy", true), { pqKeys: { own: true, partner: true } }],
+	},
+	{
 		name: "profile pq: the key of the issuer is known",
 		profile: "pq",
 		roots: ["own"],
@@ -337,7 +484,7 @@ const plans: Plan[] = [
 
 const scenarios = [];
 for (const plan of plans) {
-	const x = plan.profile === "pq" ? "pq " : "";
+	const x = plan.profile === "pq" || plan.hybrid ? "pq " : "";
 	const root = (n: string) => Uint8Array.from(Buffer.from(rootIds[x + n]!, "hex"));
 	const az = await createAuthorizer({ profile: plan.profile, node: NODE, roots: plan.roots.map(root), access: parseAccess(ACCESS), limits });
 	for (const [n, k] of Object.entries(plan.keys ?? {})) assert.ok(setRootPqKey(az, root(n), Uint8Array.from(Buffer.from(k, "hex"))));
@@ -350,6 +497,8 @@ for (const plan of plans) {
 		else if ("partners" in s) assert.deepEqual(partnerRoots(az, s.at * 1000).map((r) => toHex(r.rootId)), s.partners.map((n) => toHex(root(n))), where);
 		else if ("revoke" in s) revokeBy(az, s.revoke.ids.map((n) => ({ rootId: root(s.revoke.root), revocationId: Uint8Array.from(Buffer.from(ids[x + n]!, "hex")) })));
 		else if ("scope" in s) assert.ok(setRootScope(az, root(s.scope.root), s.scope.scope), where);
+		else if ("pqKeys" in s) for (const [n, known] of Object.entries(s.pqKeys)) assert.equal(rootPqKeyOf(az, root(n)) !== undefined, known, where);
+		else if ("kept" in s) assert.equal(hexOf(checkedBundle(az, peers[s.kept.peer], tokens[x + s.kept.token]!)), s.expect, where);
 		else if ("addRoot" in s) assert.ok(addRoot(az, root(s.addRoot)), where);
 		else removeRoot(az, root(s.removeRoot));
 		return s;
@@ -358,22 +507,28 @@ for (const plan of plans) {
 }
 
 // The form of the answer to `$token`, `alt1…` and the files: with the mandates at the end
-const [a, b, d] = [Uint8Array.of(1, 2), Uint8Array.of(3), Uint8Array.of(4, 5, 6)];
+const [a, b, d] = [Uint8Array.of(1, 2), new Uint8Array(3309).fill(3), new Uint8Array(1952).fill(4)]; // token or mandate, seal, key
+const largest = new Uint8Array(16 * 1024).fill(5);
 const forms: { name: string; value: Value; ok: boolean }[] = [
 	{ name: "token", value: [a], ok: true },
 	{ name: "token, seal, key", value: [a, b, d], ok: true },
-	{ name: "token, mandate", value: [a, [[b]]], ok: true },
-	{ name: "token, seal, mandate with key", value: [a, b, [[d, a]]], ok: true },
-	{ name: "token, seal, key, 4 mandates", value: [a, b, d, [[a], [b], [d], [a, b]]], ok: true },
-	{ name: "5 mandates", value: [a, [[a], [b], [d], [a, b], [b]]], ok: false },
+	{ name: "token, mandate", value: [a, [[a]]], ok: true },
+	{ name: "token, seal, mandate with key", value: [a, b, [[a, d]]], ok: true },
+	{ name: "token, seal, key, 4 mandates", value: [a, b, d, [[a], [a], [a], [a, d]]], ok: true },
+	{ name: "a mandate of 16 KiB", value: [a, [[largest]]], ok: true },
+	{ name: "a mandate of more than 16 KiB", value: [a, [[Uint8Array.of(...largest, 5)]]], ok: false },
+	{ name: "a seal of another size", value: [a, b.subarray(1)], ok: false },
+	{ name: "a key of another size", value: [a, b, d.subarray(1)], ok: false },
+	{ name: "a key of the issuer of another size", value: [a, [[a, d.subarray(1)]]], ok: false },
+	{ name: "5 mandates", value: [a, [[a], [a], [a], [a, d], [a]]], ok: false },
 	{ name: "empty list of mandates", value: [a, []], ok: false },
 	{ name: "empty mandate", value: [a, [[]]], ok: false },
-	{ name: "mandate with 3 parts", value: [a, [[a, b, d]]], ok: false },
-	{ name: "mandate as bytes", value: [a, [b]], ok: false },
-	{ name: "mandates before the seal", value: [a, [[b]], d], ok: false },
-	{ name: "two lists", value: [a, [[b]], [[b]]], ok: false },
+	{ name: "mandate with 3 parts", value: [a, [[a, d, d]]], ok: false },
+	{ name: "mandate as bytes", value: [a, [a]], ok: false },
+	{ name: "mandates before the seal", value: [a, [[a]], b], ok: false },
+	{ name: "two lists", value: [a, [[a]], [[a]]], ok: false },
 	{ name: "4 parts without a list", value: [a, b, d, a], ok: false },
-	{ name: "only mandates", value: [[[b]]], ok: false },
+	{ name: "only mandates", value: [[[a]]], ok: false },
 	{ name: "text", value: [a, "x"], ok: false },
 	{ name: "nothing", value: [], ok: false },
 ];
@@ -384,7 +539,7 @@ for (const f of forms) {
 }
 
 const doc = {
-	comment: "SPEC 8.13: mandates in a node. Generated with js/examples/partner-vectors.ts. tokens: CBOR of the answer to $token; ids: revocation IDs of the tokens and IDs of the mandates; at: Unix seconds. In scenarios of profile pq the names of tokens, roots and ids have the prefix \"pq \".",
+	comment: "SPEC 8.13: mandates in a node. Generated with js/examples/partner-vectors.ts. tokens: CBOR of the answer to $token; ids: revocation IDs of the tokens and IDs of the mandates; at: Unix seconds; kept: what the node stores of a token. In scenarios of profile pq and in those with hybrid the names of tokens, roots and ids have the prefix \"pq \".",
 	node: toHex(NODE),
 	peers: Object.fromEntries(Object.entries(peers).map(([k, v]) => [k, toHex(v)])),
 	access: ACCESS,

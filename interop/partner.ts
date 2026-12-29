@@ -5,7 +5,7 @@
  * profiles:
  *
  * - Without a mandate the token counts for nothing: the node closes.
- * - With one that covers `echo`, echo is allowed and callback is not, although the token gives everything.
+ * - With one that covers `echo`, to whose issuer the token is bound, echo is allowed and callback is not, although the token gives everything.
  * - The partner revokes a token of its own, and the node learns it from the caller, whose list it asks for
  *   only because of the mandate: echo is forbidden.
  *
@@ -99,7 +99,7 @@ async function check(profile: "classic" | "pq", server: Lang): Promise<Row[]> {
 	const base = ["--connect", s.addr, "--remote", s.peerId, "--profile", profile];
 	const callers = await Promise.all(
 		langs.map(async (client, i) => {
-			const token = await issueToken(partner, { holder, prefixes: [""], expires: new Date((now + (i + 1) * DAY) * 1000) });
+			const token = await issueToken(partner, { holder, prefixes: [""], expires: new Date((now + (i + 1) * DAY) * 1000), mandateFrom: [own.rootId] });
 			const { revocationId } = (await inspectToken(token.token, partner.rootId)).blocks[0]!;
 			const errors: string[] = [];
 			const expect = async (what: string, want: RegExp, args: string[]) => {

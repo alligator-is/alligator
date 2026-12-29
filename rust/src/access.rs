@@ -12,6 +12,7 @@ use crate::authorizer::{
     Authorizer, BundleMandate, MAX_BUNDLE_MANDATES, TokenBundle, remove_peer, token_ref,
 };
 use crate::cbor::{Value, decode_value, encode_value};
+use crate::mandate::MAX_MANDATE_SIZE;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -64,7 +65,12 @@ pub fn bundle_value(b: &TokenBundle) -> Value {
     Value::Array(v)
 }
 
-/// Reads the reply of `$token`; `None` if it does not fit.
+/// Size of a seal and of an ML-DSA-65 key (8.11).
+const SEAL_SIZE: usize = 3309;
+const PQ_KEY_SIZE: usize = 1952;
+
+/// Reads the reply of `$token`; `None` if it does not fit. Seal and keys have a fixed size, so nobody can hide a
+/// large file behind a token (PLANUNG DK37).
 pub fn bundle_from_value(v: &Value) -> Option<TokenBundle> {
     let Value::Array(a) = v else { return None };
     let (parts, mandates) = match a.as_slice() {
@@ -75,13 +81,14 @@ pub fn bundle_from_value(v: &Value) -> Option<TokenBundle> {
     };
     let one = |m: &Value| {
         let Value::Array(m) = m else { return None };
-        let mut it = byte_strings(m, 2)?.into_iter();
+        let mut it = byte_strings(m, &[PQ_KEY_SIZE])?.into_iter();
+        let fits = |m: &Vec<u8>| m.len() <= MAX_MANDATE_SIZE;
         Some(BundleMandate {
-            mandate: it.next()?,
+            mandate: it.next().filter(fits)?,
             issuer_pq_key: it.next(),
         })
     };
-    let mut it = byte_strings(parts, 3)?.into_iter();
+    let mut it = byte_strings(parts, &[SEAL_SIZE, PQ_KEY_SIZE])?.into_iter();
     Some(TokenBundle {
         token: it.next()?,
         seal: it.next(),
@@ -90,14 +97,14 @@ pub fn bundle_from_value(v: &Value) -> Option<TokenBundle> {
     })
 }
 
-/// 1 to `most` byte strings.
-fn byte_strings(a: &[Value], most: usize) -> Option<Vec<Vec<u8>>> {
-    let one = |v: &Value| match v {
-        Value::Bytes(b) => Some(b.clone()),
+/// A byte string and after it at most these, each with its size.
+fn byte_strings(a: &[Value], sizes: &[usize]) -> Option<Vec<Vec<u8>>> {
+    let one = |(i, v): (usize, &Value)| match v {
+        Value::Bytes(b) if i == 0 || b.len() == sizes[i - 1] => Some(b.clone()),
         _ => None,
     };
-    let fits = (1..=most).contains(&a.len());
-    fits.then(|| a.iter().map(one).collect())?
+    let fits = (1..=sizes.len() + 1).contains(&a.len());
+    fits.then(|| a.iter().enumerate().map(one).collect())?
 }
 
 fn is_ref_file(name: &str) -> bool {

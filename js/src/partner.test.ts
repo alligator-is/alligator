@@ -1,4 +1,4 @@
-/** Mandates in a node (SPEC 8.13, PLANUNG DK20 to DK25): the vectors, and over a connection. */
+/** Mandates in a node (SPEC 8.13, PLANUNG DK20 to DK41): the vectors, and over a connection. */
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { type Access, createAccess, createTokenStore, storeGet, storePut, tokenRefsOf } from "./access.ts";
 import { auditEntries, createAuditLog } from "./audit.ts";
-import { addRoot, addToken, authorize, createAuthorizer, peerGroups, removeRoot, revokeBy, setRootPqKey, setRootScope, tokenAdmits, type TokenBundle } from "./authorizer.ts";
-import { partnerRoots } from "./authorizer-partner.ts";
+import { addRoot, addToken, authorize, createAuthorizer, peerGroups, removeRoot, revokeBy, rootPqKeyOf, setRootPqKey, setRootScope, tokenAdmits, type TokenBundle } from "./authorizer.ts";
+import { checkedBundle, partnerRoots } from "./authorizer-partner.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { parseAccess, type RootScope } from "./config.ts";
@@ -32,6 +32,8 @@ type Step = {
 	scope?: { root: string; scope: RootScope | null };
 	addRoot?: string;
 	removeRoot?: string;
+	pqKeys?: Record<string, boolean>;
+	kept?: { peer: string; token: string };
 	roots?: string[];
 	at: number;
 	expect: unknown;
@@ -45,7 +47,7 @@ type V = {
 	ids: Record<string, string>;
 	tokens: Record<string, string>;
 	forms: { name: string; value: string; ok: boolean }[];
-	scenarios: { name: string; profile: Profile; roots: string[]; keys?: Record<string, string>; steps: Step[] }[];
+	scenarios: { name: string; profile: Profile; hybrid?: true; roots: string[]; keys?: Record<string, string>; steps: Step[] }[];
 };
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/partner.json", import.meta.url), "utf8")) as V;
 
@@ -64,7 +66,7 @@ test("partner: a token brings its mandates along, also as text", () => {
 
 for (const sc of v.scenarios) {
 	test(`partner: ${sc.name}`, async () => {
-		const x = sc.profile === "pq" ? "pq " : "";
+		const x = sc.profile === "pq" || sc.hybrid ? "pq " : "";
 		const root = (n: string) => fromHex(v.roots[x + n]!);
 		const peer = (n: string) => fromHex(v.peers[n]!);
 		const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: sc.roots.map(root), access: parseAccess(v.access), limits: v.limits });
@@ -78,6 +80,8 @@ for (const sc of v.scenarios) {
 			else if (s.partners) assert.deepEqual(partnerRoots(az, s.at * 1000).map((r) => toHex(r.rootId)), s.partners.map((n) => toHex(root(n))), where);
 			else if (s.revoke) revokeBy(az, s.revoke.ids.map((n) => ({ rootId: root(s.revoke!.root), revocationId: fromHex(v.ids[x + n]!) })));
 			else if (s.scope) assert.ok(setRootScope(az, root(s.scope.root), s.scope.scope), where);
+			else if (s.pqKeys) for (const [n, known] of Object.entries(s.pqKeys)) assert.equal(rootPqKeyOf(az, root(n)) !== undefined, known, where);
+			else if (s.kept) assert.equal(toHex(encodeValue(bundleValue(checkedBundle(az, peer(s.kept.peer), bundleFromValue(decodeValue(fromHex(v.tokens[x + s.kept.token]!)))!)))), s.expect, where);
 			else if (s.addRoot) assert.ok(addRoot(az, root(s.addRoot)), where);
 			else if (s.removeRoot) removeRoot(az, root(s.removeRoot));
 			else assert.fail(where);

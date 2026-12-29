@@ -439,13 +439,19 @@ fn partner_list(root: String) -> Result<String, AppError> {
 async fn partner_allow(
     window: tauri::WebviewWindow,
     keys: State<'_, Arc<Keys>>,
-    mut input: PartnerInput,
+    input: PartnerInput,
 ) -> Result<String, AppError> {
-    let what = partner::allow_text(&mut input)?;
-    if !asked(&window, Question::Partner, &what).await {
+    let ask = partner::ask_partner(input)?;
+    let q = if ask.of_node {
+        Question::PartnerNode
+    } else {
+        Question::Partner
+    };
+    let text = partner::ask_text(&ask, &tray::language(window.app_handle()));
+    if !asked(&window, q, &text).await {
         return Err(admin::app_error("partnerRefused", &[]));
     }
-    blocking(&keys, move |k| partner::partner_allow(k, &input)).await
+    blocking(&keys, move |k| partner::partner_allow(k, &ask)).await
 }
 
 #[tauri::command]

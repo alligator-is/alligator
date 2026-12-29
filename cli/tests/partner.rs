@@ -12,9 +12,9 @@ use alligator::authorizer::{
     new_authorizer, revoke_by,
 };
 use alligator::identity::{Profile, create_identity, peer_id_text};
-use alligator::mandate::{parse_mandate_text, read_mandate};
+use alligator::mandate::{parse_mandate_text, partner_revocation_id, read_mandate};
 use alligator::revocations::parse_revocation_payload;
-use alligator::roots::{parse_root_id_text, parse_token_text};
+use alligator::roots::{parse_root_id_text, parse_token_text, root_id_text};
 use alligator::{Value, decode_value};
 
 struct Dir(PathBuf);
@@ -216,15 +216,19 @@ fn from_mandate_to_revocation(profile: Profile) {
     );
     let partner_id = text_of(&partner.join("root.root.id"));
     let out = ok(&own, &["partner", "revoke", partner_id.trim()]);
-    assert!(out.contains("mandates revoked: 2"), "{out}");
-    let n = mandate(&own.join("n.mandate"));
-    let files = ["revocation-1.rev", "revocation-2.rev"].map(|f| revoked(&own.join(f)));
-    assert_eq!(files, [(m.id.to_vec(), m.until), (n.id.to_vec(), n.until)]);
+    assert!(
+        out.contains("(in the list: 2)") && out.contains("needs a new root"),
+        "{out}"
+    );
+    let (id, until) = revoked(&own.join("revocation-1.rev"));
+    assert_eq!(id, partner_revocation_id(&root_id(&partner)));
+    // as long as any mandate signed until now may hold
+    assert!(until > m.from + 365 * 86_400 && !own.join("revocation-2.rev").exists());
     revoke_by(
         &mut az,
         &[RevokedBy {
             root_id: root_id(&own),
-            revocation_id: m.id.to_vec(),
+            revocation_id: id,
         }],
     );
     assert!(!may(&mut az, &holder, "shop.list"));
@@ -234,6 +238,12 @@ fn from_mandate_to_revocation(profile: Profile) {
         &own,
         &["partner", "revoke", partner_id.trim()],
         "already revoked",
+    );
+    // no node would accept a new one
+    fails(
+        &own,
+        &[&allow[..], &scope, &["--out", "o.mandate"]].concat(),
+        "needs a new root",
     );
 }
 
@@ -301,7 +311,7 @@ fn what_no_mandate_allows() {
 
 #[test]
 fn time_for_a_new_one_and_a_lost_list() {
-    let (_d, own, _partner) = two(Profile::Classic);
+    let (_d, own, partner) = two(Profile::Classic);
     let allow = |days: &'static str, out: &'static str| {
         let args = [
             "partner",
@@ -319,9 +329,9 @@ fn time_for_a_new_one_and_a_lost_list() {
     let listed = ok(&own, &["partner", "ls"]);
     assert!(!listed.contains("issue a new one now"), "{listed}");
     for f in ["c.mandate", "d.mandate"] {
-        assert!(!allow("90", f).contains("A node keeps at most"));
+        assert!(!allow("90", f).contains("A node keeps only"));
     }
-    assert!(allow("90", "e.mandate").contains("5 valid mandates. A node keeps at most 4"));
+    assert!(allow("90", "e.mandate").contains("5 valid mandates. A node keeps only the 4"));
     // an existing file stays as it is
     let b = text_of(&own.join("b.mandate"));
     let args = [
@@ -336,20 +346,96 @@ fn time_for_a_new_one_and_a_lost_list() {
     assert_eq!(run(&own, &args).0, 1);
     assert_eq!(text_of(&own.join("b.mandate")), b);
 
-    // without the list the file with the mandate still ends it
+    // without the list everything ends as well, by the root ID or by a file with a mandate
     std::fs::remove_file(own.join("root.root.mandates")).unwrap();
-    let id = text_of(&own.join("../partner/root.root.id"));
-    fails(
-        &own,
-        &["partner", "revoke", id.trim()],
-        "no mandate for this partner",
-    );
     let out = ok(&own, &["partner", "revoke", "b.mandate"]);
-    assert!(out.contains("mandates revoked: 1"), "{out}");
+    assert!(out.contains("(in the list: 0)"), "{out}");
+    let id = root_id(&partner);
     assert_eq!(
         revoked(&own.join("revocation-1.rev")).0,
-        mandate(&own.join("b.mandate")).id
+        partner_revocation_id(&id)
     );
+    fails(
+        &own,
+        &["partner", "revoke", &root_id_text(&id)],
+        "already revoked",
+    );
+}
+
+/// A root ID is taken as what it is, although there is a file of this name with another one (DK43).
+#[test]
+fn a_file_with_the_name_of_a_root_id() {
+    let (_d, own, partner) = two(Profile::Classic);
+    ok(
+        &partner,
+        &["root", "init", "--classic", "--file", "other.root"],
+    );
+    let id = root_id_text(&root_id(&partner));
+    std::fs::copy(partner.join("other.root.id"), own.join(&id)).unwrap();
+    let args = [
+        "partner",
+        "allow",
+        &id,
+        "--prefix",
+        "shop.",
+        "--out",
+        "m.mandate",
+    ];
+    ok(&own, &args);
+    assert_eq!(mandate(&own.join("m.mandate")).partner, root_id(&partner));
+}
+
+/// Names of an issuer mean something else at the own nodes: a token issued with a mandate does not count
+/// there, and may not even come in (DK33).
+#[test]
+fn a_token_with_a_mandate_counts_only_for_its_issuer() {
+    let (_d, own, partner) = two(Profile::Classic);
+    let allow = |prefix: &str, days: &str, out: &str| {
+        let id = "../partner/root.root.id";
+        let args = [
+            "partner",
+            "allow",
+            id,
+            "--prefix",
+            prefix,
+            "--max-days",
+            days,
+            "--out",
+            out,
+        ];
+        ok(&own, &args)
+    };
+    allow("shop.", "30", "a.mandate");
+    allow("stock.", "7", "b.mandate");
+    let who = create_identity(&[1; 32], Profile::Classic).unwrap().peer_id;
+    let who = peer_id_text(&who);
+    let issue = |more: &[&str]| {
+        let args = [
+            "token",
+            "issue",
+            &who,
+            "--mandate",
+            "../own/a.mandate",
+            "--mandate",
+            "../own/b.mandate",
+            "--out",
+            "t.token",
+        ];
+        run(&partner, &[&args[..], more].concat())
+    };
+    // one mandate has to allow both the right and how long it holds
+    let (code, out) = issue(&["--prefix", "stock.", "--expires", "20d"]);
+    assert!(code == 1 && out.contains("at most"), "{code} {out}");
+    let (code, out) = issue(&["--prefix", "shop.", "--expires", "20d"]);
+    assert!(code == 0 && out.contains("not at your own"), "{code} {out}");
+    let t = parse_token_text(&text_of(&partner.join("t.token"))).unwrap();
+    let holder = peer(Profile::Classic, 1);
+    let mut theirs = node(&own, Profile::Classic);
+    assert_eq!(add_token(&mut theirs, &holder, &t), AddResult::Ok);
+    assert!(may(&mut theirs, &holder, "shop.list"));
+    let mut mine = node(&partner, Profile::Classic);
+    assert_eq!(add_token(&mut mine, &holder, &t), AddResult::Mandate);
+    assert!(!may(&mut mine, &holder, "shop.list"));
 }
 
 #[test]
@@ -400,4 +486,25 @@ fn revoked_in_the_folder_of_a_node() {
             .join(hex::encode(root_id(&own)))
             .is_file()
     );
+}
+
+/// What a hybrid root revokes can be checked only with its ML-DSA key: a node of profile `classic` says that it
+/// is missing (DK40). Revoking in its folder brings it.
+#[test]
+fn a_classic_node_without_the_key_of_a_hybrid_root() {
+    let (_d, own, partner) = two(Profile::Pq);
+    let init = ["node", "init", "--root", "root.root.id"];
+    for profile in ["classic", "pq"] {
+        ok(
+            &own,
+            &[&init[..], &["--profile", profile, "--dir", profile]].concat(),
+        );
+    }
+    let missing = "its ML-DSA key is missing";
+    assert!(ok(&own, &["node", "check", "classic/node.json"]).contains(missing));
+    // here the first token brings it, without it none counts
+    assert!(!ok(&own, &["node", "check", "pq/node.json"]).contains(missing));
+    let id = root_id_text(&root_id(&partner));
+    ok(&own, &["partner", "revoke", &id, "--node", "classic"]);
+    assert!(!ok(&own, &["node", "check", "classic/node.json"]).contains(missing));
 }

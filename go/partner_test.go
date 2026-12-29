@@ -1,6 +1,6 @@
 package alligator
 
-// Mandates in a node (SPEC 8.13, PLANUNG DK20 to DK26): the vectors, and over a connection. Same as
+// Mandates in a node (SPEC 8.13, PLANUNG DK20 to DK41): the vectors, and over a connection. Same as
 // js/src/partner.test.ts.
 
 import (
@@ -31,11 +31,13 @@ type partnerStep struct {
 		Root  string
 		Scope *RootScope
 	} `json:"scope"`
-	AddRoot    string          `json:"addRoot"`
-	RemoveRoot string          `json:"removeRoot"`
-	Roots      []string        `json:"roots"`
-	At         int64           `json:"at"`
-	Expect     json.RawMessage `json:"expect"`
+	AddRoot    string                        `json:"addRoot"`
+	RemoveRoot string                        `json:"removeRoot"`
+	PQKeys     map[string]bool               `json:"pqKeys"`
+	Kept       *struct{ Peer, Token string } `json:"kept"`
+	Roots      []string                      `json:"roots"`
+	At         int64                         `json:"at"`
+	Expect     json.RawMessage               `json:"expect"`
 }
 
 type partnerVectors struct {
@@ -53,6 +55,7 @@ type partnerVectors struct {
 	Scenarios []struct {
 		Name    string            `json:"name"`
 		Profile string            `json:"profile"`
+		Hybrid  bool              `json:"hybrid"`
 		Roots   []string          `json:"roots"`
 		Keys    map[string]string `json:"keys"`
 		Steps   []partnerStep     `json:"steps"`
@@ -104,6 +107,8 @@ func TestPartnerVectors(t *testing.T) {
 			x, profile := "", ProfileClassic
 			if sc.Profile == "pq" {
 				x, profile = "pq ", ProfilePQ
+			} else if sc.Hybrid {
+				x = "pq "
 			}
 			root := func(n string) []byte { return unhexT(t, v.Roots[x+n]) }
 			roots := func(names []string) [][]byte {
@@ -141,7 +146,7 @@ func TestPartnerVectors(t *testing.T) {
 					got = tokenAdmits(az, peer(s.Admits), now)
 				case s.Partners != nil:
 					ids := []string{}
-					for _, r := range partnerRoots(az, now) {
+					for _, r := range partnersNow(az, now) {
 						ids = append(ids, hex.EncodeToString(r.RootID))
 					}
 					want := []string{}
@@ -167,6 +172,20 @@ func TestPartnerVectors(t *testing.T) {
 						t.Fatal("root", i+1)
 					}
 					continue
+				case s.PQKeys != nil:
+					for n, known := range s.PQKeys {
+						if (RootPQKeyOf(az, root(n)) != nil) != known {
+							t.Errorf("step %d: key of %s, expected %v", i+1, n, known)
+						}
+					}
+					continue
+				case s.Kept != nil:
+					b, ok := bundleOf(t, v.Tokens[x+s.Kept.Token])
+					if !ok {
+						t.Fatal("bundle", i+1)
+					}
+					raw, _ := EncodeValue(BundleValue(checkedBundle(az, peer(s.Kept.Peer), b)))
+					got = hex.EncodeToString(raw)
 				case s.RemoveRoot != "":
 					RemoveRoot(az, root(s.RemoveRoot))
 					continue
@@ -179,6 +198,12 @@ func TestPartnerVectors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func partnersNow(az *Authorizer, now time.Time) []RevocationRootConfig {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	return az.partnerRoots(now)
 }
 
 func compact(raw json.RawMessage) string {
@@ -342,6 +367,12 @@ func TestPartnerNewMandate(t *testing.T) {
 	wantEqual(t, "stored", b.Mandates, fresh.Mandates)
 }
 
+func setPartners(s *RevocationStore, list []RevocationRootConfig) (added, gone []Revocation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setPartnerRoots(list, time.Now())
+}
+
 func TestPartnerList(t *testing.T) {
 	dir := t.TempDir()
 	own, partner := partnerRoot(t, 7).ID, partnerRoot(t, 8).ID
@@ -351,7 +382,7 @@ func TestPartnerList(t *testing.T) {
 		for _, id := range ids {
 			list = append(list, RevocationRootConfig{RootID: id})
 		}
-		added, gone, _ := setPartnerRoots(s, list, time.Now())
+		added, gone := setPartners(s, list)
 		return len(added), len(gone)
 	}
 	want := func(what string, added, gone, wantAdded, wantGone int) {

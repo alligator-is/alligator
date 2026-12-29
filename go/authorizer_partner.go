@@ -1,11 +1,12 @@
 package alligator
 
-// Partners in the authorizer (SPEC 8.13, PLANUNG DK20 to DK25): mandates that came along with tokens,
+// Partners in the authorizer (SPEC 8.13, PLANUNG DK20 to DK40): mandates that came along with tokens,
 // which rules hold for the tokens of a root, and whose revocation counts for what (8.8, DK23). Same in
 // js/src/authorizer-partner.ts and rust/src/authorizer_partner.rs (vectors/partner.json).
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/hex"
 	"slices"
 	"time"
@@ -21,10 +22,27 @@ const (
 	everybody = ""
 )
 
-// heldMandate is a mandate the node has taken on; root is the partner, as a root with this scope (8.12).
+// heldMandate is a mandate the node has taken on.
 type heldMandate struct {
 	Mandate
+	// raw: as it was checked.
+	raw []byte
+	// ids (hex) are what the issuer may revoke: this mandate, or everything it has given the partner.
+	ids [2]string
+	// root is the partner, as a root with this scope (8.12).
 	root *azRoot
+}
+
+// newHeldMandate reads a mandate; its signatures are not checked yet.
+func newHeldMandate(raw []byte) (heldMandate, bool) {
+	m, ok := ReadMandate(raw)
+	if !ok {
+		return heldMandate{}, false
+	}
+	root := newAzRoot(m.Partner, nil)
+	root.scope, root.issuer = &m.Scope, m.Issuer
+	ids := [2]string{hex.EncodeToString(m.ID), hex.EncodeToString(PartnerRevocationID(m.Partner))}
+	return heldMandate{m, bytes.Clone(raw), ids, root}, true
 }
 
 // RevokedBy says who has revoked what: a root and the ID of a block or a mandate (8.8, 8.13).
@@ -52,9 +70,15 @@ func (az *Authorizer) isRevoked(id string, owner []byte) bool {
 }
 
 // mandateCounts: does a mandate count now? Asked anew for every decision (PLANUNG DK22).
-func (az *Authorizer) mandateCounts(m Mandate, now time.Time) bool {
-	issuer := az.trustedRoot(m.Issuer)
-	return issuer != nil && issuer.scope == nil && MandateHolds(m, now.Unix()) && !az.isRevoked(hex.EncodeToString(m.ID), issuer.id)
+func (az *Authorizer) mandateCounts(h heldMandate, now time.Time) bool {
+	issuer := az.trustedRoot(h.Issuer)
+	return issuer != nil && issuer.scope == nil && MandateHolds(h.Mandate, now.Unix()) &&
+		!slices.ContainsFunc(h.ids[:], func(id string) bool { return az.isRevoked(id, issuer.id) })
+}
+
+// countingMandates are those that count now.
+func (az *Authorizer) countingMandates(now time.Time) []heldMandate {
+	return slices.DeleteFunc(slices.Clone(az.mandates), func(h heldMandate) bool { return !az.mandateCounts(h, now) })
 }
 
 // entriesFor is what holds for the tokens of a root now: its entry in roots, otherwise one entry for each
@@ -65,7 +89,7 @@ func (az *Authorizer) entriesFor(id []byte, now time.Time) []*azRoot {
 	}
 	var out []*azRoot
 	for _, h := range az.mandates {
-		if bytes.Equal(h.root.id, id) && az.mandateCounts(h.Mandate, now) {
+		if bytes.Equal(h.root.id, id) && az.mandateCounts(h, now) {
 			out = append(out, h.root)
 		}
 	}
@@ -73,10 +97,11 @@ func (az *Authorizer) entriesFor(id []byte, now time.Time) []*azRoot {
 }
 
 // rulesFor are the entries that hold for this token: with MaxDays it has to end within these days (8.12,
-// PLANUNG MD1). None: the token counts for nothing.
+// PLANUNG MD1), and one that is bound to a mandate has only the entries of its issuers (PLANUNG DK33). None:
+// the token counts for nothing.
 func (az *Authorizer) rulesFor(t *storedToken, now time.Time) []*azRoot {
 	return slices.DeleteFunc(az.entriesFor(t.root.id, now), func(r *azRoot) bool {
-		return r.scope != nil && r.scope.MaxDays != 0 && !t.inDays(r.scope.MaxDays, now)
+		return r.scope != nil && r.scope.MaxDays != 0 && !t.inDays(r.scope.MaxDays, now) || !t.countsUnder(r)
 	})
 }
 
@@ -100,32 +125,23 @@ func (az *Authorizer) anyRule(t *storedToken, now time.Time, f func(*azRoot) str
 // node knows and those in the bundle. The signature of a new mandate is checked last. fresh are those that
 // are new here; it takes nothing on, takeMandates does.
 func (az *Authorizer) findPartner(tok *biscuit.Biscuit, t TokenBundle, now time.Time) (root *azRoot, fresh []heldMandate) {
-	known := slices.DeleteFunc(slices.Clone(az.mandates), func(h heldMandate) bool { return !az.mandateCounts(h.Mandate, now) })
-	if i := slices.IndexFunc(known, func(h heldMandate) bool { return isSignedBy(tok, h.root) }); i >= 0 {
-		root = known[i].root
+	known := az.countingMandates(now)
+	partners := partnersOf(known)
+	if i := slices.IndexFunc(partners, func(p *azRoot) bool { return isSignedBy(tok, p) }); i >= 0 {
+		root = partners[i]
 	}
 	for _, b := range t.Mandates[:min(len(t.Mandates), MaxBundleMandates)] {
-		m, ok := ReadMandate(b.Mandate)
-		if !ok || !az.mandateCounts(m, now) || root != nil && !bytes.Equal(root.id, m.Partner) {
+		h, ok := newHeldMandate(b.Mandate)
+		if !ok || !az.mandateCounts(h, now) || root != nil && !bytes.Equal(root.id, h.Partner) {
 			continue
 		}
-		same, ofPartner := false, 0
-		for _, x := range slices.Concat(known, fresh) {
-			same = same || bytes.Equal(x.ID, m.ID)
-			if bytes.Equal(x.Partner, m.Partner) {
-				ofPartner++
-			}
-		}
-		if same || len(known)+len(fresh) >= MaxMandates || ofPartner >= MaxPartnerMandates {
+		if !mandateFits(slices.Concat(known, fresh), h) || root == nil && !isSignedBy(tok, h.root) || !az.signedByIssuer(b, h.Mandate) {
 			continue
 		}
-		h := heldMandate{m, newAzRoot(m.Partner, nil)}
-		h.root.scope = &m.Scope
-		if _, err := az.scopedPolicies(true, m.Scope.Groups); err != nil {
+		// Only now: parsing costs much more than the rest, and everybody can write names of groups
+		// (PLANUNG DK38).
+		if _, err := az.scopedPolicies(true, h.Scope.Groups); err != nil {
 			continue // a group that no policy can name
-		}
-		if root == nil && !isSignedBy(tok, h.root) || !az.signedByIssuer(b, m) {
-			continue
 		}
 		if root == nil {
 			root = h.root
@@ -133,6 +149,36 @@ func (az *Authorizer) findPartner(tok *biscuit.Biscuit, t TokenBundle, now time.
 		fresh = append(fresh, h)
 	}
 	return root, fresh
+}
+
+// partnersOf are the partners of these mandates, each once: trying one costs a signature.
+func partnersOf(list []heldMandate) []*azRoot {
+	var out []*azRoot
+	for _, h := range list {
+		if !slices.ContainsFunc(out, func(p *azRoot) bool { return bytes.Equal(p.id, h.Partner) }) {
+			out = append(out, h.root)
+		}
+	}
+	return out
+}
+
+// ofPartner are the mandates in list for the partner of h.
+func ofPartner(list []heldMandate, h heldMandate) []heldMandate {
+	return slices.DeleteFunc(slices.Clone(list), func(x heldMandate) bool { return !bytes.Equal(x.Partner, h.Partner) })
+}
+
+// mandateFits: is h new, and is there a place for it? With MaxPartnerMandates the one that ends first makes
+// room, so that it does not matter which comes first (PLANUNG DK39).
+func mandateFits(all []heldMandate, h heldMandate) bool {
+	same := ofPartner(all, h)
+	if slices.ContainsFunc(same, func(x heldMandate) bool { return bytes.Equal(x.ID, h.ID) }) {
+		return false
+	}
+	if len(same) < MaxPartnerMandates {
+		return len(all) < MaxMandates
+	}
+	longer := slices.DeleteFunc(same, func(x heldMandate) bool { return x.Until < h.Until })
+	return len(longer) < MaxPartnerMandates
 }
 
 // signedByIssuer checks the signatures; the ML-DSA key that came along has to match the root ID, then the
@@ -146,28 +192,67 @@ func (az *Authorizer) signedByIssuer(b BundleMandate, m Mandate) bool {
 	if _, err := VerifyMandate(b.Mandate, key); err != nil {
 		return false
 	}
-	if issuer.pqKey == nil && key != nil {
+	if issuer.pqKey == nil && RootPQKeyMatches(m.Issuer, key) {
 		issuer.pqKey = bytes.Clone(key)
 	}
 	return true
 }
 
-// takeMandates takes on new mandates and forgets those that no longer count.
-func (az *Authorizer) takeMandates(fresh []heldMandate, now time.Time) {
+// takeMandates takes on new mandates of one partner and forgets those that no longer count, and of more than
+// MaxPartnerMandates of the partner those that end first. True: one that still counted is gone.
+func (az *Authorizer) takeMandates(fresh []heldMandate, now time.Time) bool {
 	if len(fresh) == 0 {
-		return
+		return false
 	}
-	az.mandates = append(slices.DeleteFunc(az.mandates, func(h heldMandate) bool { return !az.mandateCounts(h.Mandate, now) }), fresh...)
+	all := append(az.countingMandates(now), fresh...)
+	same := ofPartner(all, fresh[0])
+	slices.SortStableFunc(same, func(a, b heldMandate) int { return cmp.Compare(b.Until, a.Until) })
+	over := same[min(len(same), MaxPartnerMandates):]
+	az.mandates = slices.DeleteFunc(all, func(h heldMandate) bool {
+		return slices.ContainsFunc(over, func(x heldMandate) bool { return bytes.Equal(x.ID, h.ID) })
+	})
+	return len(over) > 0
+}
+
+// checkedBundle is what a node stores of a bundle after AddToken (8.7, PLANUNG DK37): only what it has checked.
+// Mandates that did not count here are left out, and keys that do not belong to the root or issuer.
+func checkedBundle(az *Authorizer, peer []byte, t TokenBundle) TokenBundle {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	out := TokenBundle{Token: t.Token}
+	ref, list := hex.EncodeToString(TokenRef(t.Token)), az.peers[hex.EncodeToString(peer)]
+	if i := slices.IndexFunc(list, func(x *storedToken) bool { return x.ref == ref }); i >= 0 && RootIDProfile(list[i].root.id) == "pq" {
+		out.Seal = t.Seal
+		if t.Seal != nil && RootPQKeyMatches(list[i].root.id, t.RootPQKey) {
+			out.RootPQKey = t.RootPQKey
+		}
+	}
+	for _, b := range t.Mandates {
+		m, ok := ReadMandate(b.Mandate)
+		held := slices.IndexFunc(az.mandates, func(h heldMandate) bool { return bytes.Equal(h.ID, m.ID) })
+		if !ok || held < 0 {
+			continue
+		}
+		c := BundleMandate{Mandate: az.mandates[held].raw}
+		if RootPQKeyMatches(m.Issuer, b.IssuerPQKey) {
+			c.IssuerPQKey = b.IssuerPQKey
+		}
+		// two copies of the same one: the one with the key
+		if i := slices.IndexFunc(out.Mandates, func(x BundleMandate) bool { return bytes.Equal(x.Mandate, c.Mandate) }); i < 0 {
+			out.Mandates = append(out.Mandates, c)
+		} else if out.Mandates[i].IssuerPQKey == nil {
+			out.Mandates[i] = c
+		}
+	}
+	return out
 }
 
 // partnerRoots are the partners with a mandate that counts now, each once, with its ML-DSA key if known:
-// whose revocations a node has to know.
-func partnerRoots(az *Authorizer, now time.Time) []RevocationRootConfig {
-	az.mu.Lock()
-	defer az.mu.Unlock()
+// whose revocations a node has to know. The caller holds az.mu.
+func (az *Authorizer) partnerRoots(now time.Time) []RevocationRootConfig {
 	out := []RevocationRootConfig{}
 	for _, h := range az.mandates {
-		if az.trustedRoot(h.root.id) != nil || !az.mandateCounts(h.Mandate, now) {
+		if az.trustedRoot(h.root.id) != nil || !az.mandateCounts(h, now) {
 			continue
 		}
 		if !slices.ContainsFunc(out, func(r RevocationRootConfig) bool { return bytes.Equal(r.RootID, h.root.id) }) {
@@ -195,11 +280,15 @@ func (az *Authorizer) rootPQKey(id []byte) []byte {
 // ForgetRevoked forgets revocations whose entry was deleted after until (8.8): the token has expired
 // anyway then, and the list does not grow forever.
 func ForgetRevoked(az *Authorizer, list []RevokedBy) {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	az.forgetRevoked(list)
+}
+
+func (az *Authorizer) forgetRevoked(list []RevokedBy) {
 	if len(list) == 0 {
 		return
 	}
-	az.mu.Lock()
-	defer az.mu.Unlock()
 	for _, x := range list {
 		id := hex.EncodeToString(x.RevocationID)
 		by := az.revoked[id]
@@ -216,6 +305,10 @@ func ForgetRevoked(az *Authorizer, list []RevokedBy) {
 func RevokeBy(az *Authorizer, list []RevokedBy) {
 	az.mu.Lock()
 	defer az.mu.Unlock()
+	az.revokeBy(list)
+}
+
+func (az *Authorizer) revokeBy(list []RevokedBy) {
 	for _, x := range list {
 		az.noteRevoked(hex.EncodeToString(x.RevocationID), hex.EncodeToString(x.RootID))
 	}

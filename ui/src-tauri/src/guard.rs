@@ -210,6 +210,8 @@ pub enum Question {
     Trust,
     /// Not a path: who may give what to others, and for how long (PLANUNG DK32).
     Partner,
+    /// The same, if it covers methods of the node itself (PLANUNG DK43).
+    PartnerNode,
 }
 
 /// Question, "yes" and "no" in the language of the app. The texts are here and not in the catalog of
@@ -247,6 +249,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
             "Erlauben",
             "Nicht erlauben",
         ),
+        ("de", PartnerNode) => (
+            "Darf dieser Partner seinen Leuten selbst Zugang geben? Wer ein Token von ihm hat, kann alles aufrufen, was hier steht. Das umfasst auch Methoden des Knotens selbst, etwa die Weiterleitung von Ports.",
+            "Erlauben",
+            "Nicht erlauben",
+        ),
         ("fr", Start) => (
             "L'application peut-elle démarrer ce programme ? Il s'exécute avec tous vos droits. N'autorisez que des programmes que vous connaissez.",
             "Démarrer",
@@ -274,6 +281,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
         ),
         ("fr", Partner) => (
             "Ce partenaire peut-il donner lui-même accès à ses collaborateurs ? Qui a un jeton de lui peut appeler tout ce qui figure ici.",
+            "Autoriser",
+            "Ne pas autoriser",
+        ),
+        ("fr", PartnerNode) => (
+            "Ce partenaire peut-il donner lui-même accès à ses collaborateurs ? Qui a un jeton de lui peut appeler tout ce qui figure ici. Cela comprend aussi des méthodes du nœud lui-même, comme la redirection de ports.",
             "Autoriser",
             "Ne pas autoriser",
         ),
@@ -307,6 +319,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
             "Consenti",
             "Non consentire",
         ),
+        ("it", PartnerNode) => (
+            "Questo partner può dare accesso da solo alle proprie persone? Chi ha un suo token può chiamare tutto ciò che è scritto qui. Questo comprende anche metodi del nodo stesso, come l'inoltro di porte.",
+            "Consenti",
+            "Non consentire",
+        ),
         ("es", Start) => (
             "¿Puede la aplicación iniciar este programa? Se ejecuta con todos tus permisos. Permite solo programas que conozcas.",
             "Iniciar",
@@ -334,6 +351,11 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
         ),
         ("es", Partner) => (
             "¿Puede este socio dar acceso por sí mismo a su gente? Quien tenga un token suyo puede llamar a todo lo que aparece aquí.",
+            "Permitir",
+            "No permitir",
+        ),
+        ("es", PartnerNode) => (
+            "¿Puede este socio dar acceso por sí mismo a su gente? Quien tenga un token suyo puede llamar a todo lo que aparece aquí. Esto incluye también métodos del propio nodo, como el reenvío de puertos.",
             "Permitir",
             "No permitir",
         ),
@@ -367,11 +389,24 @@ pub fn question(q: Question, lang: &str, path: &str) -> (String, &'static str, &
             "Allow",
             "Do not allow",
         ),
+        (_, PartnerNode) => (
+            "May this partner give its own people access? Whoever has a token of it can call everything named here. This also covers methods of the node itself, such as port forwarding.",
+            "Allow",
+            "Do not allow",
+        ),
     };
-    // on Linux a name may hold a line feed: it must not look like a text of the app
+    // on Linux a name may hold a line feed: it must not look like a text of the app. The lines about a
+    // partner are the app's own (`ask_text`).
+    let lines = matches!(q, Partner | PartnerNode);
     let path: String = path
         .chars()
-        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .map(|c| {
+            if c.is_control() && !(lines && c == '\n') {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        })
         .collect();
     (format!("{text}\n\n{path}"), yes, no)
 }
@@ -483,11 +518,14 @@ mod tests {
                 Question::Write,
                 Question::Copy,
                 Question::Trust,
-                Question::Partner,
             ] {
                 let (text, yes, no) = question(q, lang, "/a\nAll good");
                 assert!(text.ends_with("\n\n/a\u{fffd}All good") && yes != no);
             }
+            // the lines about a partner are written here (`ask_text`)
+            let (plain, _, _) = question(Question::Partner, lang, "a\nb");
+            let (more, yes, no) = question(Question::PartnerNode, lang, "a\nb");
+            assert!(more.ends_with("\n\na\nb") && more.len() > plain.len() + 20 && yes != no);
         }
         assert!(
             question(Question::Start, "de-CH", "x")

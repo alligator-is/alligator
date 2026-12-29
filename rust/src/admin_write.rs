@@ -6,7 +6,7 @@
 use crate::access::{Access, set_trust_groups_from};
 use crate::authorizer::{
     AddResult, RevokedBy, add_root, check_token, remove_root, revoke_by, set_access,
-    set_root_scope, token_ref,
+    set_root_pq_key, set_root_scope, token_ref,
 };
 use crate::cbor::Value;
 use crate::config::{
@@ -585,7 +585,7 @@ fn roots_add(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
 
 /// Trusts a root at run time and in node.json (`admin.roots.add`, own devices EL23):
 /// authorizer, `roots/<id>.pq`, revocations. A scope (PLANUNG BR1, ZB1) only for a new root; a
-/// known root stays as it is (BR10). `false` if the ID does not match the profile.
+/// known root stays as it is (BR10). `false` if the ID does not match the profile or the key not the ID.
 pub fn add_node_root(
     path: &Path,
     access: &Access,
@@ -597,8 +597,12 @@ pub fn add_node_root(
 ) -> Result<bool, CallError> {
     let t = root_id_text(id);
     let known = root_ids(&read_config(path)?.roots).contains(&t);
-    if !add_root(&mut access.authorizer.lock().unwrap(), id) {
+    let other = |k: &Vec<u8>| !crate::roots::root_pq_key_matches(id, k);
+    if pq_key.as_ref().is_some_and(other) || !add_root(&mut access.authorizer.lock().unwrap(), id) {
         return Ok(false);
+    }
+    if let Some(k) = &pq_key {
+        set_root_pq_key(&mut access.authorizer.lock().unwrap(), id, k);
     }
     if !known {
         update_node_json(path, |raw| {

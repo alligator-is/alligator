@@ -1,11 +1,12 @@
 //! Access on a connection (SPEC 8.5, 8.7, 8.10): admission, tokens, `$invite`, `$lookup`,
 //! and the revocation poll (8.8).
 
-use crate::access::{access_opened, bundle_from_value, bundle_value, store_get, store_put};
+use crate::access::{Access, access_opened, bundle_from_value, bundle_value, store_get, store_put};
 use crate::audit::{audit, now_ms};
 use crate::authorizer::{
-    Authorizer, CallFacts, RevokedBy, TokenBundle, add_token, authorize, forget_revoked,
-    partner_roots, revoke_by, root_pq_key, token_admits, token_ref, tokens_per_peer,
+    AddResult, Authorizer, CallFacts, RevokedBy, TokenBundle, add_token, authorize, checked_bundle,
+    forget_revoked, partner_roots, revoke_by, root_pq_key, token_admits, token_ref,
+    tokens_per_peer,
 };
 use crate::cbor::Value;
 use crate::goaway::refuse_hopeless;
@@ -26,6 +27,7 @@ use crate::rpc_service::{CallError, Output, call_error, handler_kind, output_sen
 use crate::stream::{open_stream, stream_recv, stream_result};
 use crate::waiting::{refuse_waiting, take_all_waiting};
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 // ---- Access (SPEC 8.5, 8.7, 8.10) ----
@@ -104,12 +106,13 @@ pub(crate) fn right_to(c: &RpcConn, method: &str, kind: u8, args: &[Value]) -> R
 /// The peer has a token that has not ended, or is known (8.10, PLANUNG IG9).
 fn has_tokens(c: &RpcConn) -> bool {
     match (&c.access, &c.peer) {
-        (Some(a), Some(p)) => {
-            token_admits(&a.authorizer.lock().unwrap(), &p.0, now_secs())
-                || a.known.lock().unwrap().contains(&p.0)
-        }
+        (Some(a), Some(p)) => admissible(a, &a.authorizer.lock().unwrap(), &p.0),
         _ => false,
     }
+}
+
+fn admissible(a: &Access, az: &Authorizer, peer: &[u8]) -> bool {
+    token_admits(az, peer, now_secs()) || a.known.lock().unwrap().contains(peer)
 }
 
 /// Waits until the tokens from the remote HELLO are loaded or failed (8.7); without access at
@@ -413,6 +416,7 @@ fn admit(c: &RpcConn) {
         audit_open(c); // still locked: before the first call of this peer
     }
     flush_pending(c);
+    poll_soon(c); // it is asked only from now on
 }
 
 /// Process held-back CALLs as soon as the peer is admitted and the tokens from the
@@ -443,6 +447,35 @@ fn flush_pending(c: &RpcConn) {
     }
 }
 
+/// So many tokens that do not count a node checks on one connection for a peer it may not admit (8.7, PLANUNG
+/// DK38): checking costs signatures, and a stranger can write as many as it likes.
+pub const MAX_REJECTED_TOKENS: usize = 16;
+
+/// Has this peer, who may not be admitted, shown too many tokens that do not count?
+fn showed_too_many(c: &RpcConn) -> bool {
+    c.rejected.load(Ordering::Relaxed) >= MAX_REJECTED_TOKENS && !has_tokens(c)
+}
+
+/// `add_token` with this limit; `Limit` beyond it. With a token that counts also what of it is to be stored.
+fn try_token(
+    c: &RpcConn,
+    a: &Access,
+    peer: &[u8],
+    b: &TokenBundle,
+) -> (AddResult, Option<TokenBundle>) {
+    // one at a time, so that the number is exact
+    let mut az = a.authorizer.lock().unwrap();
+    if c.rejected.load(Ordering::Relaxed) >= MAX_REJECTED_TOKENS && !admissible(a, &az, peer) {
+        return (AddResult::Limit, None);
+    }
+    let res = add_token(&mut az, peer, b);
+    if res != AddResult::Ok && res != AddResult::Duplicate {
+        c.rejected.fetch_add(1, Ordering::Relaxed);
+    }
+    let checked = (res == AddResult::Ok).then(|| checked_bundle(&az, peer, b));
+    (res, checked)
+}
+
 /// Loads tokens for the refs: from the store or with `$token` from the peer (hash checked,
 /// 8.7), then `add_token`. At most `tokens_per_peer` refs; errors of single tokens do not count.
 async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
@@ -458,13 +491,16 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
         set.spawn(async move {
             let stored = store_get(&mut a.store.lock().unwrap(), &r);
             let known = stored.map(|b| {
-                let code = add_token(&mut a.authorizer.lock().unwrap(), &peer, &b).code();
+                let code = try_token(&c, &a, &peer, &b).0.code();
                 (b, code)
             });
             // Not there, or stored without a mandate that still counts: the peer may have a newer one (8.13).
             let (b, code) = match known {
                 Some((b, code)) if code != "mandate" && code != "root" => (b, code),
                 known => {
+                    if showed_too_many(&c) {
+                        return;
+                    }
                     let asked = invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]);
                     let Ok(Ok(asked)) = tokio::time::timeout_at(until, asked).await else {
                         if let Some((_, code)) = known {
@@ -479,11 +515,11 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
                         audit_conn(&c, "token", "hash");
                         return;
                     }
-                    let code = add_token(&mut a.authorizer.lock().unwrap(), &peer, &b).code();
-                    if code == "ok" {
-                        let _ = store_put(&mut a.store.lock().unwrap(), &b);
+                    let (res, checked) = try_token(&c, &a, &peer, &b);
+                    if let Some(checked) = checked {
+                        let _ = store_put(&mut a.store.lock().unwrap(), &checked);
                     }
-                    (b, code)
+                    (b, res.code())
                 }
             };
             if code != "ok" {
@@ -498,6 +534,7 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
             if b.root_pq_key.is_some() || !b.mandates.is_empty() {
                 learn_pq_keys(&c);
             }
+            poll_soon(&c); // now it is asked, also in the open mode
         });
     }
     while set.join_next().await.is_some() {}
@@ -530,8 +567,7 @@ fn learn_partners(c: &RpcConn) {
         sync_partners(&mut st, &mut a.authorizer.lock().unwrap())
     };
     if is_new {
-        let c = c.clone();
-        tokio::spawn(async move { poll_revocations(&c, false).await });
+        poll_soon(c);
     }
 }
 
@@ -627,6 +663,9 @@ pub(crate) async fn present_answer(c: &RpcConn, args: &[Value]) -> Result<Value,
     if c.access.is_none() {
         return Ok(Value::Null);
     }
+    if showed_too_many(c) {
+        return Err(call_error(CODE_TOO_MANY, None));
+    }
     let _admitting = admitting(c);
     load_tokens(c, refs).await;
     if has_tokens(c) {
@@ -703,6 +742,21 @@ pub(crate) fn start_revocation_poll(c: &RpcConn) {
     });
 }
 
+/// Asks at once for what is due.
+fn poll_soon(c: &RpcConn) {
+    if c.revocations.is_some() {
+        let c = c.clone();
+        tokio::spawn(async move { poll_revocations(&c, false).await });
+    }
+}
+
+/// Does this node ask the peer for revocations (8.8, PLANUNG DK41)? Only whom it has dialed, and who may be
+/// admitted, the same peers that get to see its tokens: a stranger need not know whose lists it keeps, and has
+/// none to offer that would count.
+fn asks_for(c: &RpcConn) -> bool {
+    shows_tokens(c)
+}
+
 /// Asks the other side for new revocations, for each root whose last poll (across
 /// all connections) is at least one interval ago, or immediately with `force`. A side that
 /// does not know a root is asked for it again only after one interval, other connections at
@@ -743,6 +797,9 @@ pub(crate) async fn poll_revocations_of(c: &RpcConn, force: bool, only: Option<&
     };
     revoke_new(c, &learned);
     let mut count = learned.len();
+    if !asks_for(c) {
+        return count;
+    }
     for id in ids {
         if only.is_some_and(|o| o != id) {
             continue;

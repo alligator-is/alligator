@@ -24,7 +24,7 @@
 	"let a partner issue tokens for its own people: only these methods and groups, at most 365 days (--days), each token at most 30 (--max-days). Give the file to the partner. No node needs an entry for it": "laisser un partenaire émettre des jetons pour ses propres collaborateurs : seulement ces méthodes et groupes, au plus 365 jours (--days), chaque jeton au plus 30 (--max-days). Donnez le fichier au partenaire. Aucun nœud n’a besoin d’une entrée pour cela",
 	"the mandates issued: what they allow, until when, and whether it is time for a new one": "les mandats émis : ce qu’ils permettent, jusqu’à quand, et s’il est temps d’en émettre un nouveau",
 	"check and show a mandate": "vérifier et afficher un mandat",
-	"take everything back from the partner: revoke all its mandates, its tokens end": "tout retirer au partenaire : révoquer tous ses mandats, ses jetons prennent fin",
+	"take everything back from the partner: no mandate for it counts any more, its tokens end": "tout retirer au partenaire : aucun mandat ne compte plus pour lui, ses jetons prennent fin",
 	"sign an update of the app with the release root (target e.g. windows-x86_64)": "signer une mise à jour de l’application avec le root de publication (cible par exemple windows-x86_64)",
 	"check and show an update": "vérifier et afficher une mise à jour",
 	"write the release root's trust anchor for the app": "écrire l’ancre de confiance du root de publication pour l’application",

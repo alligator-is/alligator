@@ -206,9 +206,10 @@ type RPCConn struct {
 	// roots the other side does not know or gave a useless answer for, with the time of its
 	// answer (8.8; under the lock of cfg.Revocations)
 	unknownRoots map[string]time.Time
-	lastRecv     time.Time // last received message (for $ping, LB2)
-	answered     bool      // the other side has answered a call of this side: it lets it in (8.10)
-	manifest     []Method  // of the other side, once hasManifest
+	rejected     atomic.Int32 // tokens of the peer that did not count (maxRejectedTokens)
+	lastRecv     time.Time    // last received message (for $ping, LB2)
+	answered     bool         // the other side has answered a call of this side: it lets it in (8.10)
+	manifest     []Method     // of the other side, once hasManifest
 	hasManifest  bool
 	known        bool // the manifest came from the cache: the other side has let this side in before
 	pinging      bool // a $ping is under way

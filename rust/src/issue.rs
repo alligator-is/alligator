@@ -160,6 +160,9 @@ pub struct Grant {
     pub groups: Vec<String>,
     /// Expiry in seconds since 1970 (UTC); without expiry only deliberately (8.3: at most 90 days).
     pub expires: Option<i64>,
+    /// Root IDs of the issuers of mandates: the token counts only under a mandate of one of them (8.13), so
+    /// not at the nodes of the one that signs it. Its names are those of the issuers.
+    pub mandate_from: Vec<Vec<u8>>,
 }
 
 /// Restriction (8.6): only these methods or prefixes (with `.` at the end, or `""`) and/or
@@ -207,7 +210,19 @@ pub fn grant_code(g: &Grant) -> Result<String, IssueError> {
     if let Some(e) = g.expires {
         lines.push(expiry_check(e));
     }
+    if !g.mandate_from.is_empty() {
+        lines.push(mandate_check(&g.mandate_from)?);
+    }
     Ok(lines.join("\n"))
+}
+
+fn mandate_check(issuers: &[Vec<u8>]) -> Result<String, IssueError> {
+    let one = |id: &Vec<u8>| {
+        let id = parse_root_id(id).ok_or_else(|| err("root-id", "invalid root ID"))?;
+        Ok(format!("mandate(hex:{})", hex(&id)))
+    };
+    let all = issuers.iter().map(one).collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("check if {};", all.join(" or ")))
 }
 
 /// Datalog text of an attenuation block (8.6, only `check if`), exactly as `restrictionCode`
@@ -578,9 +593,9 @@ pub fn sign_root_cose(root: &Root, payload: Vec<u8>, aad: &[u8]) -> Result<Vec<u
 // The list of revocations next to the root file (11.3), shared by the command and the app
 
 pub use crate::mandate_log::{
-    MandateState, RENEW_MANDATE_DAYS, RevokedMandate, issued_mandates, longest_token,
-    mandate_log_path, mandate_over, mandate_state, outside_mandates, read_mandate_log,
-    revoke_partner, sign_mandate_logged,
+    MandateState, RENEW_MANDATE_DAYS, RevokedPartner, issued_mandates, mandate_log_path,
+    mandate_over, mandate_state, partner_revoked, read_mandate_log, revoke_partner,
+    sign_mandate_logged, token_limit,
 };
 pub use crate::revocation_log::{
     Restored, create_revocation_log, restore_revocation_log, revocation_log_path, revoke_logged,

@@ -35,15 +35,26 @@ export function bundleValue(b: TokenBundle): Value {
 	return v;
 }
 
-const isBytesList = (v: Value | undefined, max: number): v is Uint8Array[] => Array.isArray(v) && v.length >= 1 && v.length <= max && v.every((x) => x instanceof Uint8Array);
+/** Size of a seal and of an ML-DSA-65 key (8.11). */
+const SEAL_SIZE = 3309;
+const PQ_KEY_SIZE = 1952;
+/** A mandate is at most this large, with its signatures (8.13). */
+export const MAX_MANDATE_SIZE = 16 * 1024;
+
+const isBytes = (v: Value | undefined): v is Uint8Array => v instanceof Uint8Array;
+const isPart = (v: Value | undefined, size: number): boolean => v === undefined || (isBytes(v) && v.length === size);
+
+/** Token, seal and key: the latter two have a fixed size, so nobody can hide a large file behind a token. */
+const isTokenParts = (v: Value[]): v is Uint8Array[] => v.length >= 1 && v.length <= 3 && isBytes(v[0]) && isPart(v[1], SEAL_SIZE) && isPart(v[2], PQ_KEY_SIZE);
+const isMandateParts = (v: Value): v is Uint8Array[] => Array.isArray(v) && v.length >= 1 && v.length <= 2 && isBytes(v[0]) && v[0].length <= MAX_MANDATE_SIZE && isPart(v[1], PQ_KEY_SIZE);
 
 /** Reads the response of `$token`; `undefined` if it does not fit. */
 export function bundleFromValue(v: Value): TokenBundle | undefined {
 	if (!Array.isArray(v)) return undefined;
 	const list = Array.isArray(v[v.length - 1]) ? (v[v.length - 1] as Value[]) : undefined;
 	const parts = list ? v.slice(0, -1) : v;
-	if (!isBytesList(parts, 3)) return undefined;
-	if (list && (list.length < 1 || list.length > MAX_BUNDLE_MANDATES || !list.every((m) => isBytesList(m, 2)))) return undefined;
+	if (!isTokenParts(parts)) return undefined;
+	if (list && (list.length < 1 || list.length > MAX_BUNDLE_MANDATES || !list.every(isMandateParts))) return undefined;
 	const [token, seal, rootPqKey] = parts;
 	const mandates = (list as Uint8Array[][] | undefined)?.map(([mandate, issuerPqKey]) => ({ mandate: mandate!, ...(issuerPqKey ? { issuerPqKey } : {}) }));
 	return { token: token!, ...(seal ? { seal } : {}), ...(rootPqKey ? { rootPqKey } : {}), ...(mandates ? { mandates } : {}) };

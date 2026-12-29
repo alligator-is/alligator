@@ -102,7 +102,7 @@ func (az *Authorizer) evaluateAs(root *azRoot, t *storedToken, c CallFacts, full
 	if err != nil {
 		return "deny"
 	}
-	return az.run(t, facts, local, 0, full)
+	return az.run(t, underMandate(facts, root), local, 0, full)
 }
 
 // ask is evaluate for a question of its own: it asks the limit before and counts what it cost.
@@ -149,7 +149,7 @@ func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFac
 		own := busyChecks{n: BusyChecks - max(2, BusyChecks/len(list)), took: BusyWindow/BusyShare - BusyWindow/BusyShare/time.Duration(len(list))}
 		holds := func(f func() string) bool { return !isSpent(own) && countedToo(az, peer, &own, f) == "allow" }
 		return holds(func() string {
-			return az.anyRule(t, now, func(*azRoot) string { return az.runGroups(t, facts, full) })
+			return az.anyRule(t, now, func(root *azRoot) string { return az.runGroups(t, root, facts, full) })
 		}) || slices.ContainsFunc(calls, func(c CallFacts) bool {
 			c.Peer, c.Now = peer, now
 			return holds(func() string { return az.evaluate(t, c, full) })
@@ -171,7 +171,7 @@ func tokenHere(az *Authorizer, peer, ref []byte, now time.Time) (root []byte, gr
 	ok = counted(az, peer, func() bool {
 		ok, full, facts := false, az.isFull(peer), az.groupFacts(peer, now)
 		for _, root := range az.rulesFor(t, now) {
-			if az.runGroups(t, facts, full) != "allow" {
+			if az.runGroups(t, root, facts, full) != "allow" {
 				continue
 			}
 			ok = true

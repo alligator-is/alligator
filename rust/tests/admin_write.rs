@@ -337,6 +337,12 @@ async fn changes_take_effect_immediately_and_persist() {
     );
 
     let nine = token_for(&ROOT9, &id(&S4).0, r#"right("echo");"#);
+    let wrong = vec![b(root_id(&ROOT9)), b(vec![9; 1952])];
+    assert_eq!(
+        code(&admin, "admin.roots.add", wrong).await,
+        CODE_BAD_REQUEST,
+        "a key that is not that of the root"
+    );
     must(&admin, "admin.roots.add", vec![b(root_id(&ROOT9))]).await;
     must(&admin, "admin.roots.add", vec![b(root_id(&ROOT9))]).await;
     assert_eq!(

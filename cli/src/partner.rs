@@ -30,9 +30,13 @@ const DEFAULT_DAYS: u64 = 90;
 /// A token takes at most this many along, and a node keeps no more of one partner.
 const MAX_AT_ONCE: usize = alligator::authorizer::MAX_BUNDLE_MANDATES;
 
-/// A root ID as text or a file with one (`<root file>.id`).
+/// A root ID as text or a file with one (`<root file>.id`). What is a root ID already is none of a file:
+/// nobody can put one of that name here to give another partner the mandate (PLANUNG DK43).
 fn partner_arg(a: &Args, io: &Io, usage: &'static str) -> R<Vec<u8>> {
     let v = (a.positional.first()).ok_or_else(|| fail(usage, p!()))?;
+    if let Some(id) = parse_root_id_text(trim_text(v)) {
+        return Ok(id);
+    }
     let file = io.path(v);
     let s = if file.is_file() {
         std::fs::read_to_string(&file).map_err(text)?
@@ -108,7 +112,10 @@ fn partner_allow(a: &Args, io: &mut Io) -> R<()> {
         from: now as u64,
         until: until as u64,
     };
-    let (m, bytes) = sign_mandate_logged(&root, &path, &grant, now).map_err(iss)?;
+    let (m, bytes) = sign_mandate_logged(&root, &path, &grant, now).map_err(|e| match e.code {
+        "partner-revoked" => fail("partnerTakenBack", p!()),
+        _ => iss(e),
+    })?;
     let file = mandate_text(&BundleMandate {
         mandate: bytes,
         issuer_pq_key: root.mldsa.as_ref().map(|k| k.public_key.clone()),
@@ -228,13 +235,14 @@ fn partner_show(a: &Args, io: &mut Io) -> R<()> {
     Ok(())
 }
 
-/// `partner revoke <root-id|file>`: ends everything this partner may do, thus all its mandates: a
-/// forgotten older one would go on (PLANUNG DK17).
+/// `partner revoke <root-id|file>`: ends everything this partner may do with one revocation, also mandates
+/// that are not in the list and those of a copy of this root (PLANUNG DK34).
 fn partner_revoke(a: &Args, io: &mut Io) -> R<()> {
     let what = (a.positional.first()).ok_or_else(|| fail("usagePartnerRevoke", p!()))?;
-    let given = match read_mandate_file(what, io) {
-        Ok((m, _)) => Some(m),
-        Err(_) => None,
+    let given = if parse_root_id_text(trim_text(what)).is_some() {
+        None
+    } else {
+        read_mandate_file(what, io).ok().map(|(m, _)| m)
     };
     let partner = match &given {
         Some(m) => m.partner.clone(),
@@ -244,24 +252,24 @@ fn partner_revoke(a: &Args, io: &mut Io) -> R<()> {
     if given.as_ref().is_some_and(|m| m.issuer != root.root_id) {
         return Err(fail("mandateOtherIssuer", p!()));
     }
+    if partner == root.root_id {
+        return Err(fail("partnerSelf", p!()));
+    }
     let nodes = node_folders(a, io, &root.root_id)?;
-    let now = io.now_ms() / 1000;
-    let entries = revoke_partner(&root, &path, &partner, given.as_ref(), now)
-        .map_err(|e| log_fail(e, &path))?
-        .ok_or_else(|| fail("partnerUnknown", p!()))?;
-    if entries.is_empty() && nodes.is_empty() {
+    let done = revoke_partner(&root, &path, &partner, io.now_ms() / 1000)
+        .map_err(|e| log_fail(e, &path))?;
+    if done.is_none() && nodes.is_empty() {
         return Err(fail("alreadyRevoked", p!()));
     }
-    if nodes.is_empty() {
-        for e in &entries {
-            write_revocation(io, None, e.seq, &e.entry, e.until)?;
-        }
+    if let Some(r) = done.as_ref().filter(|_| nodes.is_empty()) {
+        write_revocation(io, None, r.seq, &r.entry, r.until)?;
     }
     store_in_nodes(io, &root, &path, &nodes)?;
+    let n = done.map_or(0, |r| r.mandates);
     io.err(&msg(
         io.lang,
         "partnerEnded",
-        &p!("id" => root_id_text(&partner), "n" => entries.len()),
+        &p!("id" => root_id_text(&partner), "n" => n),
     ));
     Ok(())
 }

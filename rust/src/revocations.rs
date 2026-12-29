@@ -257,7 +257,8 @@ pub(crate) struct RevRoot {
     partner: bool,
 }
 
-/// At most this many entries of a partner are kept (8.13): its list may not fill this node.
+/// At most this many entries of a partner are kept (8.13): its list may not fill this node. Numbers of expired
+/// ones that are remembered count as well (PLANUNG DK36).
 pub const MAX_PARTNER_REVOCATIONS: usize = 10_000;
 
 impl RevRoot {
@@ -512,19 +513,29 @@ fn add_to_root(
     entry: &[u8],
     now_secs: i64,
 ) -> (RevocationResult, Option<Revocation>) {
-    let Some(r) = verify_revocation(entry, &root.id, root.pq_key.as_deref()) else {
+    // Before the signature: what is there already costs nothing, and a long list of a partner no more than what
+    // is kept of it (PLANUNG DK36).
+    let Some(r) = revocation_of(entry) else {
         return (RevocationResult::Invalid, None);
     };
-    if let Some((_, old)) = root.entries.get(&r.seq) {
+    let old = root.entries.get(&r.seq);
+    if old.is_some_and(|(bytes, _)| bytes == entry) {
+        return (RevocationResult::Known, Some(r));
+    }
+    let kept = root.entries.len() + root.seen.len();
+    if root.partner && old.is_none() && kept >= MAX_PARTNER_REVOCATIONS {
+        return (RevocationResult::Full, Some(r)); // it comes again once there is room
+    }
+    if verify_revocation(entry, &root.id, root.pq_key.as_deref()).is_none() {
+        return (RevocationResult::Invalid, None);
+    }
+    if let Some((_, old)) = old {
         let res = if old.revocation_id == r.revocation_id {
             RevocationResult::Known
         } else {
             RevocationResult::Conflict
         };
         return (res, Some(r));
-    }
-    if root.partner && root.entries.len() >= MAX_PARTNER_REVOCATIONS {
-        return (RevocationResult::Full, Some(r)); // it comes again once there is room
     }
     root.max_seq = root.max_seq.max(r.seq);
     if expired(&r, now_secs) {
@@ -710,6 +721,27 @@ mod tests {
         });
         list(&mut s, &|r| drop(r.entries.remove(&((1 << 32) + 2))));
         assert_eq!(entry(&mut s, 2), "ok", "with room");
+
+        // nor by numbers of expired ones, and the end costs no signature (DK36)
+        list(&mut s, &|r| {
+            r.entries.retain(|q, _| *q == 1);
+            r.seen = (10..10 + MAX_PARTNER_REVOCATIONS as u64 - 1).collect();
+        });
+        let far = 1 << 40;
+        let mut broken = sign_revocation(&partner, far, &[9; 64], now as u64 - 10).unwrap();
+        *broken.last_mut().unwrap() ^= 1;
+        let add = |s: &mut RevocationStore, e: &[u8]| add_revocation(s, e, now).0.code();
+        assert_eq!(
+            add(&mut s, &broken),
+            "full",
+            "its signature is not looked at"
+        );
+        assert_eq!(entry(&mut s, 1), "known");
+        list(&mut s, &|r| assert!(r.seen.remove(&10)));
+        assert_eq!(add(&mut s, &broken), "invalid");
+        *broken.last_mut().unwrap() ^= 1;
+        assert_eq!(add(&mut s, &broken), "expired");
+        assert_eq!(add(&mut s, &broken), "full", "it is remembered");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

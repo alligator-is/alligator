@@ -421,8 +421,8 @@ export interface ISigningService {
 	partners(root: string): Promise<MandateInfo[]>
 	/** Signs a mandate for a partner, after the Rust part has asked the user; `out` is the file for the partner. */
 	allowPartner(input: PartnerInput): Promise<MandateInfo & { out: string, text: string }>
-	/** Revokes all mandates of a partner; one revocation file each, for the nodes. */
-	revokePartner(root: string, partner: string): Promise<{ files: string[] }>
+	/** Takes everything back from a partner, also mandates that are not in the list; `file` is the revocation for the nodes. */
+	revokePartner(root: string, partner: string): Promise<{ file: string, mandates: number }>
 	/** Checks a mandate (text or file); a failure is reported. */
 	inspectMandate(mandate: string): Promise<MandateInfo>
 	/**

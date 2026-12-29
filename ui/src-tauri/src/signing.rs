@@ -324,14 +324,15 @@ pub fn token_issue(keys: &Keys, input: &IssueInput) -> Result<String, AppError> 
         ));
     }
     let root = unlocked(keys, &input.root)?;
-    let grant = Grant {
+    let mut grant = Grant {
         holder: holder.0,
         rights: input.rights.clone(),
         prefixes: input.prefixes.clone(),
         groups: input.groups.clone(),
         expires: Some(input.expires_ms / 1000),
+        ..Grant::default()
     };
-    let mandates = mandates_for(&root, &grant, &input.mandates)?;
+    let mandates = mandates_for(&root, &mut grant, &input.mandates)?;
     let mut t = issue_token(&root, &grant).map_err(sign_error)?;
     t.mandates = mandates;
     let text = token_text(&t);
@@ -351,7 +352,11 @@ fn read_token(token: &str) -> Result<TokenBundle, AppError> {
         .ok_or_else(|| app_error("invalidArg", &[("text", "token")]))
 }
 
+/// A root ID, or a file with one. What is a root ID already is none of a file: one with this name could hold another.
 pub(crate) fn read_root_id(root: &str) -> Result<Vec<u8>, AppError> {
+    if let Some(id) = parse_root_id_text(root.trim()) {
+        return Ok(id);
+    }
     parse_root_id_text(&text_or_file(root)?)
         .ok_or_else(|| app_error("invalidArg", &[("text", "root ID")]))
 }

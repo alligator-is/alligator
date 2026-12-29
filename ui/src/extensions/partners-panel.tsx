@@ -79,19 +79,18 @@ function GivePart() {
 		setGiven(undefined)
 		setGiven(await signing.allowPartner({ root: root.path, partner: partner.trim(), prefixes: words(prefixes), groups: words(groups), days, maxDays }))
 	}, () => load(root.path)))
-	const revoke = (m: MandateInfo) => signer.withRoot((root) => void (async () => {
+	const revoke = (id: string, issuer?: string) => signer.withRoot((root) => void (async () => {
 		try {
-			const { files } = await signing.revokePartner(root.path, m.partner)
+			const { file } = await signing.revokePartner(root.path, id)
 			// handed to every connected node; the others get it from them, or from the files
 			const nodes = network.nodes.get()
-			const put = async (id: number) => { for (const f of files) await network.admin(id, "revocations.put", [f], true) }
-			const done = await Promise.all(nodes.map((n) => put(n.id).then(() => 1, () => 0)))
+			const done = await Promise.all(nodes.map((n) => network.admin(n.id, "revocations.put", [file], true).then(() => 1, () => 0)))
 			notifications?.notify({ intent: "success", title: t("partner.revoked"), body: t("access.revokedNodes", { n: done.reduce<number>((a, b) => a + b, 0), m: nodes.length }) })
 			load(root.path)
 		} catch {
 			// reported by the signing service
 		}
-	})(), m.issuer)
+	})(), issuer)
 	const renew = (m: MandateInfo) => {
 		setPartner(m.partner)
 		setPrefixes(m.prefixes.join(" "))
@@ -113,7 +112,7 @@ function GivePart() {
 									<Caption1 className={styles.hint} block>{t("access.may", { what: scopeText(m) })} · {stateText(m)}</Caption1>
 								</div>
 								{m.state === "renew" || m.state === "over" ? <Button size="small" icon={<ArrowCounterclockwiseRegular />} onClick={() => renew(m)}>{t("access.extend")}</Button> : null}
-								{ended ? null : <ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={() => revoke(m)}>{t("partner.revoke")}</ConfirmButton>}
+								{ended ? null : <ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={() => revoke(m.partner, m.issuer)}>{t("partner.revoke")}</ConfirmButton>}
 							</div>
 						)
 					})}
@@ -124,7 +123,11 @@ function GivePart() {
 			<Field label={t("partner.groups")} hint={t("partner.scopeHint")}><Input value={groups} placeholder="org:partner" onChange={(_, d) => setGroups(d.value)} /></Field>
 			<Field label={t("partner.days")}><Days all={MANDATE_DAYS} value={days} onChange={setDays} /></Field>
 			<Field label={t("partner.maxDays")}><Days all={TOKEN_DAYS} value={maxDays} onChange={setMaxDays} /></Field>
-			<Button appearance="primary" icon={<SignatureRegular />} style={{ alignSelf: "flex-start" }} disabled={!ready || action.busy} onClick={allow}>{t("partner.allow")}</Button>
+			<div className={styles.chips}>
+				<Button appearance="primary" icon={<SignatureRegular />} disabled={!ready || action.busy} onClick={allow}>{t("partner.allow")}</Button>
+				<ConfirmButton icon={<ProhibitedRegular />} disabled={partner.trim() === ""} onConfirm={() => revoke(partner.trim())}>{t("partner.revoke")}</ConfirmButton>
+			</div>
+			<Caption1 className={styles.hint}>{t("partner.revokeHint")}</Caption1>
 			{given ? (
 				<div className={styles.result} data-partner-given="">
 					<Caption1>{t("partner.file")}</Caption1>

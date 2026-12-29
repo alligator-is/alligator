@@ -1093,3 +1093,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Vollmacht für Partner, vierter Teil (DK, 2026-12-29): die App. Unter Zugang gibt es „Partner selbst Zugang geben lassen“: Vollmacht ausstellen, sehen, was gilt, alles entziehen;
   und für den Partner das Ausstellen mit einer Vollmacht. Vor jeder Vollmacht fragt das System, nicht die Oberfläche. „Berechtigung prüfen“ zeigt, wessen Partner ein Token
   ausgestellt hat. Mit Anleitung in der Hilfe, in allen Sprachen der App. Zwischen Knoten ändert sich nichts.
+- Vollmacht für Partner, eigene Prüfung (DK33 bis DK44, 2026-12-29): Vor der nächsten Alpha noch einmal ganz durchgesehen, die Funde sind behoben. Ein Token, das ein Partner
+  mit einer Vollmacht ausstellt, nennt jetzt deren Aussteller und zählt nur bei dessen Knoten, nicht bei denen des Partners. „Alles entziehen“ trifft den Partner als Ganzes,
+  auch wenn eine Vollmacht nirgends notiert ist; für einen neuen Anfang braucht er einen neuen Root. Knoten prüfen das Ende eines Tokens selbst, speichern nur, was sie
+  geprüft haben, und holen von Fremden nach 16 abgelehnten Tokens keine weiteren. Alte und neue Knoten verstehen sich; alte lehnen Tokens von Partnern ab. SPEC 0.207.

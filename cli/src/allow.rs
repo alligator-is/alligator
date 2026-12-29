@@ -323,6 +323,7 @@ fn grant(p: &Plan, file: &Path, root: &Root, expires: i64, io: &Io) -> R<bool> {
             prefixes: vec![format!("{service}.")],
             groups: Vec::new(),
             expires: Some(expires / 1000),
+            ..Grant::default()
         };
         issue_token(root, &g).map_err(iss)
     };

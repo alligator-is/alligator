@@ -2,6 +2,8 @@
 
 use alligator::app_key::{APP_KEY_FILE, names_of, new_app_key};
 use alligator::config::{LoadedNode, NodeInit, config_summary, load_node_config, node_init_json};
+use alligator::revocations::load_root_pq_keys;
+use alligator::roots::{root_id_profile, root_id_text};
 use alligator::text::trim_text;
 
 use crate::app_key::{app_key_arg, node_files_with_key, weak_app_key_text, write_app_key};
@@ -142,6 +144,18 @@ fn node_check(a: &Args, io: &mut Io) -> R<()> {
         .filter_map(|r| alligator::roots::parse_root_id_text(&r.id))
         .collect();
     let unrestricted = c.roots.iter().filter(|r| r.scope.is_none()).count();
+    // Without its ML-DSA key nothing a hybrid root revokes can be checked (11.4). In profile pq the first token
+    // brings it; here nobody has to notice that it is missing (PLANUNG DK40).
+    if c.profile == "classic" {
+        let dir = path.with_file_name("roots");
+        for id in roots.iter().filter(|id| root_id_profile(id) == "pq") {
+            if load_root_pq_keys(&dir, std::slice::from_ref(id)).is_empty() {
+                let file = dir.join(format!("{}.pq", to_hex(id)));
+                let p = p!("root" => root_id_text(id), "path" => file.display());
+                io.err(&msg(io.lang, "rootKeyMissing", &p));
+            }
+        }
+    }
     // A scope with the prefix "" leaves methods unrestricted (PLANUNG BR3).
     for r in &c.roots {
         if r.scope

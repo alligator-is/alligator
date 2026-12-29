@@ -1,4 +1,4 @@
-//! Mandates in a node (SPEC 8.13, PLANUNG DK20 to DK26): the vectors, and over a connection. Same as
+//! Mandates in a node (SPEC 8.13, PLANUNG DK20 to DK41): the vectors, and over a connection. Same as
 //! js/src/partner.test.ts and go/partner_test.go.
 
 #[macro_use]
@@ -46,7 +46,7 @@ fn scope_of(v: &J) -> Option<RootScope> {
 fn bundles_with_mandates() {
     let v = vectors();
     let forms = v["forms"].as_array().unwrap();
-    assert!(forms.len() >= 16);
+    assert!(forms.len() >= 21);
     for f in forms {
         let b = bundle_of(&f["value"]);
         assert_eq!(b.is_some(), f["ok"], "{}", f["name"]);
@@ -73,11 +73,16 @@ fn partner_vectors() {
         tokens_per_peer: l("tokensPerPeer") as usize,
     };
     let scenarios = v["scenarios"].as_array().unwrap();
-    assert!(scenarios.len() >= 14);
+    assert!(scenarios.len() >= 23);
     for sc in scenarios {
-        let (x, profile) = match sc["profile"].as_str() {
-            Some("pq") => ("pq ", Profile::Pq),
-            _ => ("", Profile::Classic),
+        let profile = match sc["profile"].as_str() {
+            Some("pq") => Profile::Pq,
+            _ => Profile::Classic,
+        };
+        // `hybrid`: a node of profile classic that knows hybrid roots
+        let x = match profile == Profile::Pq || sc["hybrid"] == true {
+            true => "pq ",
+            false => "",
         };
         let named = |of: &str, n: &str| unhex(&v[of][format!("{x}{n}")]);
         let root = |n: &J| named("roots", n.as_str().unwrap());
@@ -102,10 +107,20 @@ fn partner_vectors() {
             let now = s["at"].as_i64().unwrap_or_default();
             // the decision alone, however slow the computer is
             sweep_busy_checks(&az, std::time::Instant::now() + Duration::from_secs(3600));
-            let got = if let Some(p) = s.get("present") {
+            let bundle = |p: &J| {
                 let token = &v["tokens"][format!("{x}{}", p["token"].as_str().unwrap())];
-                let b = bundle_of(token).unwrap();
-                json!(add_token_at(&mut az, &peer(&p["peer"]), &b, now).code())
+                bundle_of(token).unwrap()
+            };
+            let got = if let Some(p) = s.get("present") {
+                json!(add_token_at(&mut az, &peer(&p["peer"]), &bundle(p), now).code())
+            } else if let Some(k) = s.get("kept") {
+                let b = checked_bundle(&az, &peer(&k["peer"]), &bundle(k));
+                json!(hex::encode(encode_value(&bundle_value(&b)).unwrap()))
+            } else if let Some(k) = s.get("pqKeys") {
+                let known = |n: &String| root_pq_key(&az, &named("roots", n)).is_some();
+                let k = k.as_object().unwrap();
+                assert!(k.iter().all(|(n, want)| known(n) == *want), "{at}");
+                continue;
             } else if let Some(c) = s.get("call") {
                 let call = CallFacts {
                     peer: &peer(&c["peer"]),

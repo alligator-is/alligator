@@ -5,20 +5,19 @@
  */
 import { sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "@noble/hashes/utils.js";
-import { base32Decode, base32Encode, equalBytes, lowerText, trimText } from "./bytes.ts";
+import { base32Decode, base32Encode, concatBytes, equalBytes, lowerText, trimText } from "./bytes.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { MAX_SCOPE_ENTRIES } from "./config.ts";
 import { alligatorError } from "./errors.ts";
 import { cosePayload, NAME_PATTERN, parseRootId, type Root, rootIdProfile, signRootCose, verifyRootCose } from "./roots.ts";
-import type { BundleMandate } from "./token.ts";
+import { type BundleMandate, MAX_MANDATE_SIZE } from "./token.ts";
 
 const MANDATE_AAD = new TextEncoder().encode("alligator/2 mandate");
 const VERSION = 1;
 const NONCE_SIZE = 16;
 const DAY_S = 86_400;
 
-/** A mandate is at most this large, with its signatures. */
-export const MAX_MANDATE_SIZE = 16 * 1024;
+export { MAX_MANDATE_SIZE };
 /** Most days between `from` and `until`. */
 export const MAX_MANDATE_DAYS = 365;
 /** Most days in `maxDays`: how long a token of the partner may hold. */
@@ -112,6 +111,17 @@ export function signMandate(root: Root, g: MandateGrant, opts: { deterministic?:
 	const payload = mandatePayload({ ...g, issuer: root.rootId, nonce: g.nonce ?? randomBytes(NONCE_SIZE) });
 	if (!parseMandatePayload(payload)) throw invalid();
 	return signRootCose(root, MANDATE_AAD, payload, opts);
+}
+
+const PARTNER_PREFIX = new TextEncoder().encode("alligator/2 partner");
+
+/**
+ * The ID an issuer revokes to end everything it has given a partner (8.13, PLANUNG DK34): SHA-512 of
+ * `"alligator/2 partner" ‖ root ID of the partner`. All mandates of this issuer for the partner stop counting, also
+ * those it no longer knows of, and those it signs later.
+ */
+export function partnerRevocationId(partner: Uint8Array): Uint8Array {
+	return sha512(concatBytes(PARTNER_PREFIX, partner));
 }
 
 /** Whether a mandate holds at this time (Unix seconds), revocations apart. */
