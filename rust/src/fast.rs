@@ -229,7 +229,7 @@ pub(crate) async fn read_datagrams(c: RpcConn, q: Arc<QuicDatagrams>, mut o: Dat
     if wait_live(&c).await.is_err() {
         return;
     }
-    loop {
+    for i in 1usize.. {
         let b = tokio::select! {
             b = recv_datagram(&q) => b,
             () = rpc_done(&c) => return,
@@ -238,6 +238,11 @@ pub(crate) async fn read_datagrams(c: RpcConn, q: Arc<QuicDatagrams>, mut o: Dat
             && !receive_datagram(&c, n, &pt)
         {
             return break_off(&c, "protocol");
+        }
+        if i.is_multiple_of(MAX_FAST_ITEMS) {
+            // no more than a call keeps: tokio may have the handler wait for this task, and with a fast peer the
+            // next datagram is always there
+            tokio::task::yield_now().await;
         }
     }
 }

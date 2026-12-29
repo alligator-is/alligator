@@ -1065,3 +1065,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Kurze Schübe schneller Daten (FQ, 2026-12-29): Gehören mehrere Items zusammen, z. B. die Stücke eines Bildes, steht in der Beschreibung der Methode neben
   `"delivery": "fast"` jetzt auch `"queue": 32`. So viele dürfen dann beim Sender und beim Empfänger warten; bisher ersetzte jedes neue Item das wartende. Der Speicher
   je Verbindung bleibt begrenzt. Ohne die Angabe ändert sich nichts. Alte und neue Knoten verstehen sich, ein alter übergeht die Angabe. SPEC 0.201.
+- Rust: Schnelle Daten halten die Handler nicht mehr auf (2026-12-29): Kamen über QUIC so viele Datagramme, dass immer schon das nächste da war, las Rust ohne Pause weiter, und
+  der Handler, der sie verarbeiten soll, stand sekundenlang still. Jetzt gibt das Lesen nach 16 Datagrammen ab. Go war nicht betroffen, TypeScript hat keine Datagramme.

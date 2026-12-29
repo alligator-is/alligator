@@ -547,6 +547,22 @@ async fn datagrams_by_hand() {
     assert_eq!(answer_on(&mut sum).await, done(3, Some(int(3))));
 }
 
+/// Many datagrams at once: a handler that keeps up gets them all, because the reader gives way.
+#[tokio::test]
+async fn handlers_get_their_turn() {
+    let mut r = raw().await;
+    let mut s = r.call(&[call(1, MOVES)]).await;
+    put(&mut s, &[item(1, int(100))]).await;
+    assert_eq!(next(&mut r.p.got).await, int(100));
+    for i in 0..60 {
+        let b = encode_frames(&[item(s.id, int(i))]).unwrap();
+        queue_datagram(&r.streams.datagrams, Some((s.id, 60)), b);
+    }
+    for i in 0..60 {
+        assert_eq!(next(&mut r.p.got).await, int(i));
+    }
+}
+
 #[tokio::test]
 async fn wrong_datagram_ends_the_connection() {
     for frames in [
