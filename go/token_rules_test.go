@@ -171,9 +171,9 @@ func TestNewEntriesCountBeforeTheNextRoot(t *testing.T) { // TK3
 		return []Frame{{Type: FrameItem, ID: id, Value: entry[string(rootID)]}, {Type: FrameDone, ID: id, Value: uint64(1), HasValue: true}}
 	})
 	untilOK(t, "both roots are asked for", func() bool { return hand.times() == 2 })
-	if r := AddToken(access.Authorizer, peerOf(3), bad[<-first]); r != "revoked" {
-		t.Error(r)
-	}
+	// Two polls may run side by side: the answer to the first can still be on its way.
+	revoked := bad[<-first]
+	untilOK(t, "the entry counts", func() bool { return AddToken(access.Authorizer, peerOf(3), revoked) == "revoked" })
 }
 
 func TestLearnedKeyAsksAtOnce(t *testing.T) { // TK3

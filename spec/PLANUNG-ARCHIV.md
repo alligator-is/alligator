@@ -8302,3 +8302,23 @@ lässt `guests` aus. Tun sich viele Peers mit Recht zusammen, können sie ein Zi
 
 Tests: `js/src/relay-limits.test.ts`, `go/relay_limits_test.go`, `rust/tests/relay_limits.rs` und neben dem Code in `rust/src/` (`relay.rs`, `guests.rs`, `limits.rs`,
 `quic_punch.rs`, `portmap.rs`).
+
+### QU6 QUIC in Go und Rust: eigene Durchsicht (angenommen und umgesetzt 2026-12-29, SPEC 0.210)
+
+Den Transport QUIC noch einmal ganz gelesen. Die Verschlüsselung (Noise über QUIC, Schlüssel je Stream, Datagramme) war in Ordnung. Vier Stellen sind geändert:
+
+| Nr. | Frage | Entscheid |
+|---|---|---|
+| QU6a | Was kostet ein Stream, bevor etwas über ihn kommt? | Gemessen in Go mit allen Streams offen und nur der Länge einer Nachricht: 104 KB Speicher und 16 KB Stapel je Stream, rund 30 MB je Verbindung, für ein paar Hundert Bytes der Gegenseite. Das zählte keine Grenze, denn das Budget (6.5) zählt nur gelesene Nachrichten. Jetzt wächst der Platz für eine Nachricht mit dem, was angekommen ist, höchstens auf das Vierfache, Go hat keinen eigenen Puffer von 32 KiB je Stream mehr, und der Schreiber eines Streams beginnt erst mit dem `CALL`. Danach: Go 9 KB und ein Stapel, Rust 13 KB, beides mit dem, was die Pakete selbst brauchen. |
+| QU6b | Ein Schlüssel für alle Ports? | Für den Stateless Reset nahm jeder QUIC-Port eines Knotens denselben Schlüssel. Ein Port nennt jedem das Zeichen zu einer Verbindungs-ID, die er nicht kennt. Wer eine Verbindung eines anderen Ports mitliest, konnte sie so beenden, aber nicht lesen oder ändern. Jetzt gehen IP-Adresse und Port in den Schlüssel ein, und ein Port nur zum Wählen bekommt einen zufälligen. Nach dem Aktualisieren gilt einmal ein neuer Schlüssel: Verbindungen von vorher enden dann erst nach 60 s statt sofort. |
+| QU6c | Welche Adresse hat die Gegenseite? | `s2n-quic` nimmt eine neue Adresse schon beim ersten gültigen Paket und prüft sie danach, `quic-go` erst nach der Prüfung. In Rust konnte `node.nat.dialback` darum eine Adresse anwählen, die noch nicht bewiesen war. Jetzt merkt sich Rust, welche Adressen die Prüfung bestanden haben (`rust/src/quic_path.rs`), und nennt bis dahin die alte. |
+| QU6d | Versuche vom Port eines Dienstes | `s2n-quic` hat eine Liste von Ports wie DNS und NTP, deren Dienste auf unsere Antwort wieder antworten würden, und verwirft Versuche von dort. Go antwortete wie auf jeden. Jetzt verlangt Go von ihnen immer zuerst den Beweis der Adresse, ein Paket von rund 100 Byte auf 1200. Ganz verwerfen ginge nur beim Lesen am Socket, das `quic-go` je nach System anders macht. |
+
+**Nicht gemacht:** Eine Grenze für Streams ohne `CALL`, etwa 16. Kommen über eine schlechte Leitung viele große Aufrufe zugleich, sind leicht mehr als 16 angefangen. Nimmt der Knoten
+dann keine weiteren Streams an, liest er auch deren Daten nicht, sie füllen das Fenster der Verbindung, und die 16 bekommen ihren Rest nicht mehr: Alles stünde bis zu einer Frist. Mit
+QU6a kostet ein solcher Stream nicht mehr als ein laufender Aufruf, darum lohnt sich dieses Risiko nicht. Auch eine Frist für den ersten `CALL` gibt es nicht (QU4zd): Wer Plätze
+belegen will, kann genauso gut Aufrufe offen halten.
+
+**Mit alten Knoten:** Alle Kombinationen verstehen sich, zwischen den Knoten ändert sich nichts.
+
+Tests: `go/quic_memory_test.go`, `go/quic_limits_test.go`, `rust/tests/quic_memory.rs`, `rust/src/quic_path.rs`, `rust/src/quic.rs`, `rust/src/transport_stream.rs`.

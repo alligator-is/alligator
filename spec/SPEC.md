@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.209)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.210)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1579,7 +1579,9 @@ einen Knoten aufrufen, mit demselben Wettlauf (12.1) und von einem eigenen Port.
 - **Lebendigkeit:** alle 20 s ein Lebenszeichen, nach 60 s ohne Paket ist die Verbindung beendet (5).
 - **Halb offene Verbindungen:** Über UDP lässt sich der Absender fälschen. Ab 16 Verbindungen, deren
   QUIC-Handshake noch läuft, MUSS eine neue zuerst zeigen, dass ihr ihre Adresse gehört (`Retry`, RFC 9000 8.1). Mehr
-  als 64 gibt es nicht (9.2).
+  als 64 gibt es nicht (9.2). Kommt ein Versuch vom Port eines Dienstes, der selbst antworten würde (0, 17, 19, 53, 111,
+  123, 137, 138, 161, 389, 500), gilt der Absender als gefälscht: Er bekommt nichts oder höchstens ein `Retry`
+  (seit 0.210, PLANUNG QU6d).
 - **Ein Port:** Lauschen, Wählen und die eigene DHT (2.1) SOLLEN sich einen UDP-Port teilen. Das erste Byte
   unterscheidet sie: Sind seine obersten zwei Bits 0, gehört das Paket der DHT, sonst QUIC (RFC 9000 17).
   Pakete einer DHT, die diese Bits noch zufällig wählt (vor 0.157), kommen an einem solchen Port nur zu etwa
@@ -1591,14 +1593,19 @@ einen Knoten aufrufen, mit demselben Wettlauf (12.1) und von einem eigenen Port.
   nicht über QUIC: Sonst sähe es die Adresse, die der Proxy verbergen soll.
 - **Nach einem Neustart** (seit 0.167) SOLL ein Knoten einer Gegenseite, die noch über eine alte Verbindung
   sendet, sagen, dass es sie nicht mehr gibt (Stateless Reset, RFC 9000 10.3); sonst merkt sie es erst nach 60 s.
-  Dafür braucht er jedes Mal denselben Schlüssel, den nur er kennt. Die Bibliotheken nehmen
-  `BLAKE2s-256(key = seed, "alligator/2 quic reset")`.
+  Dafür braucht er jedes Mal denselben Schlüssel, den nur er kennt, und für jeden Port einen eigenen (RFC 9000 21.11):
+  Ein Port nennt jedem das Zeichen zu jeder Verbindungs-ID, die er nicht kennt, sonst auch das einer Verbindung eines
+  anderen Ports. Die Bibliotheken nehmen `BLAKE2s-256(key = seed, "alligator/2 quic reset" ‖ IP-Adresse ‖ uint16be(Port))`
+  mit der Adresse, an der sie lauschen (4 oder 16 Byte, bei allen Adressen Nullen; seit 0.210, vorher ohne sie). Ein Port
+  nur zum Wählen ist nach dem Neustart ein anderer und bekommt einen zufälligen.
 - **Neue Adresse bei offener Verbindung** (seit 0.168): Bekommt die Seite, die gewählt hat, eine andere Adresse
   (WLAN statt Mobilfunk), oder gibt ihr Router ihr einen anderen Port, läuft die Verbindung weiter (Connection
   Migration, RFC 9000 9). Der Lauschende SOLL das zulassen. Er DARF es ablehnen, wenn die neue Adresse eine andere
   Reichweite hat als die alte (privat statt öffentlich oder umgekehrt, RFC 9000 21.5.6); Knoten in Rust tun das.
   Er DARF auch begrenzen, wie viele Adressen eine Verbindung nacheinander haben kann (in Rust fünf). Dann endet sie nach 60 s
   ohne Antwort, und ein neuer Aufbau ist nötig wie über TCP. Die Seite, die gewählt wurde, kann ihre Adresse nicht wechseln.
+  Eine neue Adresse zählt für Entscheidungen erst, wenn die Gegenseite bewiesen hat, dass sie ihr gehört (RFC 9000 8.2),
+  etwa für `node.nat.dialback` und `node.nat.observed` (12.2); bis dahin gilt die alte (in Rust seit 0.210, PLANUNG QU6c).
   Dass gerade kein Netz da ist und ein Paket nicht hinauskommt, DARF eine Verbindung nicht beenden. Was der
   Verbindungsmanager daraus macht, steht in 12.1 („Netzwechsel“).
 - **Grenzen** (seit 0.167): Verbindungen über QUIC zählen in 9.2 mit denen über TCP und WebSocket zusammen.
@@ -2115,6 +2122,9 @@ Abschnitt 6 bleiben gleich, dazu kommt:
   offen ist, ob die Gegenseite die ID noch für belegt hält (6.1), endet auch die Verbindung: Eigene neue Aufrufe
   enden lokal mit `421`, Antworten auf andere Aufrufe haben noch bis zu 2 s.
 - **Ein Stream ohne einen einzigen Frame** gehört zu einem Aufruf, der doch nicht begann. Er wird ignoriert.
+- **Speicher vor dem `CALL`** (seit 0.210, PLANUNG QU6a): Mit einem kleinen Paket kann eine Seite alle 256 Streams öffnen. Ein
+  Stream, über den noch kein ganzer `CALL` kam, SOLL die andere darum nur wenige KB kosten, und der Platz für eine Nachricht
+  SOLL sich nach dem richten, was von ihr angekommen ist, nicht nach der angesagten Länge (5.5).
 - **Reihenfolge** gibt es nur innerhalb eines Aufrufs und unter den `NOTIFY`s, nicht dazwischen. Wer eine braucht,
   wartet auf die Antwort.
 - **IDs** werden wie in 6.1 neu vergeben. Ein später Frame auf dem Stream eines beendeten Aufrufs gehört nie zu
@@ -3686,6 +3696,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Verbindungen insgesamt (eigene mitgezählt, seit 0.101) | 1024 | neue Verbindung sofort schließen; eine eigene wählt der Knoten dann nicht (Fehler `limit`) |
 | Verbindungen pro Peer-ID (eigene mitgezählt, seit 0.101) | 4 | neue Verbindung schließen; eine eigene wählt der Knoten dann nicht (Fehler `limit`) |
 | Verbindungen pro IPv4-Adresse bzw. IPv6-/64 (IPv4 in IPv6, `::ffff:a.b.c.d`, zählt als IPv4; Verbindungen über den lokalen Transport zählen nicht, 11.1; hinter einem Proxy aus `ws.trustedProxies` zählt die weitergereichte IP, 3.1) | 16 | neue Verbindung schließen |
+| Speicher für eine Nachricht auf einem Stream (5.6, seit 0.210) | 4 KiB, danach das Vierfache dessen, was von ihr da ist | nicht mehr anlegen, auch wenn die Länge mehr ansagt |
 | gleichzeitig laufende Handshakes (bis zur ersten gültigen Transport-Nachricht, 4) | 64, davon über ein Relay (12.3) höchstens ein Viertel, also 16 (seit 0.209; dort macht der älteste über dasselbe Relay Platz); über QUIC verlangt der Knoten ab 16, deren QUIC-Handshake noch läuft, zuerst den Beweis der Adresse (3.2, seit 0.159) | den ältesten schließen, der neue bekommt seinen Platz (seit 0.165): Sonst hielten 64 Verbindungen, die nichts senden, jeden anderen fern |
 | neue Handshakes pro IP (ohne den lokalen Transport, 11.1) | 10 pro Sekunde | neue Verbindung schließen |
 | Dauer eines Handshakes (über WebSocket ab der TCP-Annahme, mit dem Upgrade, 3.1; bis zur ersten gültigen Transport-Nachricht, 4) | 10 s | Verbindung schließen |

@@ -1,7 +1,9 @@
 package alligator
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"io"
 	"iter"
 	"net"
@@ -219,5 +221,29 @@ func TestQUICCanceledCallKeepsItsSlot(t *testing.T) {
 	}
 	if _, err := RecvQUIC(s); err != io.EOF {
 		t.Fatal("the caller ends its side:", err)
+	}
+}
+
+// Each port has a key of its own for resets (QU6b); the values are the same in rust/src/quic.rs.
+func TestQUICResetKeys(t *testing.T) {
+	seed := bytes.Repeat([]byte{1}, 32)
+	key := func(at *net.UDPAddr) string { return hex.EncodeToString(quicResetKey(seed, at)[:]) }
+	wantEqual(t, "IPv4", key(&net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 4100}), "137f059df9f301d14abcf88ee04b61b1939894513b2a44d557d5b7caf9b165e0")
+	wantEqual(t, "IPv6", key(&net.UDPAddr{IP: net.IPv6zero, Port: 4100}), "3e373dab40613a6775090b607a5c61ded92c9bbfa49ced438e99861f8b7f9787")
+	if key(nil) == key(nil) {
+		t.Fatal("a port that only dials has a key for this run")
+	}
+	if quicResetKey(nil, nil) != nil {
+		t.Fatal("no seed, no resets")
+	}
+	e := openTestQUIC(t, QUICOptions{Addr: "127.0.0.1:0", Listen: true, Seed: seed})
+	wantEqual(t, "the port in use", hex.EncodeToString(e.transport.StatelessResetKey[:]), key(e.Addr))
+}
+
+// An attempt from the port of a service has to prove its address, which a forged one cannot (QU6d).
+func TestQUICAttemptsOfServices(t *testing.T) {
+	e := openTestQUIC(t, QUICOptions{Addr: "127.0.0.1:0", Listen: true})
+	for port, want := range map[int]bool{53: true, 123: true, 500: true, 0: true, 54: false, 4100: false} {
+		wantEqual(t, "port", e.transport.VerifySourceAddress(&net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: port}), want)
 	}
 }

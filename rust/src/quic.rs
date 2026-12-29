@@ -2,7 +2,7 @@
 //! SPEC 4 on the first stream, then keys for every stream (5.5). Same behaviour as go/quic.go. What a
 //! node does with it is in `quic_node.rs`.
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::task::{Context, Poll, ready};
@@ -29,6 +29,7 @@ use crate::dht_blind::blake2s_keyed;
 use crate::hello::Hello;
 use crate::noise::{HandshakeConfig, Transport};
 use crate::quic_datagram::{DatagramEndpoint, QuicDatagrams, datagrams_of};
+use crate::quic_path::{Proven, ProvenPaths, proven_address};
 use crate::quic_socket::{ConnectionIds, DhtPackets, SharedIo, WakeAtEnd, open_shared_socket};
 use crate::quic_tls::{quic_client_tls, quic_server_tls};
 use crate::transport::{
@@ -67,8 +68,8 @@ pub struct QuicOptions {
     pub listen: bool,
     pub retry_from: usize,
     pub half_open: usize,
-    /// Seed of the node, if it has one. After a restart the endpoint then tells the other side of a
-    /// connection it no longer knows that it is over (stateless reset, RFC 9000 10.3).
+    /// Seed of the node, if it has one. After a restart an endpoint that listens then tells the other side of
+    /// a connection it no longer knows that it is over (stateless reset, RFC 9000 10.3).
     pub seed: Option<[u8; 32]>,
 }
 
@@ -117,8 +118,7 @@ impl Limiter for HalfOpen {
     }
 }
 
-/// The tokens that end connections nobody knows any more. Only the node itself needs the key:
-/// BLAKE2s-256(key = seed, "alligator/2 quic reset"). Both endpoints of a socket get the packets of such a
+/// The tokens that end connections nobody knows any more, see [`reset_key`]. Both endpoints of a socket get the packets of such a
 /// connection; with `SEND` it is one of them that answers, or the answers to the answers would double.
 struct Resets<const SEND: bool>([u8; 32]);
 
@@ -140,14 +140,23 @@ impl<const SEND: bool> ResetProvider for Resets<SEND> {
     }
 }
 
-/// Without a seed the key is good for this run only.
-fn reset_key(seed: Option<[u8; 32]>) -> [u8; 32] {
-    let seed = seed.unwrap_or_else(|| {
-        let mut b = [0; 32];
-        getrandom::fill(&mut b).expect("random bytes of the system");
-        b
-    });
-    blake2s_keyed(&seed, &[b"alligator/2 quic reset"])
+/// The key for them. Only the node itself needs it: BLAKE2s-256(key = seed, "alligator/2 quic reset" ‖ IP address ‖
+/// port), the address where it listens. Each port has a key of its own, because it tells anybody the token for
+/// any connection ID it does not know; with one key for all, the token of a connection of another port would be
+/// among them (RFC 9000 21.11, PLANUNG QU6b). Without a seed, or if the port only dials and is another one after a
+/// restart, the key is good for this run only.
+fn reset_key(seed: Option<[u8; 32]>, at: Option<SocketAddr>) -> [u8; 32] {
+    let (Some(seed), Some(at)) = (seed, at) else {
+        let mut key = [0; 32];
+        getrandom::fill(&mut key).expect("random bytes of the system");
+        return key;
+    };
+    let ip = match at.ip().to_canonical() {
+        IpAddr::V4(ip) => ip.octets().to_vec(),
+        IpAddr::V6(ip) => ip.octets().to_vec(),
+    };
+    let port = at.port().to_be_bytes();
+    blake2s_keyed(&seed, &[b"alligator/2 quic reset", &ip, &port])
 }
 
 fn quic_limits() -> Result<Limits, s2n_quic_core::connection::limits::ValidationError> {
@@ -188,6 +197,8 @@ fn start_client<const SEND: bool>(
         .expect(infallible)
         .with_datagram(DatagramEndpoint)
         .expect(infallible)
+        .with_event(ProvenPaths)
+        .expect(infallible)
         .start()
         .map_err(io::Error::other)
 }
@@ -217,6 +228,8 @@ fn start_server(
         .expect(infallible)
         .with_datagram(DatagramEndpoint)
         .expect(infallible)
+        .with_event(ProvenPaths)
+        .expect(infallible)
         .start()
         .map_err(io::Error::other)
 }
@@ -230,7 +243,7 @@ pub fn open_quic(o: &QuicOptions) -> io::Result<(QuicEndpoint, DhtPackets)> {
         retry_from: o.retry_from,
         max: o.half_open,
     };
-    let key = reset_key(o.seed);
+    let key = reset_key(o.seed, o.listen.then_some(s.addr));
     let (client, server) = if o.listen {
         let server = start_server(s.listener, Resets(key), half_open)?;
         (start_client(s.dialer, Resets::<false>(key))?, Some(server))
@@ -549,6 +562,12 @@ pub async fn send_quic(s: &mut QuicSend, plaintext: &[u8]) -> Result<(), Transpo
     Ok(())
 }
 
+/// For tests: bytes that are no whole message.
+#[doc(hidden)]
+pub async fn send_quic_raw(s: &mut QuicSend, bytes: &'static [u8]) -> bool {
+    s.stream.write_all(bytes).await.is_ok()
+}
+
 /// The next message; `None` at the end of the stream, which anybody in the middle can bring about
 /// (5.5). An error of the encryption ends the whole connection.
 pub async fn recv_quic(s: &mut QuicRecv) -> Result<Option<Vec<u8>>, TransportError> {
@@ -574,9 +593,11 @@ pub fn break_quic(s: &mut QuicSend) {
     s.stream.reset(application::Error::UNKNOWN).ok();
 }
 
-/// Where the other side is now; it may have changed its network (12.1).
-pub(crate) fn quic_remote(s: &QuicStreams) -> Option<SocketAddr> {
-    s.handle.remote_addr().ok()
+/// Where the other side is now; it may have changed its network (12.1). `first`: its address in the handshake.
+pub(crate) fn quic_remote(s: &QuicStreams, first: Option<SocketAddr>) -> Option<SocketAddr> {
+    let now = s.handle.remote_addr().ok()?;
+    let proven = |p: &Proven| proven_address(p, first, now);
+    s.handle.query_event_context(proven).unwrap_or(first)
 }
 
 /// Has the connection ended, on either side?
@@ -590,4 +611,27 @@ pub fn close_quic(s: &QuicStreams) {
     s.handle.close(application::Error::UNKNOWN);
     *s.keys.lock().unwrap() = None;
     s.datagrams.out.lock().unwrap().sealer = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Each port has a key of its own for resets (QU6b); the values are the same in go/quic_limits_test.go.
+    #[test]
+    fn keys_for_resets() {
+        let key = |at: Option<&str>| {
+            let key = reset_key(Some([1; 32]), at.map(|a| a.parse().unwrap()));
+            key.map(|b| format!("{b:02x}")).concat()
+        };
+        let v4 = "137f059df9f301d14abcf88ee04b61b1939894513b2a44d557d5b7caf9b165e0";
+        let v6 = "3e373dab40613a6775090b607a5c61ded92c9bbfa49ced438e99861f8b7f9787";
+        assert_eq!(key(Some("192.0.2.1:4100")), v4);
+        assert_eq!(key(Some("[::]:4100")), v6);
+        assert_ne!(
+            key(None),
+            key(None),
+            "a port that only dials has a key for this run"
+        );
+    }
 }

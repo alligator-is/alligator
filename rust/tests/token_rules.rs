@@ -324,9 +324,12 @@ async fn new_entries_count_before_the_next_root() {
         seen.lock().unwrap().asked == 2
     })
     .await;
-    let got = [add(&access, 3, &bad[0]), add(&access, 3, &bad[1])];
-    let revoked = got.iter().filter(|r| **r == AddResult::Revoked).count();
-    assert_eq!(revoked, 1, "{got:?}");
+    // Two polls may run side by side: the answer to the first can still be on its way.
+    let revoked = |b: &&TokenBundle| add(&access, 3, b) == AddResult::Revoked;
+    eventually("the entry of one root counts", || {
+        bad.iter().filter(revoked).count() == 1
+    })
+    .await;
 }
 
 /// Looks at a future once, without waiting.

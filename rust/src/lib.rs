@@ -129,6 +129,7 @@ pub mod quic;
 mod quic_datagram;
 pub mod quic_dial;
 pub mod quic_node;
+mod quic_path;
 pub mod quic_punch;
 pub mod quic_serve;
 mod quic_socket;

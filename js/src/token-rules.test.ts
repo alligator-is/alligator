@@ -125,7 +125,8 @@ test("new entries count before the next root is asked (TK3)", async (t) => {
 	const own = await token(1);
 	const seen = byHand(t, await dial(port, 1, tokenRefsOf([own])), own, answer);
 	await eventually("both roots are asked for", () => seen.asked === 2);
-	assert.equal(addToken(az, id(3), bad), "revoked");
+	// Two polls may run side by side: the answer to the first can still be on its way.
+	await eventually("the entry counts", () => addToken(az, id(3), bad) === "revoked");
 });
 
 test("a clock that was ahead: the entries come again (TK5)", (t) => {

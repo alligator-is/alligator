@@ -1104,3 +1104,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Plätze belegen. Ein Knoten hinter einem Relay hält für Handshakes über dieses Relay eigene Plätze frei, so stören sie die direkten nicht, und ein Relay, das lügt, bekommt
   nicht mehr Verbindungen von ihm als ein ehrliches. Beim Hole Punching zählt die eigene Adresse nur, wenn sie nicht von einem einzelnen Fremden kommt. Alte und neue Knoten
   verstehen sich. SPEC 0.209.
+- QUIC: stille Streams kosten kaum noch Speicher (QU6, 2026-12-29): Eine Gegenseite kann mit einem kleinen Paket alle 256 Streams öffnen. Bisher legte der Knoten für jeden
+  sofort Puffer an, zusammen rund 30 MB je Verbindung in Go; jetzt sind es knapp 3 MB. Dazu hat jeder QUIC-Port seinen eigenen Schlüssel, mit dem er nach einem Neustart alte
+  Verbindungen beendet, Rust glaubt eine neue Adresse der Gegenseite erst, wenn sie bewiesen ist, und Go antwortet auf Versuche mit gefälschtem Absender nur noch mit einem
+  kleinen Paket. Alte und neue Knoten verstehen sich. SPEC 0.210.

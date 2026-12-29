@@ -151,13 +151,23 @@ func acceptLanes(c *RPCConn) {
 			shutdown(c)
 			return
 		}
-		go readCall(c, newCallLane(c, s))
+		go readCall(c, newLane(s))
 	}
 }
 
-// readCall reads the stream of one call until both sides have ended it.
+// readCall reads the stream of one call until both sides have ended it. Its writer starts with the CALL
+// (onLane): the other side opens many streams with one packet (PLANUNG QU6a).
 func readCall(c *RPCConn, l *lane) {
-	defer endLane(l)
+	defer func() {
+		c.mu.Lock()
+		started := l.started
+		c.mu.Unlock()
+		if !started {
+			endStreamCipher(l.stream.send)
+			FinishQUIC(l.stream)
+		}
+		endLane(l)
+	}()
 	defer endStreamCipher(l.stream.recv)
 	for {
 		msg, err := RecvQUIC(l.stream)
@@ -208,9 +218,12 @@ func onLane(c *RPCConn, l *lane, f Frame) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if f.Type == FrameCall {
-		first := !l.started
+		if l.started {
+			return false
+		}
 		l.started, l.id = true, f.ID
-		return first
+		go writeLoop(c, l)
+		return true
 	}
 	if !l.started || f.ID != l.id {
 		return false

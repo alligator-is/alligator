@@ -34,7 +34,8 @@ Methoden in der DHT (DQ6), beide im Archiv. Für die Rechte an Partner (DK) hei�
 
 **Reihenfolge (Entscheidung des Nutzers, 2026-12-28):** zuerst OF2 und OF8 (`if-addrs` in Rust ist erlaubt). Danach die Rechte an Partner
 (DK), dann OF5 (vor Ablauf eines Tokens warnen, „Verlängern“), GR1 (Gruppen eines Peers ändern), OF3 (Rechte in der App einfacher zeigen) und
-MV1 (Methoden umbenennen). Bei OF3 und OF5 zuerst nachsehen, was die App schon löst.
+MV1 (Methoden umbenennen). Bei OF3 und OF5 zuerst nachsehen, was die App schon löst. OF2, OF8 und DK sind fertig, ebenso die eigenen
+Durchsichten vom 2026-12-29 (DK33 bis DK44, RE9 bis RE12, RL, QU6; im Archiv). Als Nächstes kommt OF5.
 
 | Kennung | Archiv | Punkt |
 |---|---|---|
@@ -560,7 +561,8 @@ Befunde, die spätere Schritte brauchen:
   TLS steckt. Zu QU4.5: Die 64 gleichzeitigen Handshakes und die Zahl je IP-Adresse (9.2) gelten auch für diese Zeit, dann sind es
   höchstens 256 MB, von einer Adresse 64 MB; nachmessen.
 - **QU4w, Neustart der Gegenseite:** Über TCP merkt man ihn sofort, über QUIC erst nach bis zu 60 s. Vorschlag für QU4.5: Der Knoten leitet
-  aus seinem Seed einen Schlüssel für „Stateless Reset“ (RFC 9000 10.3) ab. Beide Pakete können das.
+  aus seinem Seed einen Schlüssel für „Stateless Reset“ (RFC 9000 10.3) ab. Beide Pakete können das. Seit 0.210 hat jeder Port
+  seinen eigenen (QU6b).
 - **QU4x, `quic-go` und die DHT:** Es hält höchstens 32 fremde Pakete bereit und verwirft weitere. Die DHT muss sie zügig abholen (QU4.5).
 - **QU4y, Ende eines Endpunkts in Rust:** `s2n-quic` bemerkt erst beim nächsten Paket, dass ihn niemand mehr benutzt, und hielte den Port sonst
   für immer. Wir wecken ihn beim Schließen.
@@ -815,8 +817,8 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   einander, darum gibt hier erst die Antwort den Platz frei, oder 10 s.
 - **DS, erreichbar von außen:** Ein Handshake über QUIC beweist nur eine Adresse für QUIC, einer über TCP oder WebSocket nur eine für TCP.
 - **QU4zzf, das Fenster der ganzen Verbindung ist knapp:** Es ist 8 MB groß, das eines Streams 4 MB (9.2). Zwei Streams, die eine Anwendung mit eigenem
-  QUIC-Stapel gar nicht liest, füllen es und halten dann alle anderen an. Das bleibt so: Die 8 MB sind der Speicher, den eine fremde Seite höchstens
-  belegt, und jede Grenze lässt sich mit genug ungelesenen Streams füllen. Unsere Knoten trifft es kaum: Ein Stream hat höchstens 16 Items ohne
+  QUIC-Stapel gar nicht liest, füllen es und halten dann alle anderen an. Das bleibt so: Die 8 MB sind der Speicher, den die Daten einer fremden Seite höchstens
+  belegen (was ein Stream sonst kostet, steht in QU6a), und jede Grenze lässt sich mit genug ungelesenen Streams füllen. Unsere Knoten trifft es kaum: Ein Stream hat höchstens 16 Items ohne
   Credits, knapp 1 MB. Behoben ist der Anfang in Go (2026-12-27): Dort begannen beide Fenster mit 512 KB, also genügte ein Stream. Jetzt beginnt das der
   Verbindung mit dem Doppelten; in Rust sind es von Anfang an 8 MB.
 - **QU4zzg, halb offene Verbindungen machen keinen Platz:** Solange der QUIC-Handshake läuft, sieht der Knoten die Verbindung nicht. Von denen gibt es höchstens

@@ -12,7 +12,7 @@ use crate::outbox::{
 };
 use crate::quic::{
     QUIC_LINGER, QUIC_STREAMS, QuicRecv, QuicSend, QuicStreams, accept_quic_stream, break_quic,
-    close_quic, open_quic_stream, quic_closed, recv_quic, send_quic,
+    close_quic, finish_quic, open_quic_stream, quic_closed, recv_quic, send_quic,
 };
 use crate::reset::RunningStream;
 use crate::rpc::{EntryRef, RpcConn, State, close_rpc, own_id, rpc_closed, rpc_done};
@@ -113,7 +113,7 @@ pub(crate) fn start_call(
     let Some(recv) = recv else { return };
     l.s.lock().unwrap().id = Some(id);
     st.called += u64::from(counts);
-    tokio::spawn(read_call(c.clone(), l.clone(), recv));
+    tokio::spawn(read_call(c.clone(), l.clone(), recv, None));
 }
 
 /// Nothing follows what is in the queue; not for the lane of the connection.
@@ -200,14 +200,15 @@ pub(crate) async fn end_quic(c: RpcConn, streams: Arc<QuicStreams>, writer: Join
 /// Takes the streams of the other side, one for each of its calls.
 pub(crate) async fn accept_lanes(c: RpcConn, streams: Arc<QuicStreams>) {
     while let Ok(s) = accept_quic_stream(&streams).await {
-        let l = new_call_lane(&c, s.id, s.send);
-        tokio::spawn(read_call(c.clone(), l, s.recv));
+        let l = create_lane(Some(s.id));
+        tokio::spawn(read_call(c.clone(), l, s.recv, Some(s.send)));
     }
     close_rpc(&c);
 }
 
-/// Reads the stream of one call until both sides have ended it.
-async fn read_call(c: RpcConn, l: LaneRef, mut recv: QuicRecv) {
+/// Reads the stream of one call until both sides have ended it. `send`: for the writer, which starts with the
+/// CALL of the other side: that one opens many streams with one packet (PLANUNG QU6a).
+async fn read_call(c: RpcConn, l: LaneRef, mut recv: QuicRecv, mut send: Option<QuicSend>) {
     let mut done = c.done.subscribe();
     loop {
         let msg = tokio::select! {
@@ -216,7 +217,13 @@ async fn read_call(c: RpcConn, l: LaneRef, mut recv: QuicRecv) {
         };
         match msg {
             Ok(Some(msg)) => {
-                if !receive(&c, &l, &msg) {
+                let on = receive(&c, &l, &msg);
+                if l.s.lock().unwrap().id.is_some()
+                    && let Some(send) = send.take()
+                {
+                    tokio::spawn(write_loop(c.clone(), l.clone(), Out::Call(send)));
+                }
+                if !on {
                     break;
                 }
             }
@@ -241,6 +248,9 @@ async fn read_call(c: RpcConn, l: LaneRef, mut recv: QuicRecv) {
         if answered {
             end_lane(&l);
         }
+    }
+    if let Some(mut s) = send {
+        finish_quic(&mut s).ok(); // no call came over it
     }
     end_lane(&l);
 }

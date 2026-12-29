@@ -7,9 +7,12 @@ package alligator
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,6 +44,9 @@ const (
 	quicFirstWindow = 512 << 10
 	// quicLinger is how long a connection waits at its end until the other side has the last bytes.
 	quicLinger = time.Second
+	// quicReader is the buffer of a stream for the lengths of its messages; quic-go has one of its own, and the
+	// other side opens many streams with one packet (PLANUNG QU6a).
+	quicReader = 512
 )
 
 // QUICOptions says how to open an endpoint.
@@ -51,19 +57,41 @@ type QUICOptions struct {
 	Listen bool
 	// RetryFrom and HalfOpen; 0 = QUICRetryFrom and QUICHalfOpen.
 	RetryFrom, HalfOpen int
-	// Seed of the node, if it has one. After a restart the endpoint then tells the other side of a
-	// connection it no longer knows that it is over (stateless reset, RFC 9000 10.3).
+	// Seed of the node, if it has one. After a restart an endpoint that listens then tells the other side of
+	// a connection it no longer knows that it is over (stateless reset, RFC 9000 10.3).
 	Seed []byte
 }
 
 // quicResetKey is the key for stateless resets. Only the node itself needs it: BLAKE2s-256(key = seed,
-// "alligator/2 quic reset").
-func quicResetKey(seed []byte) *quic.StatelessResetKey {
+// "alligator/2 quic reset" ‖ IP address ‖ port), the address where it listens. Each port has a key of its own,
+// because it tells anybody the token for any connection ID it does not know; with one key for all, the token of a
+// connection of another port would be among them (RFC 9000 21.11, PLANUNG QU6b). at nil: the port only dials
+// and is another one after a restart, so the key is good for this run only.
+func quicResetKey(seed []byte, at *net.UDPAddr) *quic.StatelessResetKey {
 	if len(seed) == 0 {
 		return nil
 	}
-	k := quic.StatelessResetKey(blake2sKeyed(seed, []byte("alligator/2 quic reset")))
+	var k quic.StatelessResetKey
+	if at == nil {
+		rand.Read(k[:])
+		return &k
+	}
+	ip := at.IP.To4()
+	if ip == nil {
+		ip = at.IP.To16()
+	}
+	k = quic.StatelessResetKey(blake2sKeyed(seed, []byte("alligator/2 quic reset"), ip, binary.BigEndian.AppendUint16(nil, uint16(at.Port))))
 	return &k
+}
+
+// quicServicePorts are ports of services that would answer a packet, e.g. DNS: an attempt that comes from one has
+// a forged address. The same list as in s2n-quic, which Rust uses (RFC 9308 8.1).
+var quicServicePorts = []int{0, 17, 19, 53, 111, 123, 137, 138, 161, 389, 500}
+
+// fromService says whether an attempt to connect comes from such a port.
+func fromService(a net.Addr) bool {
+	u, ok := a.(*net.UDPAddr)
+	return ok && slices.Contains(quicServicePorts, u.Port)
 }
 
 // QUICEndpoint is one UDP port to listen and to dial.
@@ -87,7 +115,8 @@ func quicCount(ctx context.Context, e *QUICEndpoint) {
 // limitHalfOpen counts the connections that nobody has finished yet.
 func limitHalfOpen(e *QUICEndpoint, retryFrom, max int64) {
 	var half atomic.Int64
-	e.transport.VerifySourceAddress = func(net.Addr) bool { return half.Load() >= retryFrom }
+	// a service gets one small packet at most and no connection: it does not come back with the proof (QU6d)
+	e.transport.VerifySourceAddress = func(a net.Addr) bool { return half.Load() >= retryFrom || fromService(a) }
 	e.transport.ConnContext = func(ctx context.Context, _ *quic.ClientInfo) (context.Context, error) {
 		if half.Add(1) > max {
 			half.Add(-1)
@@ -146,7 +175,12 @@ func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
 	}
 	noBufferLine()
 	socket := quicSocket{udp}
-	t := &quic.Transport{Conn: socket, ConnectionIDLength: 16, StatelessResetKey: quicResetKey(o.Seed)}
+	own := socket.LocalAddr().(*net.UDPAddr)
+	at = own
+	if !o.Listen {
+		at = nil
+	}
+	t := &quic.Transport{Conn: socket, ConnectionIDLength: 16, StatelessResetKey: quicResetKey(o.Seed, at)}
 	retryFrom, max := o.RetryFrom, o.HalfOpen
 	if retryFrom == 0 {
 		retryFrom = QUICRetryFrom
@@ -154,7 +188,7 @@ func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
 	if max == 0 {
 		max = QUICHalfOpen
 	}
-	e := &QUICEndpoint{Addr: socket.LocalAddr().(*net.UDPAddr), socket: socket, transport: t}
+	e := &QUICEndpoint{Addr: own, socket: socket, transport: t}
 	limitHalfOpen(e, int64(retryFrom), int64(max))
 	e.dialer = func(ctx context.Context, addr net.Addr) (*quic.Conn, error) {
 		c, err := t.Dial(ctx, addr, conf, quicConfig())
@@ -384,7 +418,7 @@ func newQUICStream(c *QUICConn, s *quic.Stream) (*QUICStream, error) {
 	}
 	id := uint64(s.StreamID())
 	return &QUICStream{
-		ID: id, stream: s, reader: bufio.NewReaderSize(s, 32<<10), conn: c.conn,
+		ID: id, stream: s, reader: bufio.NewReaderSize(s, quicReader), conn: c.conn,
 		send: NewTransportStreamCipher(send, id), recv: NewTransportStreamCipher(recv, id),
 	}, nil
 }

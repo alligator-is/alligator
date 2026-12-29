@@ -596,9 +596,12 @@ pub async fn rpc_done(c: &RpcConn) {
     let _ = rx.wait_for(|d| *d).await;
 }
 
-/// Address of the other side, if known; over QUIC it can change (12.1).
+/// Address of the other side, if known; over QUIC it can change (12.1), and the new one counts once it is proven.
 pub fn remote_addr(c: &RpcConn) -> Option<std::net::SocketAddr> {
-    let now = c.streams.as_ref().and_then(|s| quic_remote(s));
+    let now = c
+        .streams
+        .as_ref()
+        .and_then(|s| quic_remote(s, c.remote_addr));
     now.or(c.remote_addr)
 }
 

@@ -109,12 +109,32 @@ func ReadStreamMessage(r io.Reader, c *TransportStreamCipher) ([]byte, error) {
 		c.failed = true
 		return nil, ErrConnection
 	}
-	msg := make([]byte, n)
-	if _, err := io.ReadFull(r, msg); err != nil {
-		if errors.Is(err, io.EOF) {
-			err = io.ErrUnexpectedEOF
-		}
+	msg, err := readGrowing(r, int(n))
+	if err != nil {
 		return nil, err
 	}
 	return OpenStreamMessage(c, msg)
+}
+
+// readFirst is the room for a message before anything of it has come.
+const readFirst = 4 << 10
+
+// readGrowing reads n bytes. The length alone, which costs the other side two bytes, gets it no room for a whole
+// message: the buffer grows with what has come, to four times of it (PLANUNG QU6a).
+func readGrowing(r io.Reader, n int) ([]byte, error) {
+	msg := make([]byte, 0, min(n, readFirst))
+	for {
+		have := len(msg)
+		msg = msg[:cap(msg)]
+		if _, err := io.ReadFull(r, msg[have:]); err != nil {
+			if errors.Is(err, io.EOF) {
+				err = io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
+		if len(msg) == n {
+			return msg, nil
+		}
+		msg = append(make([]byte, 0, min(n, 4*len(msg))), msg...)
+	}
 }
