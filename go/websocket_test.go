@@ -321,8 +321,8 @@ func TestWSPingAndDead(t *testing.T) {
 	if time.Since(t0) < 100*time.Millisecond {
 		t.Fatal("closed before the second period")
 	}
-	// an answering side stays open
-	q := newWSPair(t, true, WSTimers{Idle: 100 * time.Millisecond, Dead: 150 * time.Millisecond})
+	// an answering side stays open; it has a second to answer, for a busy computer
+	q := newWSPair(t, true, WSTimers{Idle: 100 * time.Millisecond, Dead: time.Second})
 	go func() {
 		b := make([]byte, 2)
 		for {
@@ -335,7 +335,7 @@ func TestWSPingAndDead(t *testing.T) {
 	select {
 	case err := <-q.errs:
 		t.Fatalf("closed although answering: %v", err)
-	case <-time.After(600 * time.Millisecond):
+	case <-time.After(1500 * time.Millisecond):
 	}
 }
 

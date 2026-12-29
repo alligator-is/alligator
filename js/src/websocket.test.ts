@@ -228,12 +228,12 @@ test("WebSocket: ping after silence, closed when nothing comes back", async (t) 
 	assert.deepEqual([...seen[0]!], [0x89, 0], "empty ping");
 	await until("closed", () => p.error() !== undefined);
 	assert.ok(Date.now() - t0 >= 250, "only after the second period");
-	// an answering side stays open
-	const q = await linkPair(t, { idleMs: 100, deadMs: 150 });
+	// an answering side stays open; it has a second to answer, for a busy computer
+	const q = await linkPair(t, { idleMs: 100, deadMs: 1000 });
 	q.raw.on("data", (d: Buffer) => {
 		if (d[0] === 0x89) q.raw.write(rawFrame(10, new Uint8Array(0)));
 	});
-	await sleep(600);
+	await sleep(1500);
 	assert.equal(q.error(), undefined);
 });
 

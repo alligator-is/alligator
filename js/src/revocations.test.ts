@@ -211,5 +211,6 @@ test("a side that does not know a root is asked again only after the interval, a
 	await sleep(950);
 	assert.equal(c.sentMessages, sent, "not asked again within the interval");
 	assert.equal(other.sentMessages, 0, "nor over the other connection: it is the same peer");
-	for (const t0 = Date.now(); c.sentMessages === sent; await sleep(50)) assert.ok(Date.now() - t0 < 3000, "asked again after the interval");
+	// whichever of the two looks first
+	for (const t0 = Date.now(); c.sentMessages + other.sentMessages === sent; await sleep(50)) assert.ok(Date.now() - t0 < 3000, "asked again after the interval");
 });

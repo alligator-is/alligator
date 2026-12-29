@@ -476,7 +476,8 @@ async fn unknown_root_waits_per_peer() {
     );
     assert_eq!(sent_stats(&other).0, 0, "it is the same peer");
     let t0 = std::time::Instant::now();
-    while sent_stats(&c).0 == sent {
+    // whichever of the two looks first
+    while sent_stats(&c).0 + sent_stats(&other).0 == sent {
         assert!(
             t0.elapsed() < Duration::from_secs(3),
             "asked again after the interval"

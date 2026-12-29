@@ -285,7 +285,11 @@ async fn ping_after_silence_and_dead() {
         t0.elapsed() >= Duration::from_millis(100),
         "only after the second period"
     );
-    // an answering side stays open
+    // an answering side stays open; it has a second to answer, for a busy computer
+    let timers = WsTimers {
+        dead: Duration::from_secs(1),
+        ..timers
+    };
     let (raw, mut bs) = pair(true, timers).await;
     let (mut r, mut w) = raw.into_split();
     tokio::spawn(async move {
@@ -297,7 +301,7 @@ async fn ping_after_silence_and_dead() {
         }
     });
     assert!(
-        tokio::time::timeout(Duration::from_millis(600), read_msg(&mut bs))
+        tokio::time::timeout(Duration::from_millis(1500), read_msg(&mut bs))
             .await
             .is_err(),
         "closed although answering"

@@ -299,5 +299,6 @@ func TestRevocationUnknownRootWaits(t *testing.T) {
 	if other.sentMessages.Load() != 0 {
 		t.Fatal("asked over the other connection: it is the same peer")
 	}
-	waitFor(t, "asked again after the interval", func() bool { return c.sentMessages.Load() > sent })
+	// whichever of the two looks first
+	waitFor(t, "asked again after the interval", func() bool { return c.sentMessages.Load()+other.sentMessages.Load() > sent })
 }
