@@ -161,6 +161,28 @@ func TestRevocationEndsStream(t *testing.T) {
 	}
 }
 
+// A check without a decision keeps a stream running only for a short time (8.8, RE8).
+func TestUndecidedEndsStream(t *testing.T) {
+	x := newEndSetup(t, false, 2*time.Second, time.Hour)
+	one := accessToken(t, clientID(t), "watch")
+	// the second token of this holder still counts, but its check never comes to an end
+	s := running(t, x.dial(t, one, slowToken(t)), "watch")
+	x.drop(t, one)
+	wantForbidden(t, "watch", recvErr(s))
+	waitUntil(t, "its handler stops", func() bool { return slices.Equal(x.stopped(), []string{"watch"}) })
+	if b, f := x.logged("busy"), x.logged("forbidden"); !slices.Equal(b, []string{"watch"}) || len(f) != 0 {
+		t.Fatal(b, f)
+	}
+	// a busy computer: twice in a row is no reason to end it
+	var u undecided
+	want := []bool{true, true, false, true, true, false, false}
+	for i, r := range []right{rightBusy, rightBusy, rightAllow, rightBusy, rightBusy, rightBusy, rightDeny} {
+		if got := u.goesOn(r); got != want[i] {
+			t.Fatal(i, got)
+		}
+	}
+}
+
 func TestStreamEndsWithToken(t *testing.T) {
 	x := newEndSetup(t, false, 2*time.Second, 50*time.Millisecond)
 	end := time.Now().Add(2 * time.Second).Truncate(time.Second)

@@ -3,14 +3,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createAccess, createTokenStore, tokenRefsOf } from "./access.ts";
 import { auditEntries, createAuditLog } from "./audit.ts";
-import { createAuthorizer, revoke, type TokenBundle } from "./authorizer.ts";
+import { addToken, createAuthorizer, revoke, type TokenBundle } from "./authorizer.ts";
+import { fromHex } from "./bytes.ts";
 import { FORWARD_OPEN, forwardMethods, forwardTo, forwardTarget, type ForwardLimits } from "./forward.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
@@ -190,6 +191,13 @@ test("a running forwarding ends with the right (PW4)", async (t) => {
 	revoke(a.authorizer, [info.blocks[0]!.revocationId]);
 	assert.deepEqual(await failed(streamRecv(a.s)), [403, undefined]);
 	assert.deepEqual(a.denied(), [FORWARD_OPEN]);
+	// the same with a second token whose check never comes to an end (RE8)
+	const v = JSON.parse(readFileSync(new URL("../../spec/vectors/authorizer.json", import.meta.url), "utf8")) as { tokens: { slow: { token: string } } };
+	const u = await run("", { lookMs: 20, askMs: 3_600_000 });
+	assert.equal(addToken(u.authorizer, client, { token: fromHex(v.tokens.slow.token) }), "ok");
+	revoke(u.authorizer, [(await inspectToken(u.tok.token, root.rootId)).blocks[0]!.revocationId]);
+	assert.deepEqual(await failed(streamRecv(u.s)), [403, undefined]);
+	assert.deepEqual(auditEntries(u.audit).filter((e) => e.kind === "busy").map((e) => e.detail), [FORWARD_OPEN]);
 	// expired: found by asking again; a token with `arg` is never cached (8.5)
 	const soon = new Date(Date.now() + 2000).toISOString().replace(/\.\d+Z$/, "Z");
 	const b = await run(`check if method("${FORWARD_OPEN}"), arg(0, "ssh"); check if time($t), $t < ${soon};`, { lookMs: 20, askMs: 50 });

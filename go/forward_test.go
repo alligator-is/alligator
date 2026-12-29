@@ -306,6 +306,20 @@ func TestForwardEndsWithTheRight(t *testing.T) {
 	if got := n.details("forbidden"); !slices.Equal(got, []string{ForwardOpen}) {
 		t.Error(got)
 	}
+	// the same with a second token whose check never comes to an end (RE8)
+	n, s, _ = run("", 20*time.Millisecond, time.Hour)
+	if r := AddToken(n.access.Authorizer, clientID(t), slowToken(t)); r != "ok" {
+		t.Fatal(r)
+	}
+	if b, err = biscuit.Unmarshal(n.token.Token); err != nil {
+		t.Fatal(err)
+	}
+	Revoke(n.access.Authorizer, b.RevocationIds())
+	_, err = StreamRecv(ctx, s)
+	wantSaid(t, "undecided", err, "403")
+	if got := n.details("busy"); !slices.Equal(got, []string{ForwardOpen}) {
+		t.Error(got)
+	}
 	// expired: found by asking again; a token with `arg` is never cached (8.5)
 	soon := time.Now().Add(2 * time.Second).UTC().Truncate(time.Second)
 	_, s, _ = run(fmt.Sprintf(`check if method("node.forward.open"), arg(0, "ssh"); check if time($t), $t < %s;`, soon.Format(time.RFC3339)), 20*time.Millisecond, 50*time.Millisecond)

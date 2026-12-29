@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.204)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.205)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3204,7 +3204,9 @@ spätere Version geplant.
   mindestens alle 2 s nach, ob sich Roots, Gruppenrechte oder Widerrufe geändert haben, und fragt spätestens alle 10 s
   auch ohne Änderung, denn ein Token kann abgelaufen sein. Ist das Recht weg oder der Peer nicht mehr zugelassen (8.10),
   endet der Stream mit `ERROR 403`, und der Handler wird abgebrochen. Ist die Prüfung nicht entschieden (`busy`, 8.5),
-  läuft der Stream weiter, und der Knoten fragt beim nächsten Nachsehen wieder. Ein Aufruf ohne Stream läuft zu Ende; ihn
+  läuft der Stream weiter, und der Knoten fragt beim nächsten Nachsehen wieder, aber höchstens zweimal in Folge (seit 0.205,
+  PLANUNG RE8): Bleibt auch die dritte Prüfung ohne Entscheidung, endet der Stream ebenso, im Audit-Log als `busy`. Denn wie
+  lange eine Prüfung dauert, bestimmen auch die Tokens des Aufrufers. Ein Aufruf ohne Stream läuft zu Ende; ihn
   begrenzt die Höchstdauer (4). Die Port-Weiterleitung prüft selbst (12.6). Methoden des Protokolls (`$…`) und Aufrufe über
   den lokalen Transport sind nicht betroffen.
 - Löscht der Speicher einen Eintrag nach `until`, vergisst auch der Authorizer dessen
@@ -5626,9 +5628,10 @@ Programm         Aufrufer                              Knoten                 Zi
 - **Solange sie läuft**, MUSS der Knoten das Recht weiter prüfen, mit derselben Entscheidung wie beim Aufruf
   (8.5): spätestens 2 s nach einer Änderung an Roots, Bereichen, lokalen Gruppenrechten oder Widerrufen, sonst
   mindestens alle 10 s. Fehlt es, endet die Weiterleitung mit `ERROR 403` und einem Eintrag `forbidden` im
-  Audit-Log, und der Knoten schließt die Verbindung zum Ziel. Eine zu lange geprüfte Entscheidung (8.5) beendet
-  nichts. Ein abgelaufenes Token wirkt so höchstens 10 s länger, ein widerrufenes 2 s, sobald
-  der Knoten den Widerruf kennt (8.8).
+  Audit-Log, und der Knoten schließt die Verbindung zum Ziel. Eine zu lange geprüfte Entscheidung (8.5) lässt sie
+  weiterlaufen, aber höchstens zweimal in Folge, wie bei jedem Stream (8.8, seit 0.205). Ein abgelaufenes Token wirkt so
+  höchstens 10 s länger, ein widerrufenes 2 s, sobald der Knoten den Widerruf kennt (8.8), und beides höchstens 4 s mehr,
+  wenn die Prüfung zu lange dauert.
 - **Bytes**: Items sind höchstens 16 KiB groß; etwas anderes als `bstr` gibt `ERROR 400` (7.2). Ein **leeres `bstr`
   beendet eine Richtung** (wie FIN bei TCP, 12.3), ebenso das Ende der Eingabe (`DONE`, 6.2). Sind beide
   Richtungen zu Ende, ist das Ergebnis `null`. Der Knoten liest vom Ziel nur, was er senden darf (6.3), und

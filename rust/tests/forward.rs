@@ -37,6 +37,21 @@ fn token(code: &str) -> TokenBundle {
     }
 }
 
+/// Token of the client (seed 1) whose check never comes to an end.
+fn slow_token() -> TokenBundle {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../spec/vectors/authorizer.json"
+    );
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let token = v["tokens"]["slow"]["token"].as_str().unwrap();
+    TokenBundle {
+        token: hex::decode(token).unwrap(),
+        ..TokenBundle::default()
+    }
+}
+
 fn hs(seed: &'static [u8; 32], remote: Option<&'static PeerId>) -> HandshakeConfig<'static> {
     HandshakeConfig {
         profile: Profile::Classic,
@@ -379,6 +394,19 @@ async fn ends_with_the_right() {
     revoke(&mut n.access.authorizer.lock().unwrap(), &ids);
     assert_eq!(said(stream_recv(&s).await), "403");
     assert_eq!(details(&n, "forbidden"), [FORWARD_OPEN]);
+    // the same with a second token whose check never comes to an end (RE8)
+    let n = start(&[("ssh", &echo)], RIGHT, limits(Duration::from_secs(3600))).await;
+    let s = open(&n, &["ssh"]).await;
+    say(&s, 1).await;
+    let ids = token_revocation_ids(&n.token.token).unwrap();
+    {
+        let mut az = n.access.authorizer.lock().unwrap();
+        let added = add_token(&mut az, &id(&CLIENT).0, &slow_token());
+        assert_eq!(added, AddResult::Ok);
+        revoke(&mut az, &ids);
+    }
+    assert_eq!(said(stream_recv(&s).await), "403");
+    assert_eq!(details(&n, "busy"), [FORWARD_OPEN]);
     // expired: found by asking again; a token with `arg` is never cached (8.5)
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let soon = now.as_secs() + 2;

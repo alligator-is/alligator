@@ -12,7 +12,8 @@ use crate::rpc::{
     CODE_UNREACHABLE, Call, CallError, RpcConn, ServiceMethod, Stream, call_error,
     open_stream_name, stream_close_send, stream_handler, stream_recv, stream_result, stream_send,
 };
-use crate::rpc_access::{Right, audit_conn, right_to};
+use crate::rpc_access::{Right, right_to};
+use crate::rpc_rights::{Undecided, audit_ended, goes_on_undecided};
 use crate::schema::json_value;
 use crate::transport::tune_tcp;
 use std::collections::{BTreeMap, HashMap};
@@ -222,6 +223,7 @@ async fn right_gone(call: &Call, limits: &ForwardLimits, p: &Progress) -> CallEr
         Some(authorizer_version(&a.authorizer.lock().unwrap()))
     };
     let (mut known, mut asked) = (version(), Instant::now());
+    let mut undecided = Undecided::default();
     loop {
         tokio::time::sleep(limits.look).await;
         let (at, half) = *p.0.lock().unwrap();
@@ -233,10 +235,10 @@ async fn right_gone(call: &Call, limits: &ForwardLimits, p: &Progress) -> CallEr
             continue;
         }
         match right_to(&call.conn, FORWARD_OPEN, KIND_DUPLEX, &call.args) {
-            Right::Busy => {} // not decided: ask again next time
+            r if goes_on_undecided(&mut undecided, r) => {}
             Right::Allow => (known, asked) = (seen, Instant::now()),
-            Right::Deny => {
-                audit_conn(&call.conn, "forbidden", FORWARD_OPEN);
+            r => {
+                audit_ended(&call.conn, r, FORWARD_OPEN);
                 return call_error(CODE_FORBIDDEN, None);
             }
         }

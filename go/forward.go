@@ -135,6 +135,7 @@ func watchForward(ctx context.Context, r Request, limits ForwardLimits, p *forwa
 		version = AuthorizerVersion(a.Authorizer)
 	}
 	asked := time.Now()
+	var u undecided
 	t := time.NewTicker(limits.Look)
 	defer t.Stop()
 	for {
@@ -154,12 +155,12 @@ func watchForward(ctx context.Context, r Request, limits ForwardLimits, p *forwa
 		if seen == version && time.Since(asked) < limits.Ask {
 			continue
 		}
-		switch rightTo(r.Conn, ServiceMethod{Name: r.Method, Kind: KindDuplex}, r.Args) {
-		case rightBusy: // not decided: ask again next time
-		case rightAllow:
+		switch again := rightTo(r.Conn, ServiceMethod{Name: r.Method, Kind: KindDuplex}, r.Args); {
+		case u.goesOn(again):
+		case again == rightAllow:
 			version, asked = seen, time.Now()
 		default:
-			auditConn(r.Conn, "forbidden", r.Method)
+			endedRight(r.Conn, again, r.Method)
 			stop(NewCallError(CodeForbidden, ""))
 			return
 		}

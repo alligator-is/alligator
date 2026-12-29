@@ -13,6 +13,7 @@ import { serveNode } from "./limits.ts";
 import { KIND } from "./manifest.ts";
 import { attenuateToken, createRoot, inspectToken, issueToken } from "./roots.ts";
 import { closeRpc, CODE, createService, describe, invokeName, isCallError, openStreamName, presentTokens, type RpcConn, serveRpc, streamRecv } from "./rpc.ts";
+import { goesOnUndecided } from "./rpc-rights.ts";
 import { connectHello } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -91,6 +92,25 @@ test("a revocation ends a running stream, one with another token goes on (8.8, R
 	assert.deepEqual(denied(x.audit, "forbidden"), ["watch"]);
 	assert.equal(o.entry.st.phase, "open");
 	await assert.rejects(openStreamName(c, "watch").then(streamRecv), forbidden);
+});
+
+test("a check without a decision keeps a stream running only for a short time (8.8, RE8)", async (t) => {
+	const v = JSON.parse(readFileSync(new URL("../../spec/vectors/authorizer.json", import.meta.url), "utf8")) as { tokens: { slow: { token: string } } };
+	const x = await setup(t);
+	const one = await token(["watch"]);
+	// the second token of this holder still counts, but its check never comes to an end
+	const c = await x.dial([one, { token: fromHex(v.tokens.slow.token) }]);
+	const s = await openStreamName(c, "watch");
+	assert.deepEqual(await streamRecv(s), { done: false, value: "on" });
+	await drop(x.a, one);
+	await assert.rejects(streamRecv(s), forbidden);
+	assert.deepEqual(x.ended, ["watch"]);
+	assert.deepEqual([denied(x.audit, "busy"), denied(x.audit, "forbidden")], [["watch"], []]);
+	// a busy computer: twice in a row is no reason to end it
+	const w = { undecided: 0 };
+	const looks = (["busy", "busy", "allow", "busy", "busy", "busy"] as const).map((r) => goesOnUndecided(w, r));
+	assert.deepEqual(looks, [true, true, false, true, true, false]);
+	assert.equal(goesOnUndecided({ undecided: 0 }, "deny"), false);
 });
 
 test("a stream ends with its token, and nothing is kept in the cache beyond it (8.5, RE1, RE3)", async (t) => {

@@ -1084,3 +1084,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   in ihrem Bereich, ohne dass ein Knoten etwas einträgt. Das eigene Netz kann sie jederzeit widerrufen, der Partner seine Tokens selbst. Dabei neu für alle Roots: Die Liste
   eines Roots mit Bereich trifft nur seine eigenen Tokens, und für die Höchstdauer zählt nur der Ablauf, den der Root selbst unterschrieben hat. Der Befehl und die App folgen.
   Alte und neue Knoten verstehen sich; alte lehnen Tokens von Partnern ab. SPEC 0.204.
+- Ein Widerruf beendet laufende Streams auch dann, wenn die Prüfung zu lange dauert (RE8, 2026-12-29): Bisher liefen ein Stream und eine Port-Weiterleitung weiter, solange der
+  Knoten zu keiner Entscheidung kam, und das lag auch in der Hand des Aufrufers. Jetzt gilt das höchstens zweimal in Folge, dann endet der Stream mit `403`. In Rust, Go und
+  TypeScript. Alte und neue Knoten verstehen sich. SPEC 0.205.

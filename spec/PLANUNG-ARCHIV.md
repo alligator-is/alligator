@@ -8179,7 +8179,7 @@ Eine Prüfung von außen ersetzt das nicht: Es zeigt, dass der Code rechnet wie 
 
 ### RE Rechte enden, wenn sie enden (2026-12-28, SPEC 0.200)
 
-Frage des Nutzers nach Lücken bei der Rechtevergabe. Beim Nachlesen im Code kamen sieben Punkte heraus. Sechs sind behoben, einer war es schon.
+Frage des Nutzers nach Lücken bei der Rechtevergabe. Beim Nachlesen im Code kamen sieben Punkte heraus. Sechs sind behoben, einer war es schon. RE8 kam bei der Prüfung des neuen Codes dazu.
 
 | Nr. | Vorher | Jetzt |
 |---|---|---|
@@ -8190,6 +8190,7 @@ Frage des Nutzers nach Lücken bei der Rechtevergabe. Beim Nachlesen im Code kam
 | RE5 | Ging die Datei `<root>.revocations` verloren, fing das Werkzeug bei Nummer 1 an. Die Knoten kannten diese Nummer und ließen den neuen Widerruf still weg. | Ohne die Liste wird nichts signiert. `alligator root revocations --from <node.json>` holt sie aus einem Knoten zurück. Ein Knoten meldet eine schon vergebene Nummer (`conflict`). |
 | RE6 | Verdacht: Ein Knoten, der den ML-DSA-Schlüssel eines `pq`-Roots noch nicht kennt, kann dessen Widerrufe nicht prüfen und lässt ein widerrufenes Token bis zur nächsten Abfrage zu. | War seit 0.161 behoben: Der Schlüssel kommt mit dem ersten Token, dann prüft der Knoten erst die wartenden Einträge und fragt die anderen bei der nächsten Gelegenheit, spätestens nach etwa einer Minute. Es bleibt, was für jeden neuen Knoten gilt: Er kennt Widerrufe erst, wenn er jemanden gefragt hat (8.8). |
 | RE7 | Startete ein Einladungslink die App, stand er in der Liste der Programme, solange sie lief, unter Linux für jeden Benutzer des Rechners lesbar. | Der Start mit dem Link startet die App ohne ihn neu und übergibt ihn über die Standardeingabe. Sichtbar ist er noch für einen Augenblick. Beim Befehl kann eine Einladung seit jeher aus einer Datei kommen. |
+| RE8 | Kam die Nachprüfung aus RE1 zu keiner Entscheidung (`busy`), lief der Stream weiter, ohne Grenze, ebenso eine Weiterleitung. Gedacht war das für einen überlasteten Rechner. Wie lange eine Prüfung dauert, bestimmen aber auch die Tokens des Aufrufers: Ein Stream konnte einen Widerruf überleben. | Seit 0.205 (2026-12-29) zählt „nicht entschieden“ höchstens zweimal in Folge als ja. Beim dritten Mal endet der Stream mit `403`, im Audit-Log steht `busy`. `429` wäre falsch: Das heißt „nichts ist gelaufen, versuch es wieder“ (VM16). |
 
 **Was bleibt (bekannt und beschrieben):** Ein Aufruf ohne Stream läuft nach einem Widerruf zu Ende, höchstens 5 Minuten. Ein Widerruf erreicht die Knoten, die ihn nicht direkt
 bekommen, erst mit der nächsten Abfrage, bis zu 15 Minuten später. Wer eine Einladung ohne `--confirm` abfängt, kann sie einlösen, solange sie offen ist.

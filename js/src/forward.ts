@@ -12,6 +12,7 @@ import { monotonicNow } from "./clock.ts";
 import { KIND } from "./manifest.ts";
 import { callError, openStreamName, streamCancel, streamCloseSend, streamEnded, streamRecv, streamResult, streamSend, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { auditConn, rightTo } from "./rpc-access.ts";
+import { goesOnUndecided } from "./rpc-rights.ts";
 
 /** Name of the method that opens a target. */
 export const FORWARD_OPEN = "node.forward.open";
@@ -187,17 +188,18 @@ function watchRight(conn: RpcConn, m: ServiceMethod, args: Value[], limits: Forw
 	const az = conn.access?.authorizer;
 	let version = az?.version;
 	let asked = monotonicNow();
+	const w = { undecided: 0 };
 	const t = setInterval(() => {
 		const now = monotonicNow();
 		if (p.half && now - p.at >= limits.halfMs) return stop(callError(CODE.timeout, "half open"));
 		if (!az || (az.version === version && now - asked < limits.askMs)) return;
 		const seen = az.version;
 		const right = rightTo(conn, m, args);
-		if (right === "busy") return; // not decided: ask again next time
+		if (goesOnUndecided(w, right)) return;
 		version = seen;
 		asked = now;
 		if (right === "allow") return;
-		auditConn(conn, "forbidden", m.name);
+		auditConn(conn, right === "busy" ? "busy" : "forbidden", m.name);
 		stop(callError(CODE.forbidden));
 	}, limits.lookMs);
 	t.unref();

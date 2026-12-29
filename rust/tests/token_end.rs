@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 over_quic![
     a_revocation_ends_a_running_stream,
+    a_check_without_a_decision_ends_a_stream,
     a_stream_ends_with_its_token,
     admission_ends_with_the_last_token,
 ];
@@ -49,6 +50,21 @@ fn token(rights: &[&str], end: i64) -> TokenBundle {
     }
 }
 
+/// Token of the client (seed 1) whose check never comes to an end.
+fn slow_token() -> TokenBundle {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../spec/vectors/authorizer.json"
+    );
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let token = v["tokens"]["slow"]["token"].as_str().unwrap();
+    TokenBundle {
+        token: hex::decode(token).unwrap(),
+        ..TokenBundle::default()
+    }
+}
+
 /// Notes the name when it is dropped, thus when the handler has ended.
 struct Ended(Arc<Mutex<Vec<String>>>, &'static str);
 
@@ -66,9 +82,9 @@ struct Setup {
     addr: String,
 }
 
-fn access(open: bool, admission: Duration, ask: Duration) -> Arc<Access> {
+fn access(time_ms: u64, open: bool, admission: Duration, ask: Duration) -> Arc<Access> {
     let limits = AuthorizerLimits {
-        time_ms: 1000,
+        time_ms,
         ..DEFAULT_AUTHORIZER_LIMITS
     };
     let mut az = new_authorizer(Profile::Classic, &id(&S2).0, &[], &[], limits, &[]).unwrap();
@@ -82,7 +98,12 @@ fn access(open: bool, admission: Duration, ask: Duration) -> Arc<Access> {
 
 /// A node whose streams send one item and then run until somebody ends them.
 async fn setup(open: bool, admission: Duration, ask: Duration) -> Setup {
-    let access = access(open, admission, ask);
+    setup_limited(1000, open, admission, ask).await
+}
+
+/// [`setup`] with a limit of its own for how long the check of a token may take, in ms.
+async fn setup_limited(time_ms: u64, open: bool, admission: Duration, ask: Duration) -> Setup {
+    let access = access(time_ms, open, admission, ask);
     let ended = Arc::new(Mutex::new(Vec::new()));
     let run = |name: &'static str, id: u64| {
         let ended = ended.clone();
@@ -195,7 +216,7 @@ async fn running(c: &RpcConn, name: &str) -> Stream {
 }
 
 async fn end_of(s: &Stream) -> u64 {
-    let r = tokio::time::timeout(Duration::from_secs(5), stream_recv(s)).await;
+    let r = tokio::time::timeout(Duration::from_secs(20), stream_recv(s)).await;
     r.expect("the stream goes on").unwrap_err().code
 }
 
@@ -205,6 +226,22 @@ fn code(r: Result<Value, CallError>) -> u64 {
 
 async fn echo(c: &RpcConn, text: &str) -> Result<Value, CallError> {
     invoke_name(c, "echo", vec![Value::Text(text.into())]).await
+}
+
+/// It keeps a stream running only for a short time (8.8, RE8).
+#[tokio::test]
+async fn a_check_without_a_decision_ends_a_stream() {
+    // a check without a decision takes twice as long as the limit
+    let x = setup_limited(200, false, Duration::from_secs(2), HOUR).await;
+    let one = token(&["watch"], now() + 30 * DAY);
+    // the second token of this holder still counts, but its check never comes to an end
+    let c = x.dial(&[one.clone(), slow_token()]).await;
+    let s = running(&c, "watch").await;
+    x.drop_token(&one);
+    assert_eq!(end_of(&s).await, CODE_FORBIDDEN);
+    assert_eq!(x.stopped(), ["watch"]);
+    assert_eq!(x.logged("busy"), ["watch"]);
+    assert!(x.logged("forbidden").is_empty());
 }
 
 #[test]
@@ -314,7 +351,7 @@ fn a_root_with_max_days_admits_only_with_a_token_that_ends_in_time() {
         ("20 days", of(20), false),
         ("20 days, a copy with 5", short, false),
     ] {
-        let a = access(false, HOUR, HOUR);
+        let a = access(1000, false, HOUR, HOUR);
         let mut az = a.authorizer.lock().unwrap();
         let scope = RootScope {
             prefixes: vec![String::new()],

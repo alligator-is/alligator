@@ -11,14 +11,42 @@ const (
 	RightsLook = 2 * time.Second
 	// RightsAsk: after this time it asks in any case, for a token may have ended.
 	RightsAsk = 10 * time.Second
+	// RightsUndecided: after so many checks in a row without a decision the caller has not shown its
+	// right any more (RE8).
+	RightsUndecided = 3
 )
 
 // rightWatch: a running stream whose right is asked for again, and when that was done last.
 type rightWatch struct {
-	method  ServiceMethod
-	args    []any
-	version uint64
-	at      time.Time
+	method    ServiceMethod
+	args      []any
+	version   uint64
+	at        time.Time
+	undecided undecided
+}
+
+// undecided counts the checks in a row that have not come to a decision (8.5).
+type undecided int
+
+// goesOn: may a running stream go on although the check has not come to a decision? On a busy computer
+// that passes, so ask again with the next look. But how long a check takes is also up to the tokens of
+// the caller, so only twice in a row (RE8).
+func (u *undecided) goesOn(r right) bool {
+	if r != rightBusy {
+		*u = 0
+		return false
+	}
+	*u++
+	return *u < RightsUndecided
+}
+
+// endedRight writes down why a running stream ends: no right any more, or none shown (8.8).
+func endedRight(c *RPCConn, r right, method string) {
+	kind := "forbidden"
+	if r == rightBusy {
+		kind = "busy"
+	}
+	auditConn(c, kind, method)
 }
 
 // lapseAdmission, before each call: a peer whose last token was revoked or has ended is no longer admitted
@@ -91,12 +119,12 @@ func lookAtRights(c *RPCConn) {
 			if version == w.version && time.Since(w.at) < ask {
 				continue
 			}
-			switch rightAgain(c, w) {
-			case rightBusy: // not decided: ask again next time
-			case rightAllow:
+			switch r := rightAgain(c, w); {
+			case w.undecided.goesOn(r):
+			case r == rightAllow:
 				w.version, w.at = version, time.Now()
 			default:
-				auditConn(c, "forbidden", w.method.Name)
+				endedRight(c, r, w.method.Name)
 				failEntry(c, e, CodeForbidden)
 			}
 		}

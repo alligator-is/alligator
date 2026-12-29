@@ -1,6 +1,7 @@
 //! A right that ends while a stream runs (SPEC 8.8, PLANUNG RE1): revoked, expired or taken away. As
 //! long as it runs, the node looks every few seconds and ends it with `403` once its caller may no
-//! longer call the method. Same in TS (`rpc-rights.ts`) and Go (`rpc_rights.go`).
+//! longer call the method, also when no check comes to a decision any more (RE8). Same in TS
+//! (`rpc-rights.ts`) and Go (`rpc_rights.go`).
 
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,26 @@ use crate::rpc_access::{
 pub const RIGHTS_LOOK: Duration = Duration::from_secs(2);
 /// After this time it asks in any case, for a token may have ended.
 pub const RIGHTS_ASK: Duration = Duration::from_secs(10);
+/// After so many checks in a row without a decision the caller has not shown its right any more (RE8).
+pub const RIGHTS_UNDECIDED: u32 = 3;
+
+/// Counts the checks in a row that have not come to a decision (8.5).
+#[derive(Default)]
+pub(crate) struct Undecided(u32);
+
+/// May a running stream go on although the check has not come to a decision? On a busy computer that
+/// passes, so ask again with the next look. But how long a check takes is also up to the tokens of the
+/// caller, so only twice in a row.
+pub(crate) fn goes_on_undecided(u: &mut Undecided, right: Right) -> bool {
+    u.0 = if right == Right::Busy { u.0 + 1 } else { 0 };
+    right == Right::Busy && u.0 < RIGHTS_UNDECIDED
+}
+
+/// Writes down why a running stream ends: no right any more, or none shown (8.8).
+pub(crate) fn audit_ended(c: &RpcConn, right: Right, method: &str) {
+    let busy = right == Right::Busy;
+    audit_conn(c, if busy { "busy" } else { "forbidden" }, method);
+}
 
 /// May the peer call this method now? Methods of the protocol and the free ones need no right (12.2,
 /// EL17), load methods have their own rule (12.5).
@@ -57,6 +78,7 @@ pub(crate) async fn right_ends(c: &RpcConn, watch: Option<RightWatch>) {
         return std::future::pending().await;
     };
     let (mut known, mut asked) = (w.version, Instant::now());
+    let mut undecided = Undecided::default();
     loop {
         tokio::time::sleep(a.look).await;
         let seen = rights_version(c);
@@ -71,12 +93,27 @@ pub(crate) async fn right_ends(c: &RpcConn, watch: Option<RightWatch>) {
             Right::Deny
         };
         match right {
-            Right::Busy => {} // not decided: ask again next time
+            r if goes_on_undecided(&mut undecided, r) => {}
             Right::Allow => (known, asked) = (seen, Instant::now()),
-            Right::Deny => {
-                audit_conn(c, "forbidden", &w.name);
+            r => {
+                audit_ended(c, r, &w.name);
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A busy computer: twice in a row is no reason to end a stream (RE8).
+    #[test]
+    fn undecided_only_twice_in_a_row() {
+        use Right::*;
+        let mut u = Undecided::default();
+        let looks =
+            [Busy, Busy, Allow, Busy, Busy, Busy, Deny].map(|r| goes_on_undecided(&mut u, r));
+        assert_eq!(looks, [true, true, false, true, true, false, false]);
     }
 }
