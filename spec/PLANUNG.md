@@ -44,6 +44,7 @@ MV1 (Methoden umbenennen). Bei OF3 und OF5 zuerst nachsehen, was die App schon l
 | PR2 | RE | **macOS:** Die Tests der Bibliotheken, des Befehls und der App laufen dort schon bei jedem Push (`ci.yml`). Es fehlt: die App in GitHub Actions auch bauen und einmal starten. Von Hand macht der Nutzer vor der Beta auf einem Mac: App installieren und öffnen, einen Knoten anlegen und starten, Autostart ein- und nach dem Abmelden prüfen. Einladungslinks öffnen die App unter macOS noch nicht (`deeplink.rs`), das ist vorher zu bauen. |
 | SP2 | 75 | Die Übersetzungen der App hat niemand mit dieser Muttersprache gelesen; ob der Befehl mehr als Deutsch und Englisch spricht. |
 | ES3 | ES | Go: den Einmal-Schlüssel von ML-KEM mit `runtime/secret` löschen, sobald es ohne Schalter zu Go gehört (Entscheidung des Nutzers, 2026-12-27). Bei jeder neuen Go-Version nachsehen. |
+| PK1 | – | **Pakete, die am 2026-12-29 nicht mit aktualisiert wurden**, vor der nächsten Alpha wieder ansehen: `flate2` bleibt auf 1.1.11, denn ab 1.2.0 bringt es zwei neue Pakete mit (`sirocco`, `adler32furious`, beide erst seit Oktober 2026 auf crates.io); neue Pakete nur nach Rückfrage. `bitflags` 2.13.3, `plist` 1.11.1 und `marked` 18.4.5 waren am selben Tag erschienen. `@fontsource/source-code-pro` 6 ist ein Sprung der Hauptversion, nur für die Webseite. |
 
 **Bewusst so gelassen** (Gründe im Archiv)
 
