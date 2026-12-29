@@ -227,7 +227,7 @@ async fn pump(from: &Input, to: &Output, budget: Option<&AtomicI64>) -> Result<(
                     return Err(guest_limit());
                 }
                 // back pressure by reading slower
-                tokio::time::sleep(pace_wait(&mut pace, Instant::now(), b.len())).await;
+                brake(&mut pace, b.len()).await;
                 output_send(to, Value::Bytes(b))
                     .await
                     .map_err(|_| ended(CODE_UNREACHABLE))?;
@@ -438,6 +438,15 @@ fn pace_wait(p: &mut Pace, now: Instant, n: usize) -> Duration {
     p.at = now;
     p.credit = saved.min(RELAY_RATE) - n as f64;
     Duration::from_secs_f64((-p.credit / RELAY_RATE).max(0.0))
+}
+
+/// Waits so long, and not at all below the rate: even a sleep of no length ends only with the next tick of the
+/// clock, which is 16 ms under Windows.
+async fn brake(p: &mut Pace, n: usize) {
+    let wait = pace_wait(p, Instant::now(), n);
+    if !wait.is_zero() {
+        tokio::time::sleep(wait).await;
+    }
 }
 
 /// The end of a relayed connection that its user holds; `_held` tells the tasks behind it once it is dropped.
@@ -737,6 +746,20 @@ pub fn relay_listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Below the rate an item goes on at once, without a tick of the clock.
+    #[tokio::test]
+    async fn no_wait_below_the_rate() {
+        async fn at_once(p: &mut Pace, n: usize) -> bool {
+            let mut f = std::pin::pin!(brake(p, n));
+            std::future::poll_fn(|cx| Poll::Ready(f.as_mut().poll(cx).is_ready())).await
+        }
+        let mut p = pace(Instant::now());
+        for _ in 0..5 {
+            assert!(at_once(&mut p, 10_000).await);
+        }
+        assert!(!at_once(&mut p, RELAY_RATE as usize).await, "over the rate");
+    }
 
     // RL6: a connection saves up one second at most.
     #[test]
