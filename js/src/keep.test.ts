@@ -109,14 +109,17 @@ test("a kept peer that takes every connection for a duplicate is dialed once a s
 	const a = await node(t, 2);
 	const ticket = ticketText({ peerId: a.peerId, addrs: [addrOf(a)] });
 	const b = await node(t, 3, { connect: { keep: [ticket] } }, { random: () => 0.5 });
-	let refused = 0;
-	for (const end = Date.now() + 2500; Date.now() < end; await sleep(5)) {
+	// two seconds between the first and the third; on a busy computer it may take longer, never less
+	const refused: number[] = [];
+	for (const end = Date.now() + 20_000; refused.length < 3; await sleep(5)) {
+		assert.ok(Date.now() < end, `${refused.length} connections in 20 s`);
 		const c = live(a, b.peerId);
 		if (!held(c)) continue;
 		void goawayRpc(c!, GOAWAY.duplicate);
-		refused++;
+		refused.push(performance.now());
 	}
-	assert.ok(refused >= 2 && refused <= 4, `${refused} connections in 2.5 s`);
+	const took = refused[2]! - refused[0]!;
+	assert.ok(took >= 1500, `three connections in ${took} ms`);
 	await until("back", () => held(live(a, b.peerId)));
 });
 

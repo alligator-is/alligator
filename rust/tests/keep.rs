@@ -316,17 +316,27 @@ async fn kept_peer_that_refuses_as_duplicate_is_dialed_with_a_pause() {
         },
     )
     .await;
-    let mut refused = 0;
-    let end = Instant::now() + Duration::from_millis(2500);
-    while Instant::now() < end {
+    // two seconds between the first and the third; on a busy computer it may take longer, never less
+    let mut refused = vec![];
+    let end = Instant::now() + Duration::from_secs(20);
+    while refused.len() < 3 {
+        assert!(
+            Instant::now() < end,
+            "{} connections in 20 s",
+            refused.len()
+        );
         tokio::time::sleep(Duration::from_millis(5)).await;
         let c = live(&a.n, &b.n.peer_id);
         if held(c.clone()) {
             goaway_rpc(&c.unwrap(), GOAWAY_DUPLICATE, DEFAULT_DRAIN_GRACE, None);
-            refused += 1;
+            refused.push(Instant::now());
         }
     }
-    assert!((2..=4).contains(&refused), "{refused} connections in 2.5 s");
+    let took = refused[2] - refused[0];
+    assert!(
+        took >= Duration::from_millis(1500),
+        "three connections in {took:?}"
+    );
     until("back", 8000, || held(live(&a.n, &b.n.peer_id))).await;
 }
 

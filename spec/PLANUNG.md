@@ -1603,9 +1603,11 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Aufruf genau dann, stellte der Knoten ihn nicht zurück (8.7), und der Peer zählte als Gast. Einem echten Gast fehlte in derselben Lücke die Pause der Frist (8.10): Die Verbindung brach nach 10 s
   ab. Jetzt beginnt Rust erst danach zu lesen, wie Go und TypeScript schon immer. Zwei Tests in Rust halten den Start genau dort an (`start_access_tests.rs`) und scheitern mit
   der alten Reihenfolge; ein dritter prüft, dass eine beim Start geschlossene Verbindung ganz verschwindet. Lokal scheiterte vorher 1 von 24 Läufen, jetzt keiner von 96. Am Protokoll ändert sich nichts.
-- **CI36 Zwei Tests hingen am Tempo des Rechners (2026-12-29, behoben):** Nach dem Push von 0.210 waren zwei Teile rot, beide wegen des Tests. In TypeScript unter Linux: Seit RE9 zählt die Wartezeit bis
+- **CI36 Drei Tests hingen am Tempo des Rechners (2026-12-29, behoben):** Nach dem Push von 0.210 waren zwei Teile rot, beide wegen des Tests. In TypeScript unter Linux: Seit RE9 zählt die Wartezeit bis
   zur nächsten Frage nach Widerrufen je Peer. Danach fragt die Verbindung, die zuerst nachsieht; der Test mit zwei Verbindungen wartete nur auf die erste. In Rust unter macOS: Ein Test über WebSocket gab
-  der Gegenseite 150 ms zum Antworten, jetzt 1 s. Beides ist in allen drei Sprachen gleich geändert.
+  der Gegenseite 150 ms zum Antworten, jetzt 1 s. Beides ist in allen drei Sprachen gleich geändert. Im nächsten Lauf kam ein dritter dazu, in TypeScript unter Windows: Ein Peer,
+  der jede Verbindung als doppelt ablehnt, soll nur einmal je Sekunde gewählt werden. Der Test zählte die Verbindungen in 2,5 s, und auf dem langsamen Rechner war es erst eine. Jetzt misst er die Zeit
+  von der ersten bis zur dritten, mindestens 1,5 s.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

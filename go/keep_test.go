@@ -191,17 +191,21 @@ func TestKeptConnectionBackAfterRestart(t *testing.T) {
 func TestKeptDuplicateWaits(t *testing.T) {
 	a := findNode(t, 2, nil, keepRights, RunOptions{})
 	b := findNode(t, 3, map[string]any{"connect": map[string]any{"keep": []string{ticketOf(t, a)}}}, keepRights, RunOptions{Random: func() float64 { return 0.5 }})
-	refused := 0
-	for end := time.Now().Add(2500 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	// two seconds between the first and the third; on a busy computer it may take longer, never less
+	refused := []time.Time{}
+	for end := time.Now().Add(20 * time.Second); len(refused) < 3; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d connections in 20 s", len(refused))
+		}
 		c := liveConn(a, b.PeerID)
 		if !heldConn(c) {
 			continue
 		}
 		GoawayRPC(c, GoawayDuplicate, 0, 0)
-		refused++
+		refused = append(refused, time.Now())
 	}
-	if refused < 2 || refused > 4 {
-		t.Fatalf("%d connections in 2.5 s", refused)
+	if took := refused[2].Sub(refused[0]); took < 1500*time.Millisecond {
+		t.Fatalf("three connections in %v", took)
 	}
 	waitLong(t, "back", 8*time.Second, func() bool { return heldConn(liveConn(a, b.PeerID)) })
 }
