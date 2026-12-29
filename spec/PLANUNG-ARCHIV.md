@@ -8218,10 +8218,14 @@ Richtungen zugleich und unter voller Last (0 von 28 800). Von den Items schnelle
 | Rust, zwei Knoten, je 600 `NOTIFY`s, 4 Läufe: über TCP | 125 bis 171, schnelle 87 bis 125 | 0 (20 Läufe) |
 | dieselben über QUIC | 119 bis 143, schnelle 3 bis 11 | 0 (20 Läufe) |
 | Go, 1200 `NOTIFY`s: TCP / QUIC / QUIC ohne Datagramme | 529 / 566 / 767 | 0 / 0 / 0 |
+| TypeScript, 1200 `NOTIFY`s: TCP / ganzer Knoten / 50 während des Starts | 0 / 0 / 0 | nichts zu ändern |
 | Rust, Schübe von 20 schnellen `NOTIFY`s alle 16 ms über QUIC, 1200 Stück | 477 bis 531 | 0, bei einem Teil der Läufe 6 bis 18 im ersten Schub (NO3) |
 
 **Was in Rust weiter gilt:** Die Futures laufen gleichzeitig. Mit `|c| async move { … }` beginnt alles erst dort, also ohne Reihenfolge; das steht jetzt bei `notify_handler`. Während der
 Knoten noch startet, warten `NOTIFY`s ebenfalls je für sich. Wer die Reihenfolge braucht, nimmt am einfachsten einen Stream: Dort stimmt sie in allen drei Sprachen.
+
+**TypeScript** war von Anfang an in Ordnung: Der Handler beginnt beim Lesen der Nachricht (`handleNotify` in `js/src/rpc-inbound.ts`). Geordnet ist er bis zu seinem ersten `await`, danach
+laufen die Handler gleichzeitig. Das steht jetzt bei `createService`.
 
 **Anders in Go:** Ein Handler blockiert dort, niemand sieht von außen, wann der Teil fertig ist, auf den es ankommt. Darum wartet jeder auf das Ende des vorigen, aber höchstens dessen
 erlaubte Dauer (9.2). Folgen, die bei `ServiceMethod` stehen:
@@ -8232,4 +8236,4 @@ erlaubte Dauer (9.2). Folgen, die bei `ServiceMethod` stehen:
 - **Ausnahme:** Freie Methoden des Knotens selbst starten wie bisher sofort. `node.nat.sync` wählt mehrere Sekunden lang und hätte sonst die der Anwendung aufgehalten.
 - Was angekommen ist, wird auch nach dem Ende der Verbindung noch bearbeitet, wie vorher.
 
-Tests: `notifies_begin_in_order` (`rust/tests/quic_node.rs`), `before_the_future` (`rust/tests/notify.rs`), `go/notify_order_test.go`. Alte und neue Knoten verstehen sich, zwischen ihnen ändert sich nichts.
+Tests: `notifies_begin_in_order` (`rust/tests/quic_node.rs`), `before_the_future` (`rust/tests/notify.rs`), `go/notify_order_test.go`, `js/src/notify-order.test.ts`. Alte und neue Knoten verstehen sich, zwischen ihnen ändert sich nichts.

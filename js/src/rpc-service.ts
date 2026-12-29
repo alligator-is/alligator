@@ -75,7 +75,9 @@ export type Service = {
 
 /**
  * Checks the methods and builds manifest and hash. kind 0 and 4 (NOTIFY) need `handler`,
- * kind 1 to 3 `stream`. For NOTIFY the handler's result is discarded.
+ * kind 1 to 3 `stream`. For NOTIFY the handler's result is discarded, and those of a connection begin
+ * in the order of arrival: up to its first `await` a handler is alone, after that they run at the same
+ * time. What the order counts for belongs before it.
  */
 export function createService(methods: ServiceMethod[]): Service {
 	for (const m of methods) {
