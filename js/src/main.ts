@@ -23,6 +23,7 @@ export * from "./config-log.ts";
 export * from "./authorizer.ts";
 export * from "./access.ts";
 export * from "./revocations.ts";
+export * from "./mandate.ts";
 export * from "./audit.ts";
 export * from "./node.ts";
 export * from "./local.ts";

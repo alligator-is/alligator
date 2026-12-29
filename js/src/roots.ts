@@ -360,6 +360,11 @@ function coseParts(entry: Uint8Array): { prot: Value; payload: Uint8Array; sigs:
 	return { prot: v[0]!, payload: v[2], sigs: v[3]! };
 }
 
+/** The payload of what a root signed (8.8), without checking the signatures; `undefined` if the structure does not match. */
+export function cosePayload(entry: Uint8Array): Uint8Array | undefined {
+	return coseParts(entry)?.payload;
+}
+
 /** Checks a `COSE_Sign1` with an Ed25519 key, strictly as in 8.8; returns the payload, otherwise `undefined`. */
 export function verifyCose1(entry: Uint8Array, ed: Uint8Array, aad: Uint8Array): Uint8Array | undefined {
 	const c = coseParts(entry);

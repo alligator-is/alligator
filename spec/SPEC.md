@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.202)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.203)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3502,6 +3502,44 @@ Token des Partners mit `group("admins")` bringt nichts, mit `group("zone:ch")` b
 es keine Zone, mit `group("org:partner")` bekommt es die Rechte, die `access.datalog`
 `org:partner` gibt, außer `admin.*`; keines der beiden erreicht `admin.roots.*` oder
 `admin.config.set`.
+
+### 8.13 Vollmacht für einen Partner (seit 0.203)
+
+Ein Root KANN einem anderen Root, dem **Partner**, eine **Vollmacht** geben: Tokens des Partners gelten dann auf jedem
+Knoten, der dem Aussteller vertraut, in einem festen Bereich und bis zu einem festen Tag. Kein Knoten braucht dafür einen
+Eintrag in `roots`. Der Partner stellt gewöhnliche Tokens aus (8.3); eine Vollmacht weitergeben kann er nicht, es gibt nur
+diese eine Stufe (PLANUNG DK2 bis DK19).
+
+```
+mandate = [1, issuer: root-id, partner: root-id, scope, from: uint, until: uint, nonce: bstr .size 16]
+scope   = [prefixes: [* name], groups: [* name], maxDays: uint]
+```
+
+- **Signatur**: wie ein Widerruf (8.8), `COSE_Sign1` im Profil `classic`, `COSE_Sign` mit Ed25519 und ML-DSA-65 im Profil
+  `pq`, mit `external_aad = "alligator/2 mandate"` und denselben Regeln für die Header.
+- **Kennung**: SHA-512 der Payload (64 Byte). Sie steht in keinem Feld. Die Signatur taugt nicht dafür: Im Profil `pq`
+  könnte jemand, der Ed25519 bricht, sie erneuern und so einem Widerruf entgehen.
+- **Form** (MUSS, `vectors/mandate.json`): Die Payload ist deterministisch codiert (neu codiert byte-gleich) und die ganze
+  Vollmacht höchstens 16 KiB groß. Aussteller und Partner sind verschieden und haben dasselbe Profil. Präfixe und Gruppen
+  sind Namen nach 8.3 und nicht leer, höchstens 32 je Liste, keiner doppelt, und zusammen mindestens einer. Kein Präfix ist
+  `admin` oder beginnt mit `admin.`. `maxDays` ist 1 bis 30. `from` liegt vor `until`, höchstens 365 Tage; beide sind Unix-Zeiten in
+  Sekunden. Eine Vollmacht, die davon abweicht, ist ungültig, auch wenn der Aussteller sie unterschrieben hat.
+- **Wann sie gilt**: Der Knoten vertraut dem Aussteller ohne Bereich (8.12; der eigene Schlüssel zählt dazu), `from` ist
+  höchstens 5 min in der Zukunft, `until` noch nicht erreicht, und die Kennung ist nicht widerrufen. Das prüft der Knoten
+  bei jeder Entscheidung; ein gemerktes „erlaubt“ endet spätestens mit `until`.
+- **Was sie bewirkt**: Steht der Root eines Tokens in `roots`, zählt nur dieser Eintrag. Sonst gilt das Token wie eines
+  von einem Root mit dem Bereich der Vollmacht (8.12), mit denselben Regeln im Code. Gelten mehrere Vollmachten für den
+  Partner, zählt jede für sich: Ein Aufruf ist erlaubt, wenn eine ihn erlaubt. Die Bereiche werden nicht gemischt.
+- **Reihenfolge**: Größe, Form, Aussteller, Zeit und Widerruf prüft der Knoten vor den Signaturen.
+- **Schlüssel des Ausstellers**: Im Profil `pq` geht der ML-DSA-65-Schlüssel des Ausstellers mit der Vollmacht mit, denn
+  der Knoten kennt ihn vielleicht noch nicht (8.11). Er MUSS zum Hash in der Root-ID passen.
+- **Grenzen**: höchstens 4 Vollmachten je Partner und 64 zusammen; weitere nimmt der Knoten nicht auf. Aufgenommen wird
+  nur, was ein eigener Root unterschrieben hat, ein Fremder kann die Plätze also nicht füllen. Abgelaufene und widerrufene
+  zählen nicht mit und werden gelöscht.
+- **Widerruf**: Der Aussteller widerruft die Kennung in seiner Liste wie ein Token (8.8), mit `until` der Vollmacht. Damit
+  enden alle Tokens des Partners, die keine andere Vollmacht haben; laufende Streams wie dort.
+- **Datenschutz**: Wer die Vollmacht sieht, sieht den Bereich. Namen von Personen gehören nicht hinein.
+- **Ältere Knoten** kennen den Root des Partners nicht und lehnen seine Tokens ab wie bisher.
 
 ## 9. Sicherheit
 
@@ -7485,6 +7523,9 @@ Noch offen:
   ID, Reihenfolge und Zahl der Signaturen, ML-DSA-Schlüssel) und ein Ablauf von 15
   Schritten für den Speicher (Ergebnisse nach 8.8, Antworten auf `since`, Löschen
   nach `until`).
+- Vollmacht (`vectors/mandate.json`, erstellt; seit 0.203): 49 Fälle in beiden Profilen (5 gültig, 44 ungültig: Form, Bereich,
+  Zeiten, Codierung, `external_aad`, fremde Schlüssel), je mit dem Ergebnis vor der Prüfung der Signaturen (8.13), und wann
+  eine Vollmacht gilt.
 - Konfiguration (`vectors/config.json`, erstellt): 24 Fälle für `node.json` mit
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots

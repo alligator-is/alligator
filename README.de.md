@@ -1077,3 +1077,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   antwortet, jetzt mit einem Reset; die direkte steht nach gut 3 min. Es genügt, die Gegenseite zu aktualisieren. Am Protokoll ändert sich nichts.
 - Ein Relay in Rust erkennt Rechte auch beim ersten Aufruf (CI35, 2026-12-29): Rief ein Knoten sofort nach dem Verbinden an, hielt ihn ein Relay in Rust selten für einen Gast und
   wies ihn ab, wenn die Plätze für Gäste voll waren. Jetzt wartet der Aufruf immer, bis die Rechte geladen sind, wie in Go und TypeScript. Am Protokoll ändert sich nichts.
+- Vollmacht für Partner, erster Teil (DK, 2026-12-29): Ein Netz kann einem Partner erlauben, seinen Leuten selbst Tokens auszustellen, in einem festen Bereich und höchstens ein
+  Jahr. Fertig sind die Form der Vollmacht, das Ausstellen und die Prüfung in Rust, Go und TypeScript. Methoden der Verwaltung oder alle Methoden kann sie nie enthalten. Die
+  Knoten nutzen sie noch nicht, das kommt als Nächstes. Alte und neue Knoten verstehen sich. SPEC 0.203.

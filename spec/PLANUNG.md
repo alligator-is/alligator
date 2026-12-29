@@ -102,22 +102,30 @@ Biscuit-Bibliotheken (A.3) Third-Party-Blöcke in allen drei Sprachen gleich kö
 
 **Geprüft (2026-12-28):** Sie können es nicht. `biscuit-go` v2.2.3, die neueste Fassung, liest nur Datalog v3.0 und kennt keine Blöcke, die ein anderer signiert.
 
-**Vorschlag (2026-12-28, noch nicht gebaut; die Dauer nach DK6 hat der Nutzer bestätigt): eine Vollmacht statt einer Kette im Token.** Der eigene Root unterschreibt einen Zettel: „Tokens
+**Entscheidung (2026-12-28, wird seit 2026-12-29 gebaut; die Dauer nach DK6 hat der Nutzer bestätigt): eine Vollmacht statt einer Kette im Token.** Der eigene Root unterschreibt einen Zettel: „Tokens
 von Root P gelten bei uns, in diesem Bereich, bis zu diesem Tag.“ Der Partner stellt damit gewöhnliche Tokens mit seinem eigenen Root aus. Kein Knoten braucht einen neuen
 Eintrag in `node.json`; es genügt, dass er dem eigenen Root vertraut.
 
 | Nr. | Frage | Vorschlag |
 |---|---|---|
-| DK2 | Form | `[1, root-id des Ausstellers, root-id des Partners, scope, from, until]`, signiert wie ein Widerruf (8.8), im Profil `pq` also mit beiden Signaturen, mit eigener `external_aad`. `scope` wie in 8.12: `prefixes`, `groups` und hier als Pflicht `maxDays`. |
+| DK2 | Form | `[1, root-id des Ausstellers, root-id des Partners, scope, from, until, nonce]`, signiert wie ein Widerruf (8.8), im Profil `pq` also mit beiden Signaturen, mit eigener `external_aad`. `scope` wie in 8.12: `prefixes`, `groups` und hier als Pflicht `maxDays`. |
 | DK3 | Weg | Der Partner gibt sie jedem Token mit. Der Inhaber legt beides vor, `$token` liefert sie als weiteres Feld. Der Knoten prüft sie einmal und merkt sie sich. |
-| DK4 | Prüfung | Steht der Root des Tokens nicht in `roots`, zählt eine Vollmacht von einem Root, der dort **ohne** Bereich steht, oder vom eigenen Schlüssel. Das Token gilt dann genau wie das eines Roots mit diesem Bereich: dieselben Regeln im Code (8.12), kein Fact im Token kann sie ändern. Steht der Partner selbst in `roots`, gilt nur dieser Eintrag. |
+| DK4 | Prüfung | Steht der Root des Tokens nicht in `roots`, zählt eine Vollmacht von einem Root, der dort **ohne** Bereich steht (DK13). Das Token gilt dann genau wie das eines Roots mit diesem Bereich: dieselben Regeln im Code (8.12), kein Fact im Token kann sie ändern. Steht der Partner selbst in `roots`, gilt nur dieser Eintrag. |
 | DK5 | Was der Partner darf | Tokens für seine Leute ausstellen, nur für die genannten Methoden und Gruppen. Nie `admin.*`, nie alle Methoden (`""`). Was eine Gruppe darf, bestimmt weiter jeder Knoten in `access.datalog`. Eine Vollmacht weitergeben kann er nicht: Es gibt nur diese eine Stufe. |
 | DK6 | Wie lange | Vollmacht: Standard 90 Tage, höchstens 365. Tokens des Partners: Standard höchstens 30 Tage (`maxDays`), nie länger als die Vollmacht. So entschieden vom Nutzer (2026-12-28). |
-| DK7 | Widerruf | (1) Die ganze Vollmacht: Ihre ID ist ihre Ed25519-Signatur, 64 Byte wie jede Revocation-ID. Der eigene Root widerruft sie in seiner gewöhnlichen Liste, und alle Tokens des Partners enden. (2) Der Partner widerruft eines seiner Tokens in seiner Liste; die Knoten fragen danach wie bei jedem Root, solange sie seine Vollmacht kennen. (3) Der eigene Root widerruft ein einzelnes Token des Partners, wenn er dessen ID kennt; das geht schon heute. |
+| DK7 | Widerruf | (1) Die ganze Vollmacht: Ihre Kennung (DK12) ist 64 Byte lang wie jede Revocation-ID. Der eigene Root widerruft sie in seiner gewöhnlichen Liste, und alle Tokens des Partners enden. (2) Der Partner widerruft eines seiner Tokens in seiner Liste; die Knoten fragen danach wie bei jedem Root, solange sie seine Vollmacht kennen. (3) Der eigene Root widerruft ein einzelnes Token des Partners, wenn er dessen ID kennt; das geht schon heute. |
 | DK8 | Grenzen | Eine Liste des Partners erreicht einen Knoten nur über jemanden, der sie hat, meist über einen Knoten des Partners. Darum `maxDays` als Pflicht. Der Knoten kennt höchstens 64 Vollmachten zugleich. Wer die Vollmacht sieht, sieht auch den Bereich; Namen von Personen gehören nicht hinein. |
 | DK9 | Ältere Knoten | Sie kennen den Root des Partners nicht und lehnen seine Tokens ab wie bisher. Es wird also nie mehr erlaubt als gedacht. |
 | DK10 | Was bleibt | `roots` mit Bereich: für wenige Knoten der einfachere Weg. Einladungs-Roots und eigene Geräte ändern sich nicht. |
 | DK11 | Verlängern | Vor dem Ende stellt der eigene Root eine neue Vollmacht aus, die alte gilt bis zu ihrem Ende weiter. Die Leute des Partners bekommen die neue mit ihrem nächsten Token. Der Befehl erinnert 30 Tage vor dem Ende daran, denn so lange können Tokens mit der alten noch unterwegs sein. |
+| DK12 | Kennung der Vollmacht | **Anders als in DK7:** nicht ihre Ed25519-Signatur, sondern der SHA-512 der Payload (64 Byte, passt in jeden Widerruf). Grund: Im Profil `pq` könnte jemand mit einem Quantencomputer die Ed25519-Signatur neu erzeugen und die von ML-DSA-65 behalten. Beide wären gültig, die Kennung aber neu und der Widerruf umgangen. Beim Token deckt das Siegel die Signatur (8.11), hier gibt es keines. Die Payload trägt dazu 16 zufällige Byte, damit zwei gleiche Vollmachten verschiedene Kennungen haben. |
+| DK13 | Wer sie ausstellt | Ein Root, dem der Knoten ohne Bereich vertraut; der eigene Schlüssel gehört dazu, denn er ist auch ein Root (8.1). Ob das noch so ist, prüft der Knoten bei jeder Entscheidung, nicht nur beim Aufnehmen. Aussteller und Partner haben dasselbe Profil, sonst käme ein `classic`-Partner in ein `pq`-Netz. |
+| DK14 | Grenzen im Inhalt | `prefixes` nie `""`, nie `admin` oder mit `admin.` beginnend; mindestens ein Präfix oder eine Gruppe, je höchstens 32. `maxDays` 1 bis 30, fest geprüft, nicht nur Standard. `until` höchstens 365 Tage nach `from`. Höchstens 16 KiB. Das prüft jeder Knoten, nicht nur der Befehl: Auch ein unvorsichtig ausgestellter Zettel gibt nie mehr. |
+| DK15 | Mehrere zugleich | Jede gültige Vollmacht zählt für sich, die Bereiche werden nicht gemischt: Ein Aufruf ist erlaubt, wenn eine davon ihn erlaubt. Höchstens 4 je Partner und 64 insgesamt; aufgenommen wird nur, was der eigene Root unterschrieben hat, ein Fremder kann den Platz also nicht füllen. |
+| DK16 | Reihenfolge der Prüfung | Erst das Billige: Größe, Form, Aussteller bekannt, Zeit, Widerruf. Erst dann die Signaturen. Die Uhr des Ausstellers darf 5 min vorgehen (`from`), `until` gilt genau. |
+| DK17 | Was der Befehl sich merkt | Neben dem Root eine Liste der ausgestellten Vollmachten wie die der Widerrufe. `partner revoke <root-id>` widerruft damit **alle** eines Partners, auch die verlängerte; sonst bliebe eine vergessene gültig. |
+| DK18 | Liste des Partners | Seine Widerrufe treffen **nur seine eigenen Tokens**, nie die eines anderen Roots. Kommt mit Teil (b). |
+| DK19 | ML-DSA-Schlüssel des Ausstellers | Im Profil `pq` kennt ein Knoten den Schlüssel eines Roots erst nach dessen erstem Token (8.11). Die Vollmacht bringt ihn deshalb mit; er muss zum Hash in der Root-ID passen. |
 
 Ablauf: Der Partner schickt seine Root-ID. `alligator partner allow <root-id> --group org:partner --prefix shop. --days 90` schreibt die Vollmacht in eine Datei, die er bekommt. Er stellt
 Tokens aus wie immer und nennt dabei die Datei. `alligator partner revoke <datei>` beendet alles.
@@ -125,7 +133,7 @@ Tokens aus wie immer und nennt dabei die Datei. `alligator partner revoke <datei
 **Warum keine Kette im Token:** Go kann sie nicht lesen, `holder` bräuchte neue Regeln, das Siegel (8.11) müsste jedes Glied decken, und Rechte aus fremden Blöcken sind die Art von Fehler, die ZB1
 war. Die Vollmacht nutzt den Bereich, den Widerruf und das Siegel, die es schon gibt.
 
-**Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript; (b) Vorlegen, Speichern und Widerruf im Knoten, dazu ein Lauf über alle drei Sprachen; (c) Befehl und Anleitung; (d) Anzeige in der App.
+**Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript, **fertig** (2026-12-29, SPEC 8.13, 0.203: `js/src/mandate.ts`, `go/mandate.go`, `rust/src/mandate.rs`); (b) Vorlegen, Speichern und Widerruf im Knoten, dazu ein Lauf über alle drei Sprachen; (c) Befehl und Anleitung; (d) Anzeige in der App.
 
 ### MV1 Methoden umbenennen und weiterentwickeln (offen, 2026-12-22)
 

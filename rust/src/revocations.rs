@@ -66,7 +66,7 @@ fn empty_map(v: &Value) -> bool {
 
 /// The COSE array `[protected, {}, payload, signatures]`: its protected header, payload and
 /// signatures.
-fn cose_parts(entry: &[u8]) -> Option<(Value, Vec<u8>, Value)> {
+pub(crate) fn cose_parts(entry: &[u8]) -> Option<(Value, Vec<u8>, Value)> {
     let Ok(Value::Array(a)) = decode_value(entry) else {
         return None;
     };
