@@ -84,7 +84,9 @@ func TestQUICQuietConnectionEndsAtOnce(t *testing.T) {
 	longQuiet(c)
 	longQuiet(s)
 	CloseRPCGracefully(c, 10*time.Second)
-	if !QUICClosed(c.SC.Streams) {
+	select {
+	case <-c.SC.Streams.conn.Context().Done():
+	case <-time.After(quicLinger / 2): // if the other side was first, quic-go ends the streams just before the connection (CI41)
 		t.Fatal("the connection waits although nothing is on its way")
 	}
 	<-RPCDone(s)

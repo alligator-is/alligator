@@ -1577,6 +1577,9 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Aufruf für die zweite kommen zusammen an, und das Relay gab den Platz in einem eigenen Ablauf frei. War der langsamer, zählte der Gast für einen Moment doppelt. In Go traf es 70 von 993 schnellen Aufrufen, im Docker-Netz
   1 von 24 Läufen; in Rust ist der Ablauf derselbe. Auch Peers mit dem Recht traf es, wenn sie den letzten Platz brauchten. Jetzt wartet ein Relay in allen drei Sprachen bis zu 500 ms auf einen freien Platz, bevor es ablehnt.
   Das hilft auch, wenn der Abbruch erst nach dem Aufruf kommt. Ausnutzen lässt sich das Warten nicht: Es belegt keinen Platz, und jeder Versuch zählt wie bisher vorher (10 pro Minute bei Gästen). Je ein Test in allen drei Sprachen.
+- **CI41 `TestQUICQuietConnectionEndsAtOnce` in Go selten rot (2026-12-30, behoben, nur der Test):** Aufgefallen im Lauf zum Tag `go/v0.1.0-alpha.4`, unter Last nachgestellt (12 von rund 3100).
+  Schließt die Gegenseite zuerst, meldet quic-go das Ende der Streams etwa eine halbe Millisekunde vor dem Ende der Verbindung, und der Test fragte dazwischen. Jetzt wartet er bis zu einer
+  halben Sekunde; der Fehler aus QU4zq, eine ganze Sekunde, fällt weiter auf (nachgeprüft). Danach 2905 Läufe ohne Fehler. Die veröffentlichte Fassung ist davon nicht betroffen.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 
