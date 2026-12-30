@@ -5,7 +5,9 @@ use alligator::admin_client::*;
 use alligator::cbor::Value;
 use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
 use alligator::multiaddr::parse_multiaddr;
-use alligator::rpc::{Call, ServiceMethod, close_rpc, handler, invoke_name};
+use alligator::rpc::{
+    Call, ServiceMethod, close_rpc, handler, invoke_name, notify_handler, renamed_from,
+};
 use alligator::run::{RunOptions, close_node, run_node};
 use alligator::ticket::{Ticket, ticket_text};
 use std::path::PathBuf;
@@ -106,8 +108,18 @@ async fn connects_over_tcp_and_local_transport() {
         }))),
         handler: handler(|_: Call| async { Ok(Value::Null) }),
     };
+    // the same under an old name, and one with fast data that is going away (SPEC 5.7, 7.3)
+    let old = renamed_from(&hello, "greet", 9);
+    let place = ServiceMethod {
+        name: "place".into(),
+        id: 10,
+        describe: Some(json_to_value(&serde_json::json!({
+            "delivery": "fast", "deprecated": true,
+        }))),
+        handler: notify_handler(|_: Call| async { Ok(Value::Null) }),
+    };
     let options = RunOptions {
-        methods: vec![hello],
+        methods: vec![hello, old, place],
         ..RunOptions::default()
     };
     let n = run_node(&dir.join("node.json"), options).await.unwrap();
@@ -139,6 +151,19 @@ async fn connects_over_tcp_and_local_transport() {
     assert_eq!(names, sorted);
     // own methods in the language asked for, without one in English (SPEC 7.2)
     assert!(list.iter().any(|m| m["desc"] == "begrüßt"));
+    let entry = |name: &str| list.iter().find(|m| m["name"] == name).unwrap();
+    assert_eq!(
+        entry("greet"),
+        &serde_json::json!({"name": "greet", "kind": 0, "desc": "begrüßt", "replacedBy": "hello"})
+    );
+    assert_eq!(
+        entry("hello"),
+        &serde_json::json!({"name": "hello", "kind": 0, "desc": "begrüßt"})
+    );
+    assert_eq!(
+        entry("place"),
+        &serde_json::json!({"name": "place", "kind": 4, "delivery": "fast", "deprecated": true})
+    );
     let methods = describe_methods(&c, "").await.unwrap();
     assert!(methods.contains("\"greets\"") && !methods.contains("begrüßt"));
     close_rpc(&c);

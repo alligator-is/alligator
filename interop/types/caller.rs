@@ -160,6 +160,13 @@ async fn call_forms(node: &RunningNode, peer: &PeerId, at: &ConnectOptions) {
         forms::held_for_19(node, peer, at).await.expect("heldFor"),
         "heldFor"
     );
+    // the old name still works, and the compiler knows that it is old (SPEC 7.3)
+    #[expect(deprecated)]
+    let got = forms::may(node, peer, "a", None, None, None, at).await;
+    assert_eq!(got.expect("may"), [Value::Text("a".into())]);
+    #[expect(deprecated)]
+    let got = forms::going(node, peer, at).await;
+    assert_eq!(got.expect("going"), "still here");
     // no right covers such a name (SPEC 8.3), but it is a function
     let e = forms::method20(node, peer, at)
         .await

@@ -448,6 +448,10 @@ fn function_doc(f: &Function) -> String {
     for p in params {
         s += &comment(&format!("{}: {}", p.name, p.desc), "");
     }
+    // a paragraph of its own: this is how the tools of Go know it
+    if let Some(old) = &f.old {
+        s += &format!("//\n{}", comment(&format!("Deprecated: {old}."), ""));
+    }
     s
 }
 

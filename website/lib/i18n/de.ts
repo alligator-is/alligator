@@ -486,6 +486,10 @@ export const de: Dict = {
 						title: "Sie aufrufen",
 						text: "Argumente sind JSON, wo es geht, sonst Text. Eine Source gibt ihre Items zeilenweise aus, dann ihr Ergebnis. Andere Peers rufen genauso über das Netz mit einem Token auf: siehe den ersten Knoten.",
 					},
+					{
+						title: "Eine Methode umbenennen",
+						text: "Aufrufer finden eine Methode über ihren Namen. Soll `echo` jetzt `say` heißen, bekommt sie den neuen Namen und eine neue ID, und `renamedFrom` bietet sie eine Zeit lang auch unter dem alten Namen und der alten ID an. Wer noch den alten Namen aufruft, merkt nichts; der Befehl, die App und die Dateien von `alligator types` sagen, wie die Methode jetzt heißt. Nichts wechselt von selbst: Ein Recht für den alten Namen gilt nicht für den neuen, also erlaube beide.",
+					},
 				],
 				test: [
 					{
@@ -519,6 +523,10 @@ export const de: Dict = {
 						title: "Fehler und ihre Codes",
 						text: "Ab 1000 sind es deine eigenen Codes. 400 kommt vom Schema, 404 heißt: Diese Methode gibt es nicht.",
 					},
+					{
+						title: "Eine Methode umbenennen",
+						text: "Aufrufer finden eine Methode über ihren Namen. Soll `add` jetzt `sum` heißen, bekommt sie den neuen Namen und eine neue ID, und `RenamedFrom` bietet sie eine Zeit lang auch unter dem alten Namen und der alten ID an. Wer noch den alten Namen aufruft, merkt nichts; der Befehl, die App und die Dateien von `alligator types` sagen, wie die Methode jetzt heißt. Nichts wechselt von selbst: Ein Recht für den alten Namen gilt nicht für den neuen, also erlaube beide.",
+					},
 				],
 				test: [
 					{
@@ -550,6 +558,10 @@ export const de: Dict = {
 					{
 						title: "Fehler und ihre Codes",
 						text: "Ab 1000 sind es deine eigenen Codes. 400 kommt vom Schema, 404 heißt: Diese Methode gibt es nicht.",
+					},
+					{
+						title: "Eine Methode umbenennen",
+						text: "Aufrufer finden eine Methode über ihren Namen. Soll `add` jetzt `sum` heißen, bekommt sie den neuen Namen und eine neue ID, und `renamed_from` bietet sie eine Zeit lang auch unter dem alten Namen und der alten ID an. Wer noch den alten Namen aufruft, merkt nichts; der Befehl, die App und die Dateien von `alligator types` sagen, wie die Methode jetzt heißt. Nichts wechselt von selbst: Ein Recht für den alten Namen gilt nicht für den neuen, also erlaube beide.",
 					},
 				],
 				test: [

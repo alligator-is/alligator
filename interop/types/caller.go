@@ -105,6 +105,9 @@ func callForms(ctx context.Context, node *alligator.RunningNode, peer alligator.
 	must(0, forms.Delete(ctx, node, peer, "a", "b", o))
 	equal("held-for", must(forms.HeldFor(ctx, node, peer, o)), "held-for")
 	equal("heldFor", must(forms.HeldFor_19(ctx, node, peer, o)), "heldFor")
+	// old methods still work (SPEC 7.3)
+	equal("may", must(forms.May(ctx, node, peer, "a", nil, nil, nil, o)), []any{"a"})
+	equal("going", must(forms.Going(ctx, node, peer, o)), "still here")
 	// no right covers such a name (SPEC 8.3), but it is a function
 	if _, err := forms.Method20(ctx, node, peer, o); err == nil || !strings.Contains(err.Error(), "403") {
 		panic(fmt.Sprint("method 20: ", err))

@@ -525,6 +525,17 @@ pub fn describe_fault(d: &Value) -> Option<String> {
             return Some("ordered: delivery".into());
         }
     }
+    if let Some(v) = get(d, "deprecated")
+        && !matches!(v, Value::Bool(_))
+    {
+        return Some("deprecated: value".into());
+    }
+    // tools show the name, so nothing in it can hide or look like something else (SPEC 7.3)
+    if let Some(v) = get(d, "replacedBy")
+        && !matches!(v, Value::Text(t) if crate::balance::is_group_name(t))
+    {
+        return Some("replacedBy: value".into());
+    }
     for k in ["desc", "usage"] {
         if let Some(f) = get(d, k).and_then(|text| text_fault(text, &[])) {
             return Some(format!("{}: {}", schema_path_text(k, &f.path), f.reason));

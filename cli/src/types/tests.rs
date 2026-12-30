@@ -418,3 +418,56 @@ fn the_go_package() {
         Some("main")
     );
 }
+
+/// Old methods (SPEC 7.3): the editor shows the function crossed out and says what to use.
+#[test]
+fn old_methods_are_deprecated() {
+    let args =
+        json!({"t": "tuple", "elems": [{"t": "str", "desc": "which one, if there are several"}]});
+    let methods = [
+        (
+            "shop.order",
+            8,
+            0,
+            json!({"desc": "orders", "args": args, "replacedBy": "shop.order.v2"}),
+        ),
+        ("shop.order.v2", 9, 0, json!({"desc": "orders"})),
+        ("shop.price", 10, 0, json!({"replacedBy": "price.now"})),
+        ("price.now", 11, 0, json!({})),
+        ("shop.gone", 12, 0, json!({"deprecated": true})),
+        ("shop.bad", 13, 0, json!({"replacedBy": "*/ x"})),
+    ];
+    let [ts, go, rust] = files(&methods, "shop.");
+    for (code, marks) in [
+        (
+            &ts,
+            [
+                "/**\n * orders\n * @deprecated use orderV2, which calls shop.order.v2\n * @param arg1 which one, if there are several",
+                " * @deprecated use the method price.now\n */\nexport async function price(",
+                " * @deprecated the node is going to take this method away\n */\n",
+            ],
+        ),
+        (
+            &go,
+            [
+                "//\n// Deprecated: use OrderV2, which calls shop.order.v2.\nfunc Order",
+                "//\n// Deprecated: use the method price.now.\nfunc Price",
+                "//\n// Deprecated: the node is going to take this method away.\n",
+            ],
+        ),
+        (
+            &rust,
+            [
+                "#[deprecated(note = \"use order_v2, which calls shop.order.v2\")]\npub async fn order(",
+                "#[deprecated(note = \"use the method price.now\")]\npub async fn price(",
+                "#[deprecated(note = \"the node is going to take this method away\")]\n",
+            ],
+        ),
+    ] {
+        for mark in marks {
+            assert!(code.contains(mark), "{mark}: {code}");
+        }
+        let count = code.to_lowercase().matches("deprecated").count();
+        assert_eq!(count, 3, "only the old ones: {code}");
+    }
+}

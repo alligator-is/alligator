@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import {
-	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Switch, Text, tokens, Tooltip,
+	Badge, Body1, Button, Caption1, Field, Input, makeStyles, MessageBar, MessageBarActions, MessageBarBody, Switch, Text, tokens, Tooltip,
 } from "@fluentui/react-components"
 import { BookQuestionMarkRegular, BracesRegular, ChevronDownRegular, ChevronRightRegular, PlayRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
@@ -16,7 +16,7 @@ import { ResultView, StreamRunner } from "./method-io.tsx"
 import { CandidatesSection } from "./candidates.tsx"
 import { openHelp } from "./help-view.tsx"
 import { ValueEditor } from "./value-editor.tsx"
-import { filterMethods, isFast, methodDesc } from "../services/method-text.ts"
+import { filterMethods, isFast, methodDesc, oldText } from "../services/method-text.ts"
 import { draftFrom, draftOf, valueOf, type Draft, type Schema } from "../services/value-form.ts"
 import { CHUNK_MAX } from "../core/identities.ts"
 import { sizeText, wireSize } from "../services/bytes.ts"
@@ -65,7 +65,10 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 	const network = useService(NetworkServiceIdentity)
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	const i18n = useOptionalService(I18nServiceIdentity)
+	const selection = useOptionalService(SelectionServiceIdentity)
 	const desc = methodDesc(method, t)
+	const old = oldText(method, t)
+	const next = method.replacedBy
 	const [args, setArgs] = useState("")
 	// with an argument tuple a form (SPEC 7.2: args is always a tuple)
 	const argSchema = useMemo(() => {
@@ -119,6 +122,14 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 			<Text weight="semibold" font="monospace">{method.name}</Text>
 			{desc ? <Body1>{desc}</Body1> : null}
 			{method.usage ? <Caption1 className={styles.hint}>{method.usage}</Caption1> : null}
+			{old ? (
+				<MessageBar intent="warning" data-old={method.name}>
+					<MessageBarBody>{old}</MessageBarBody>
+					{next !== undefined && selection ? (
+						<MessageBarActions><Button size="small" onClick={() => selection.method.set(next)}>{t("methods.toNew")}</Button></MessageBarActions>
+					) : null}
+				</MessageBar>
+			) : null}
 			{<>
 				{mode === "form" && fields ? (
 					<div className={styles.form} data-form={method.name}>
@@ -201,6 +212,7 @@ export function MethodsPanel() {
 	const base = methods.filter((m) => isBuiltIn(m.name))
 	const row = (m: MethodInfo) => {
 		const desc = methodDesc(m, t)
+		const old = oldText(m, t)
 		return (
 			<div key={m.name} role="option" aria-selected={m.name === selected}
 				className={`${styles.item} ${m.name === selected ? styles.selected : ""}`} onClick={() => selection.method.set(m.name)}>
@@ -208,6 +220,11 @@ export function MethodsPanel() {
 					<Text className={styles.name}>{m.name}</Text>
 					{desc ? <Caption1 className={`${styles.hint} ${styles.desc}`}>{desc}</Caption1> : null}
 				</div>
+				{old ? (
+					<Tooltip content={old} relationship="description">
+						<Badge size="small" appearance="outline" color="warning">{t("methods.old")}</Badge>
+					</Tooltip>
+				) : null}
 				{isFast(m) ? (
 					<Tooltip content={t("methods.fastHint")} relationship="description">
 						<Badge size="small" appearance="outline" color="informative">{t("methods.fast")}</Badge>

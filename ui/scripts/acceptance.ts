@@ -47,8 +47,11 @@ type Lang = "ts" | "go" | "rust"
 const LANGS: Lang[] = ["ts", "go", "rust"]
 type NodeInfo = { lang: Lang, dir: string, json: string, peer: string, addr: string, ticket: string }
 
+/** An old name in the list of methods is checked, but it does not belong in the pictures of the help. */
+const OLD_NAME = !process.env.ACCEPTANCE_HELP_SHOTS
+
 /** An own program with own methods, as in a service from `alligator new`. */
-const PROGRAM = `import { runNode } from ${JSON.stringify(pathToFileURL(join(repo, "js", "src", "main.ts")).href)}
+const PROGRAM = `import { renamedFrom, runNode } from ${JSON.stringify(pathToFileURL(join(repo, "js", "src", "main.ts")).href)}
 const methods = [
 	{
 		name: "hello",
@@ -79,6 +82,7 @@ const methods = [
 		},
 	},
 ]
+${OLD_NAME ? 'methods.push(renamedFrom(methods[0], "greet", 11))' : ""}
 const node = await runNode(process.argv[2], { methods })
 console.log("Node " + node.peer + " is running.")
 `
@@ -325,6 +329,20 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		const got = readFileSync(outFile)
 		assert.equal(got.length, 5500)
 		assert.equal(got[1000], 1000 % 251)
+	})
+
+	// an old name (SPEC 7.3): it still works, the app names the new one and goes there only on a click
+	if (OLD_NAME) await step("Knoten ts lokal: Alte Methode nennt die neue", async () => {
+		await select(ts, "here")
+		const r = await callMethod("greet", '["Eva"]')
+		assert.ok(r.ok && r.text.includes("hi Eva"), r.text)
+		const note = await page<string>(`A.until(() => document.querySelector("[data-old=greet]"), "note about the old method").then((e) => A.norm(e.innerText))`)
+		assert.ok(note.includes(t("methods.replaced", { name: "hello" })), note)
+		const row = await page<string>(`A.norm([...document.querySelectorAll("[role=listbox]")].find((l) => l.ariaLabel === ${q(t("methods.title"))}).querySelector("[aria-selected=true]").innerText)`)
+		assert.ok(row.startsWith("greet ") && row.includes(` ${t("methods.old")} `), row)
+		await page(`A.click(${q(t("methods.toNew"))}, document.querySelector("[data-old=greet]"))`)
+		await page(`A.until(() => document.querySelector("[data-form=hello]"), "form of the new method")`)
+		assert.equal(await page<boolean>(`!document.querySelector("[data-old]")`), true, "the new one is not old")
 	})
 
 	// 3c. the QR ticket of the selected node

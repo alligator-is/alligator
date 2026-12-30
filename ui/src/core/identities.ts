@@ -288,6 +288,10 @@ export type MethodInfo = {
 	result?: unknown
 	/** "fast": only the newest value counts, single ones may be missing (SPEC 5.7). */
 	delivery?: string
+	/** An old method: the one of this node to use instead (SPEC 7.3). Only shown, never called by itself. */
+	replacedBy?: string
+	/** The method is going away, and the node names no other one. */
+	deprecated?: boolean
 }
 
 // ---------------------------------------------------------------------------------------------------------

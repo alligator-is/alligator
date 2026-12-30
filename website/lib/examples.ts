@@ -123,6 +123,15 @@ const ADDER_ERRORS: Step = {
 	],
 	output: lines("error: div: 1000 division by zero", "error: add: 400 args[1]: type", "error: mul: 404 mul – the node does not offer this method (list with “node methods”)"),
 }
+const ADDER_RENAMED_CALLS = lines("alligator node methods --own", "alligator node call add 2 3")
+const ADDER_RENAMED_OUT = lines(
+	"add  call    [old, now sum] adds two numbers",
+	"div  call    divides a by b",
+	"sum  call    adds two numbers",
+	"3 functions and streams (whether you may call them is decided by the node)",
+	"5",
+	"add is old: use sum instead.",
+)
 /** The sketch of the two methods in Go and Rust. */
 const ADDER_SKETCH: Line[] = [
 	[0, 1, "CALL add [2, 3]"],
@@ -264,6 +273,27 @@ export const EXAMPLES: Example[] = [
 			{ code: [{ terminal: 1, text: "cargo run" }], output: lines("     Running `target/debug/adder`", "peer <peer-id>", "listening on 127.0.0.1:4100") },
 			ADDER_CALLS,
 			ADDER_ERRORS,
+			{
+				code: [
+					{
+						file: "src/main.rs",
+						text: lines(
+							"use alligator::{Call, ServiceMethod, Value, call_error, handler, renamed_from};",
+							"",
+							"fn methods() -> Vec<ServiceMethod> {",
+							"    let mut all = vec![",
+							'        // sum, once add: name "sum", id 10',
+							"        // div as before",
+							"    ];",
+							'    all.push(renamed_from(&all[0], "add", 8));',
+							"    all",
+							"}",
+						),
+					},
+					{ terminal: 2, text: ADDER_RENAMED_CALLS },
+				],
+				output: ADDER_RENAMED_OUT,
+			},
 		],
 		test: [
 			{
@@ -283,7 +313,7 @@ export const EXAMPLES: Example[] = [
 				),
 			},
 		],
-		spec: ["6", "6.4"],
+		spec: ["6", "6.4", "7.3"],
 		files: ["rust/examples/streams.rs"],
 	},
 	{
@@ -302,6 +332,24 @@ export const EXAMPLES: Example[] = [
 			{ code: [{ terminal: 1, text: lines("go mod tidy", "go run .") }], output: lines("peer <peer-id>", "listening on 127.0.0.1:4100") },
 			ADDER_CALLS,
 			ADDER_ERRORS,
+			{
+				code: [
+					{
+						file: "main.go",
+						text: lines(
+							"func methods() []alligator.ServiceMethod {",
+							"\tall := []alligator.ServiceMethod{",
+							'\t\t// sum, once add: Name "sum", ID 10',
+							"\t\t// div as before",
+							"\t}",
+							'\treturn append(all, alligator.RenamedFrom(all[0], "add", 8))',
+							"}",
+						),
+					},
+					{ terminal: 2, text: ADDER_RENAMED_CALLS },
+				],
+				output: ADDER_RENAMED_OUT,
+			},
 		],
 		test: [
 			{
@@ -323,7 +371,7 @@ export const EXAMPLES: Example[] = [
 				),
 			},
 		],
-		spec: ["6", "6.2"],
+		spec: ["6", "6.2", "7.3"],
 		files: ["go/examples/streams/main.go", "go/cmd/alligator-node/main.go"],
 	},
 	{
@@ -365,6 +413,31 @@ export const EXAMPLES: Example[] = [
 				code: [{ terminal: 2, text: lines("alligator node call echo hello", "alligator node call count 5") }],
 				output: lines('"hello"', "1", "2", "3", "4", "5", '"5 counted"'),
 			},
+			{
+				code: [
+					{
+						file: "my-node/methods.ts",
+						text: lines(
+							'import { KIND, renamedFrom, type ServiceMethod } from "alligator"',
+							"",
+							"export const methods: ServiceMethod[] = [",
+							'\t// say, once echo: name "say", id 10',
+							"\t// count as before",
+							"]",
+							'methods.push(renamedFrom(methods[0]!, "echo", 8))',
+						),
+					},
+					{ terminal: 2, text: lines("alligator node methods --own", "alligator node call echo hello") },
+				],
+				output: lines(
+					"count  source  counts from 1 to n, one item every 200 ms",
+					"echo   call    [old, now say] returns the text it gets",
+					"say    call    returns the text it gets",
+					"3 functions and streams (whether you may call them is decided by the node)",
+					'"hello"',
+					"echo is old: use say instead.",
+				),
+			},
 		],
 		test: [
 			{
@@ -386,7 +459,7 @@ export const EXAMPLES: Example[] = [
 				),
 			},
 		],
-		spec: ["6", "7.2"],
+		spec: ["6", "7.2", "7.3"],
 		files: ["cli/templates/ts/main.ts", "js/examples/streams.ts"],
 	},
 	{

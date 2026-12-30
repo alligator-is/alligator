@@ -496,6 +496,10 @@ export const it: Dict = {
 						title: "Chiamarli",
 						text: "Gli argomenti sono JSON dove possibile, altrimenti testo. Una source stampa i suoi elementi uno per riga, poi il risultato. Gli altri peer chiamano allo stesso modo attraverso la rete con un token: vedi il primo nodo.",
 					},
+					{
+						title: "Rinominare un metodo",
+						text: "Chi chiama trova un metodo in base al nome. Se `echo` d’ora in poi deve chiamarsi `say`, riceve il nuovo nome e un nuovo ID, e `renamedFrom` lo offre per un po’ anche con il vecchio nome e il vecchio ID. Chi chiama ancora il vecchio nome non si accorge di nulla; il comando, l’app e i file di `alligator types` dicono come si chiama ora il metodo. Niente cambia da solo: un diritto per il vecchio nome non vale per quello nuovo, quindi permetti entrambi.",
+					},
 				],
 				test: [
 					{
@@ -529,6 +533,10 @@ export const it: Dict = {
 						title: "Errori e loro codici",
 						text: "Da 1000 in su sono codici tuoi. 400 viene dallo schema, 404 significa che il metodo non esiste.",
 					},
+					{
+						title: "Rinominare un metodo",
+						text: "Chi chiama trova un metodo in base al nome. Se `add` d’ora in poi deve chiamarsi `sum`, riceve il nuovo nome e un nuovo ID, e `RenamedFrom` lo offre per un po’ anche con il vecchio nome e il vecchio ID. Chi chiama ancora il vecchio nome non si accorge di nulla; il comando, l’app e i file di `alligator types` dicono come si chiama ora il metodo. Niente cambia da solo: un diritto per il vecchio nome non vale per quello nuovo, quindi permetti entrambi.",
+					},
 				],
 				test: [
 					{
@@ -560,6 +568,10 @@ export const it: Dict = {
 					{
 						title: "Errori e loro codici",
 						text: "Da 1000 in su sono codici tuoi. 400 viene dallo schema, 404 significa che il metodo non esiste.",
+					},
+					{
+						title: "Rinominare un metodo",
+						text: "Chi chiama trova un metodo in base al nome. Se `add` d’ora in poi deve chiamarsi `sum`, riceve il nuovo nome e un nuovo ID, e `renamed_from` lo offre per un po’ anche con il vecchio nome e il vecchio ID. Chi chiama ancora il vecchio nome non si accorge di nulla; il comando, l’app e i file di `alligator types` dicono come si chiama ora il metodo. Niente cambia da solo: un diritto per il vecchio nome non vale per quello nuovo, quindi permetti entrambi.",
 					},
 				],
 				test: [

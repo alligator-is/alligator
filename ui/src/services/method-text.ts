@@ -17,6 +17,12 @@ export function methodDesc(method: Pick<MethodInfo, "name" | "desc">, t: Transla
 /** Fast data (SPEC 5.7): only the newest value counts. */
 export const isFast = (method: Pick<MethodInfo, "delivery">): boolean => method.delivery === "fast"
 
+/** An old method (SPEC 7.3): what the app says about it, otherwise `undefined`. */
+export function oldText(method: Pick<MethodInfo, "replacedBy" | "deprecated">, t: (key: string, params?: Record<string, string>) => string): string | undefined {
+	if (method.replacedBy !== undefined) return t("methods.replaced", { name: method.replacedBy })
+	return method.deprecated ? t("methods.ending") : undefined
+}
+
 /** Methods whose name or shown description contains `filter` (case ignored), sorted by name. */
 export function filterMethods(methods: MethodInfo[], filter: string, t: Translate): MethodInfo[] {
 	const f = filter.trim().toLowerCase()

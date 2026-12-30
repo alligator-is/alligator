@@ -8355,3 +8355,31 @@ Der Knoten stellt ein neues Token aus, und das Gerät holt es sich selbst.
 fällig wäre, und bis dahin fehlt es ihm bei anderen Knoten.
 
 Tests: `js/src/invite-regroup.test.ts`, `go/invite_regroup_test.go`, `rust/tests/invite_regroup.rs`, `cli/tests/cli.rs`, `interop/devices.ts`, `ui/scripts/invite-check.ts`.
+
+### MV1 Methoden umbenennen und weiterentwickeln (erledigt, 2026-12-30, Entwurf 0.212)
+
+**Befund (2026-12-22):** Die SPEC sagte, wie IDs stabil bleiben (7), aber nicht, wie eine Anwendung eine Methode umbenennt oder ihre
+Argumente ändert. Der Name ist der dauerhafte Schlüssel: Aufrufer finden die ID über das Manifest, Tokens und `access.datalog` nennen
+Namen. Eine Umbenennung war darum „alte Methode weg, neue da“: Alte Aufrufer bekamen `ERROR 404`, und ein Token mit `right("alt")` deckte
+die neue Methode nicht.
+
+**Gebaut:**
+1. SPEC 7.3: welche Änderungen ältere Aufrufer nicht stören (geprüft in `interop/types/versions.ts`), wann es einen neuen Namen braucht,
+   und wie der Übergang geht: beide Namen nebeneinander, der alte mit seiner bisherigen ID.
+2. `$describe` hat `"replacedBy": name` und `"deprecated": true`. `replacedBy` muss eine andere Methode desselben Dienstes nennen, sonst
+   legt ihn die Bibliothek nicht an: So fallen Tippfehler beim Start auf.
+3. `renamedFrom` / `RenamedFrom` / `renamed_from` bietet eine Methode auch unter ihrem alten Namen an.
+4. `alligator node methods` zeigt `[alt, jetzt …]`, `node call` sagt es nach dem Aufruf, aber nur einem Menschen am Terminal (Skripte
+   zahlen nichts dafür). `alligator types` kennzeichnet die Funktion als veraltet, der Editor zeigt es dann. Die App zeigt „alt“ in der
+   Liste und bei der Methode den Nachfolger mit einem Knopf dorthin.
+5. Kein Versionsfeld im Protokoll und keine Aushandlung: Das Manifest zeigt ohnehin, was ein Knoten kann.
+
+**Was ein Angreifer damit könnte:** Ein böser Knoten kann einen falschen Nachfolger nennen. Darum ist es nur ein Hinweis für Menschen:
+Nichts ruft die andere Methode von selbst auf (SPEC 7.3, DARF NICHT). Werkzeuge zeigen nur einen Namen aus einfachen Zeichen, der im
+Manifest desselben Knotens steht; damit versteckt er weder Text noch sieht er wie ein anderer Name aus. Der zweite Name gibt keine Rechte,
+der Knoten prüft jeden für sich.
+
+**Mit alten Knoten:** Alle verstehen sich. Ältere Werkzeuge übergehen die neuen Angaben.
+
+Tests: `js/src/renamed.test.ts`, `go/renamed_test.go`, `rust/tests/renamed.rs` mit `vectors/schema.json` (`describes`, `services`, `renamed`),
+`cli/src/types/tests.rs`, `cli/tests/cli.rs`, `interop/types.ts`, `ui/scripts/acceptance.ts`.

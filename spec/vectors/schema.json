@@ -6,6 +6,8 @@
     "admin: $describe of the admin API (the same in all implementations).",
     "wellformed: errors in the schema itself (7.2); fault is null or the first error as text (root schema). Reasons: schema, t, key, value, missing, opt.",
     "describes: errors in a description (desc and usage are a text or a map language -> text, args must be a tuple); fault is null or text.",
+    "services: methods of a service [name, description], IDs from 8 on; fault is null or the first error (7.3).",
+    "renamed: the description of shop.order.v2 (describe), and the one its old name shop.order gets from it (old, 7.3).",
     "texts: the text of a desc or usage for a language (7.2, PLANUNG MB4): exact, then without its last parts, then en, then the first in the alphabet; case does not count.",
     "answers: the answer of $describe for the descriptions of a service (methods) and a language.",
     "asks: arguments of $describe (CBOR hex) and the language they ask for, or null (ERROR 400).",
@@ -3694,6 +3696,125 @@
       "fault": "desc.dé: key"
     },
     {
+      "name": "replacedBy",
+      "describe": {
+        "desc": "x",
+        "replacedBy": "shop.order.v2"
+      },
+      "fault": null
+    },
+    {
+      "name": "replacedBy with all kinds of characters",
+      "describe": {
+        "replacedBy": "A-z_0.9/a:b"
+      },
+      "fault": null
+    },
+    {
+      "name": "replacedBy with 128 bytes",
+      "describe": {
+        "replacedBy": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "fault": null
+    },
+    {
+      "name": "replacedBy with 129 bytes",
+      "describe": {
+        "replacedBy": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "fault": "replacedBy: value"
+    },
+    {
+      "name": "replacedBy empty",
+      "describe": {
+        "replacedBy": ""
+      },
+      "fault": "replacedBy: value"
+    },
+    {
+      "name": "replacedBy a protocol method",
+      "describe": {
+        "replacedBy": "$manifest"
+      },
+      "fault": "replacedBy: value"
+    },
+    {
+      "name": "replacedBy with a space",
+      "describe": {
+        "replacedBy": "shop.order now"
+      },
+      "fault": "replacedBy: value"
+    },
+    {
+      "name": "replacedBy with a line break at the end",
+      "describe": {
+        "replacedBy": "shop.order\n"
+      },
+      "fault": "replacedBy: value"
+    },
+    {
+      "name": "replacedBy with a letter that looks like another",
+      "describe": {
+        "replacedBy": "shop.оrder"
+      },
+      "fault": "replacedBy: value"
+    },
+    {
+      "name": "replacedBy in several languages",
+      "describe": {
+        "replacedBy": {
+          "en": "shop.order"
+        }
+      },
+      "fault": "replacedBy: value"
+    },
+    {
+      "name": "replacedBy not a text",
+      "describe": {
+        "replacedBy": true
+      },
+      "fault": "replacedBy: value"
+    },
+    {
+      "name": "deprecated",
+      "describe": {
+        "deprecated": true
+      },
+      "fault": null
+    },
+    {
+      "name": "deprecated: false",
+      "describe": {
+        "deprecated": false,
+        "replacedBy": "shop.order.v2"
+      },
+      "fault": null
+    },
+    {
+      "name": "deprecated not a bool",
+      "describe": {
+        "deprecated": "soon"
+      },
+      "fault": "deprecated: value"
+    },
+    {
+      "name": "deprecated before replacedBy before desc",
+      "describe": {
+        "desc": 1,
+        "replacedBy": 1,
+        "deprecated": 1
+      },
+      "fault": "deprecated: value"
+    },
+    {
+      "name": "replacedBy before desc",
+      "describe": {
+        "desc": 1,
+        "replacedBy": 1
+      },
+      "fault": "replacedBy: value"
+    },
+    {
       "name": "desc before usage before args",
       "describe": {
         "args": {
@@ -3705,6 +3826,192 @@
         }
       },
       "fault": "desc.en: value"
+    }
+  ],
+  "services": [
+    {
+      "name": "the old one before the new one",
+      "methods": [
+        [
+          "shop.order",
+          {
+            "replacedBy": "shop.order.v2"
+          }
+        ],
+        [
+          "shop.order.v2",
+          {
+            "desc": "x"
+          }
+        ]
+      ],
+      "fault": null
+    },
+    {
+      "name": "the old one after the new one",
+      "methods": [
+        [
+          "shop.place",
+          {}
+        ],
+        [
+          "shop.order",
+          {
+            "replacedBy": "shop.place"
+          }
+        ]
+      ],
+      "fault": null
+    },
+    {
+      "name": "an old one names an old one",
+      "methods": [
+        [
+          "a",
+          {
+            "replacedBy": "b"
+          }
+        ],
+        [
+          "b",
+          {
+            "replacedBy": "c"
+          }
+        ],
+        [
+          "c",
+          {}
+        ]
+      ],
+      "fault": null
+    },
+    {
+      "name": "the new one is missing",
+      "methods": [
+        [
+          "shop.order",
+          {
+            "replacedBy": "shop.order.v2"
+          }
+        ],
+        [
+          "shop.other",
+          {}
+        ]
+      ],
+      "fault": "method shop.order: schema replacedBy: method"
+    },
+    {
+      "name": "names itself",
+      "methods": [
+        [
+          "shop.order",
+          {
+            "replacedBy": "shop.order"
+          }
+        ]
+      ],
+      "fault": "method shop.order: schema replacedBy: method"
+    },
+    {
+      "name": "another case is another name",
+      "methods": [
+        [
+          "shop.order",
+          {
+            "replacedBy": "Shop.order.v2"
+          }
+        ],
+        [
+          "shop.order.v2",
+          {}
+        ]
+      ],
+      "fault": "method shop.order: schema replacedBy: method"
+    },
+    {
+      "name": "the form of the name first",
+      "methods": [
+        [
+          "shop.order",
+          {
+            "replacedBy": ""
+          }
+        ]
+      ],
+      "fault": "method shop.order: schema replacedBy: value"
+    },
+    {
+      "name": "going away without a successor",
+      "methods": [
+        [
+          "shop.order",
+          {
+            "deprecated": true
+          }
+        ]
+      ],
+      "fault": null
+    }
+  ],
+  "renamed": [
+    {
+      "name": "everything stays",
+      "describe": {
+        "desc": {
+          "en": "orders",
+          "de": "bestellt"
+        },
+        "args": {
+          "t": "tuple",
+          "elems": [
+            {
+              "t": "str"
+            }
+          ]
+        },
+        "result": {
+          "t": "uint"
+        },
+        "idempotent": true,
+        "timeoutS": 5
+      },
+      "old": {
+        "desc": {
+          "en": "orders",
+          "de": "bestellt"
+        },
+        "args": {
+          "t": "tuple",
+          "elems": [
+            {
+              "t": "str"
+            }
+          ]
+        },
+        "result": {
+          "t": "uint"
+        },
+        "idempotent": true,
+        "timeoutS": 5,
+        "replacedBy": "shop.order.v2"
+      }
+    },
+    {
+      "name": "renamed once more",
+      "describe": {
+        "replacedBy": "shop.order.v3"
+      },
+      "old": {
+        "replacedBy": "shop.order.v2"
+      }
+    },
+    {
+      "name": "no description",
+      "describe": {},
+      "old": {
+        "replacedBy": "shop.order.v2"
+      }
     }
   ],
   "texts": [

@@ -76,6 +76,9 @@ assert.equal(await forms.unknown(node, peer, [1, "x"], at), 2)
 await forms.delete_(node, peer, "a", "b", at)
 assert.equal(await forms.heldFor(node, peer, at), "held-for")
 assert.equal(await forms.heldFor_19(node, peer, at), "heldFor")
+// old methods still work (SPEC 7.3)
+assert.deepEqual(await forms.may(node, peer, "a", undefined, undefined, undefined, at), ["a"])
+assert.equal(await forms.going(node, peer, at), "still here")
 
 const fails = async (p: Promise<unknown>) => assert.rejects(p, (e: Error) => ((message = e.message), true))
 let message = ""

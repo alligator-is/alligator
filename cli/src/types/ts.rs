@@ -260,10 +260,13 @@ fn function_doc(f: &Function) -> String {
         .flatten()
         .filter(|p| !p.desc.is_empty())
         .collect();
-    if params.is_empty() {
+    if params.is_empty() && f.old.is_none() {
         return doc(&desc, "");
     }
     let mut s = format!("/**\n * {}\n", comment(&desc));
+    if let Some(old) = &f.old {
+        s += &format!(" * @deprecated {old}\n");
+    }
     for p in params {
         s += &format!(" * @param {} {}\n", p.name, comment(&p.desc));
     }

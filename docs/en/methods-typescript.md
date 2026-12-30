@@ -205,6 +205,40 @@ Output:
 "5 counted"
 ```
 
+### 6. Rename a method
+
+Callers find a method by its name. If `echo` is to be called `say` from now on, it gets the new name and a new ID, and `renamedFrom` offers it for a while under the old name and the old ID as well. Whoever still calls the old name notices nothing; the command, the app and the files of `alligator types` say what the method is called now. Nothing switches by itself: a right for the old name does not count for the new one, so allow both.
+
+`my-node/methods.ts`:
+
+```ts
+import { KIND, renamedFrom, type ServiceMethod } from "alligator"
+
+export const methods: ServiceMethod[] = [
+	// say, once echo: name "say", id 10
+	// count as before
+]
+methods.push(renamedFrom(methods[0]!, "echo", 8))
+```
+
+Terminal 2:
+
+```sh
+alligator node methods --own
+alligator node call echo hello
+```
+
+Output:
+
+```text
+count  source  counts from 1 to n, one item every 200 ms
+echo   call    [old, now say] returns the text it gets
+say    call    returns the text it gets
+3 functions and streams (whether you may call them is decided by the node)
+"hello"
+echo is old: use say instead.
+```
+
 ## Test it
 
 ### Wrong arguments are refused
@@ -330,6 +364,7 @@ target/
 
 - [SPEC 6. Call model: one primitive instead of four types](../../spec/SPEC.en.md#6-call-model-one-primitive-instead-of-four-types)
 - [SPEC 7.2 Descriptions and argument schemas](../../spec/SPEC.en.md#72-descriptions-and-argument-schemas)
+- [SPEC 7.3 Methoden ändern und umbenennen](../../spec/SPEC.md#73-methoden-ändern-und-umbenennen)
 - In the repository: [`cli/templates/ts/main.ts`](../../cli/templates/ts/main.ts)
 - In the repository: [`js/examples/streams.ts`](../../js/examples/streams.ts)
 

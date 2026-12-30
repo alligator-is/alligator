@@ -137,7 +137,7 @@ fn file_of(o: &Offer, w: &Wanted, out: Option<&Path>, from: Option<&Source>) -> 
         .and_then(source_line)
         .map_or(String::new(), |l| l + "\n");
     let head = format!("{MARK}\n{}\n{from}", o.origin);
-    let build = |style| model::build(&methods, &o.described, &w.prefix, style);
+    let build = |style| model::build(&methods, &o.methods, &o.described, &w.prefix, style);
     Ok(match w.code {
         Code::Ts => ts::render(&build(&ts::STYLE), &head),
         Code::Go => go::render(&build(&go::STYLE), &head, &go_package(out, &w.prefix)),

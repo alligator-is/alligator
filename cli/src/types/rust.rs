@@ -302,6 +302,10 @@ fn function(m: &Model, f: &Function) -> String {
             }
         }
     }
+    let old = f.old.as_ref();
+    let old = old.map_or(String::new(), |o| {
+        format!("#[deprecated(note = \"{o}\")]\n")
+    });
     let (input, item_ty, result) = (ty(m, &f.input), ty(m, &f.item), ty(m, &f.result));
     let (how, returns) = match f.kind {
         KIND_CALL => ("call", result),
@@ -321,7 +325,7 @@ fn function(m: &Model, f: &Function) -> String {
         .map(|(n, t)| format!("    {n}: {t},\n"))
         .collect();
     let code = format!(
-        "pub async fn {}(\n{params}) -> Result<{returns}, CallError> {{\n    let method = {};\n{args}    wire::{how}(node, peer.into(), method, args, {input}options).await\n}}",
+        "{old}pub async fn {}(\n{params}) -> Result<{returns}, CallError> {{\n    let method = {};\n{args}    wire::{how}(node, peer.into(), method, args, {input}options).await\n}}",
         f.name,
         string(&f.method),
     );

@@ -1508,6 +1508,19 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "{n} functions and streams (whether you may call them is decided by the node)",
     ),
     ("methodMissing", "Methode fehlt", "method missing"),
+    // old methods (SPEC 7.3): in the list of `node methods`, and after `node call`
+    ("oldReplaced", "[alt, jetzt {next}]", "[old, now {next}]"),
+    ("oldEnding", "[fällt bald weg]", "[going away]"),
+    (
+        "callReplaced",
+        "{m} ist alt: Nimm stattdessen {next}.",
+        "{m} is old: use {next} instead.",
+    ),
+    (
+        "callEnding",
+        "{m} fällt bald weg. Der Knoten nennt keine andere Methode dafür.",
+        "{m} is going away. The node names no other method for it.",
+    ),
     (
         "balanceSkip",
         "{to}: nicht erreichbar, ausgelassen ({text})",

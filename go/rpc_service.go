@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"maps"
 )
 
 // CallError is the result of a call that ends with ERROR. Handlers return it to
@@ -99,10 +100,27 @@ type Service struct {
 	fast          []any // what $fast says of the methods (SPEC 5.7)
 }
 
+// RenamedFrom is the method once more under its old name and ID, for callers that do not know the new name
+// yet (SPEC 7.3): []ServiceMethod{order, RenamedFrom(order, "shop.order", 8)}. For the old name $describe
+// names the new one (replacedBy). Each name needs its own right, and the handler gets the name that was called.
+func RenamedFrom(method ServiceMethod, name string, id uint64) ServiceMethod {
+	d := maps.Clone(method.Describe)
+	if d == nil {
+		d = map[string]any{}
+	}
+	d["replacedBy"] = method.Name
+	method.Name, method.ID, method.Describe = name, id, d
+	return method
+}
+
 // NewService checks the methods and builds manifest and hash.
 func NewService(methods []ServiceMethod) (*Service, error) {
 	s := &Service{handlers: map[uint64]ServiceMethod{}, describe: map[any]any{}}
 	var ms []Method
+	names := map[any]bool{}
+	for _, m := range methods {
+		names[m.Name] = true
+	}
 	for _, m := range methods {
 		ok := ((m.Kind == KindCall || m.Kind == KindNotify) && m.Handler != nil && m.Stream == nil) ||
 			(m.Kind >= KindInput && m.Kind <= KindDuplex && m.Stream != nil && m.Handler == nil)
@@ -124,6 +142,10 @@ func NewService(methods []ServiceMethod) (*Service, error) {
 			if _, ok := m.Describe[k]; ok && m.Kind == KindNotify {
 				return nil, fmt.Errorf("%w: method %s: schema %s: kind", ErrManifest, m.Name, k)
 			}
+		}
+		// another method of this service (SPEC 7.3)
+		if next, ok := m.Describe["replacedBy"]; ok && (next == m.Name || !names[next]) {
+			return nil, fmt.Errorf("%w: method %s: schema replacedBy: method", ErrManifest, m.Name)
 		}
 		ms = append(ms, Method{Name: m.Name, ID: m.ID, Kind: m.Kind})
 		s.handlers[m.ID] = m

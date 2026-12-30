@@ -75,12 +75,22 @@ export type Service = {
 };
 
 /**
+ * The method once more under its old name and ID, for callers that do not know the new name yet (7.3):
+ * `[order, renamedFrom(order, "shop.order", 8)]`. For the old name `$describe` names the new one
+ * (`replacedBy`). Each name needs its own right, and the handler gets the name that was called.
+ */
+export function renamedFrom(method: ServiceMethod, name: string, id: number): ServiceMethod {
+	return { ...method, name, id, describe: { ...method.describe, replacedBy: method.name } };
+}
+
+/**
  * Checks the methods and builds manifest and hash. kind 0 and 4 (NOTIFY) need `handler`,
  * kind 1 to 3 `stream`. For NOTIFY the handler's result is discarded, and those of a connection begin
  * in the order of arrival: up to its first `await` a handler is alone, after that they run at the same
  * time. What the order counts for belongs before it.
  */
 export function createService(methods: ServiceMethod[]): Service {
+	const names = new Set(methods.map((m) => m.name));
 	for (const m of methods) {
 		const kind = m.kind ?? KIND.call;
 		const ok = kind === KIND.call || kind === KIND.notify ? !!m.handler && !m.stream : kind >= KIND.input && kind <= KIND.duplex && !!m.stream && !m.handler;
@@ -91,6 +101,8 @@ export function createService(methods: ServiceMethod[]): Service {
 		if (isFast(m) && kind === KIND.call) throw alligatorError("manifest", `method ${m.name}: schema delivery: kind`); // its answer has to arrive (5.7)
 		const forItems = ["queue", "ordered"].find((k) => m.describe?.[k] !== undefined); // they are for the items of a stream
 		if (kind === KIND.notify && forItems) throw alligatorError("manifest", `method ${m.name}: schema ${forItems}: kind`);
+		const next = m.describe?.["replacedBy"]; // another method of this service (7.3)
+		if (next !== undefined && (next === m.name || !names.has(next as string))) throw alligatorError("manifest", `method ${m.name}: schema replacedBy: method`);
 	}
 	const manifestBytes = encodeManifest(methods.map((m) => ({ name: m.name, id: m.id, kind: m.kind ?? KIND.call })));
 	const describe: { [name: string]: Value } = {};

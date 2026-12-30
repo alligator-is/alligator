@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { TEXTS } from "../texts.ts"
 import type { MethodInfo } from "../core/identities.ts"
 import { createI18nService } from "./i18n-service.ts"
-import { filterMethods, isFast, methodDesc, plainTexts } from "./method-text.ts"
+import { filterMethods, isFast, methodDesc, oldText, plainTexts } from "./method-text.ts"
 
 /** Everything that adds built-in methods to a node, only on 127.0.0.1. */
 const EVERYTHING = {
@@ -63,6 +63,14 @@ test("description of a method: built-in ones in the app's language, others as th
 	assert.equal(methodDesc({ name: "admin.new", desc: "of a newer node" }, i18n.t), "of a newer node")
 	assert.equal(methodDesc({ name: "hello", desc: "greets" }, i18n.t), "greets")
 	assert.equal(methodDesc({ name: "hello" }, i18n.t), undefined)
+})
+
+test("an old method: the one to use instead, or that it is going away", () => {
+	const i18n = createI18nService(undefined, "en")
+	assert.equal(oldText({ replacedBy: "shop.order.v2" }, i18n.t), "This method is old. Use “shop.order.v2” instead.")
+	assert.equal(oldText({ deprecated: true }, i18n.t), "This method is going away. The node names no other one for it.")
+	assert.equal(oldText({ deprecated: false }, i18n.t), undefined)
+	assert.equal(oldText({}, i18n.t), undefined)
 })
 
 test("the filter looks at the name and at the description shown", () => {

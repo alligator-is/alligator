@@ -11,6 +11,7 @@ use serde_json::Value as J;
 use crate::access::token_refs_of;
 use crate::audit::now_ms;
 use crate::authorizer::TokenBundle;
+use crate::balance::is_group_name;
 use crate::cbor::Value;
 use crate::config::load_node_config;
 use crate::hello::Hello;
@@ -18,6 +19,7 @@ use crate::identity::{
     Profile, create_identity, parse_peer_id, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
 use crate::local::{config_local_path, connect_hello_local};
+use crate::manifest::Method;
 use crate::multiaddr::{
     DialError, DialOptions, DialTarget, connect_addrs_with, dial_direct, parse_multiaddr,
 };
@@ -392,9 +394,34 @@ pub const KIND_NAMES: [&str; 5] = ["call", "sink", "source", "duplex", "notify"]
 /// Keys of the schemas in `$describe` (SPEC 7.2).
 pub const SCHEMA_KEYS: [&str; 4] = ["args", "input", "item", "result"];
 
+/// What a node says about an old method of it (SPEC 7.3). For the person who looks at it: no program
+/// calls the other method by itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outdated {
+    /// The method to use instead, one in the manifest of the same node.
+    ReplacedBy(String),
+    /// It is going away, and the node names no other one.
+    Ending,
+}
+
+/// Is `name` an old method? `methods` and `described` are the whole `$manifest` and `$describe` of the
+/// node. A successor that is not in the manifest or not a plain name counts as none.
+pub fn outdated(methods: &[Method], described: &Value, name: &str) -> Option<Outdated> {
+    let d = map_get(described, name)?;
+    match map_get(d, "replacedBy") {
+        Some(Value::Text(next))
+            if next != name && is_group_name(next) && methods.iter().any(|m| m.name == *next) =>
+        {
+            Some(Outdated::ReplacedBy(next.clone()))
+        }
+        _ if map_get(d, "deprecated") == Some(&Value::Bool(true)) => Some(Outdated::Ending),
+        _ => None,
+    }
+}
+
 /// Methods of a node from `$manifest` and `$describe` as one line of JSON, sorted by name:
-/// `[{"name","kind","desc"?,"usage"?,"args"?,"input"?,"item"?,"result"?}]` (schemas keep the
-/// key order of the node). The texts in `lang` where the node has them, "" sends no language (see
+/// `[{"name","kind","desc"?,"usage"?,"delivery"?,"args"?,"input"?,"item"?,"result"?,"replacedBy"?,
+/// "deprecated"?}]` (schemas keep the key order of the node; the last two as [`outdated`] has them). The texts in `lang` where the node has them, "" sends no language (see
 /// `rpc::describe_in`).
 pub async fn describe_methods(
     c: &crate::rpc::RpcConn,
@@ -411,10 +438,17 @@ pub async fn describe_methods(
                 format!("\"name\":{}", J::String(m.name.clone())),
                 format!("\"kind\":{}", m.kind),
             ];
-            for k in ["desc", "usage"].iter().chain(SCHEMA_KEYS.iter()) {
+            for k in ["desc", "usage", "delivery"].iter().chain(&SCHEMA_KEYS) {
                 if let Some(v) = d.and_then(|d| map_get(d, k)) {
                     fields.push(format!("\"{k}\":{}", json_text(v)));
                 }
+            }
+            match outdated(&list, &described, &m.name) {
+                Some(Outdated::ReplacedBy(next)) => {
+                    fields.push(format!("\"replacedBy\":{}", J::String(next)));
+                }
+                Some(Outdated::Ending) => fields.push("\"deprecated\":true".into()),
+                None => {}
             }
             format!("{{{}}}", fields.join(","))
         })

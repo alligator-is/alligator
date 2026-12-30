@@ -29,6 +29,7 @@ mod node_forward;
 mod node_key;
 mod node_stream;
 mod node_target;
+mod old_method;
 mod pairs;
 mod partner;
 mod passphrase;

@@ -260,6 +260,40 @@ error: add: 400 args[1]: type
 error: mul: 404 mul – the node does not offer this method (list with “node methods”)
 ```
 
+### 7. Rename a method
+
+Callers find a method by its name. If `add` is to be called `sum` from now on, it gets the new name and a new ID, and `RenamedFrom` offers it for a while under the old name and the old ID as well. Whoever still calls the old name notices nothing; the command, the app and the files of `alligator types` say what the method is called now. Nothing switches by itself: a right for the old name does not count for the new one, so allow both.
+
+`main.go`:
+
+```go
+func methods() []alligator.ServiceMethod {
+	all := []alligator.ServiceMethod{
+		// sum, once add: Name "sum", ID 10
+		// div as before
+	}
+	return append(all, alligator.RenamedFrom(all[0], "add", 8))
+}
+```
+
+Terminal 2:
+
+```sh
+alligator node methods --own
+alligator node call add 2 3
+```
+
+Output:
+
+```text
+add  call    [old, now sum] adds two numbers
+div  call    divides a by b
+sum  call    adds two numbers
+3 functions and streams (whether you may call them is decided by the node)
+5
+add is old: use sum instead.
+```
+
 ## Test it
 
 ### An automated test
@@ -399,6 +433,7 @@ target/
 
 - [SPEC 6. Call model: one primitive instead of four types](../../spec/SPEC.en.md#6-call-model-one-primitive-instead-of-four-types)
 - [SPEC 6.2 Course of a call](../../spec/SPEC.en.md#62-course-of-a-call)
+- [SPEC 7.3 Methoden ändern und umbenennen](../../spec/SPEC.md#73-methoden-ändern-und-umbenennen)
 - In the repository: [`go/examples/streams/main.go`](../../go/examples/streams/main.go)
 - In the repository: [`go/cmd/alligator-node/main.go`](../../go/cmd/alligator-node/main.go)
 

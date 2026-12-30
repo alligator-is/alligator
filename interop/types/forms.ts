@@ -3,7 +3,7 @@
  * streams in every direction, and names and descriptions that try to break out of a comment
  * or a string literal of the generated code.
  */
-import { KIND, type ServiceMethod, type Value } from "alligator";
+import { KIND, renamedFrom, type ServiceMethod, type Value } from "alligator";
 
 const int = { t: "int" };
 const uint = { t: "uint" };
@@ -70,14 +70,19 @@ const hostile = [
 /** What came in, as it was sent. */
 const echo = (c: { args: Value[] }) => c.args[0]!;
 
+const optional: ServiceMethod = {
+	name: "forms.optional",
+	id: 9,
+	describe: { args: tuple(str, opt({ ...uint, desc: "count" }), opt(point), opt({ t: "bytes", desc: "the data to use, or nothing at all" })), result: { t: "array", items: { t: "any" } } },
+	handler: (c) => c.args,
+};
+
 export const methods: ServiceMethod[] = [
 	{ name: "forms.all", id: 8, describe: { desc: "gives back what it gets", args: tuple({ ...all, desc: "value" }), result: all }, handler: echo },
-	{
-		name: "forms.optional",
-		id: 9,
-		describe: { args: tuple(str, opt({ ...uint, desc: "count" }), opt(point), opt({ t: "bytes", desc: "the data to use, or nothing at all" })), result: { t: "array", items: { t: "any" } } },
-		handler: (c) => c.args,
-	},
+	optional,
+	// old methods (SPEC 7.3): the tools of each language accept how the files mark them
+	renamedFrom(optional, "forms.may", 21),
+	{ name: "forms.going", id: 22, describe: { desc: "going away", args: tuple(), result: str, deprecated: true }, handler: () => "still here" },
 	{
 		name: "forms.sum",
 		id: 10,

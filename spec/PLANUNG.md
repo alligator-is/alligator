@@ -35,7 +35,8 @@ Methoden in der DHT (DQ6), beide im Archiv. Für die Rechte an Partner (DK) hei�
 **Reihenfolge (Entscheidung des Nutzers, 2026-12-28):** zuerst OF2 und OF8 (`if-addrs` in Rust ist erlaubt). Danach die Rechte an Partner
 (DK), dann OF5 (vor Ablauf eines Tokens warnen, „Verlängern“), GR1 (Gruppen eines Peers ändern), OF3 (Rechte in der App einfacher zeigen) und
 MV1 (Methoden umbenennen). Bei OF3 und OF5 zuerst nachsehen, was die App schon löst. OF2, OF8 und DK sind fertig, ebenso die eigenen
-Durchsichten vom 2026-12-29 (DK33 bis DK44, RE9 bis RE12, RL, QU6; im Archiv), OF5, GR1 und OF3 (alle 2026-12-30). Als Nächstes kommt MV1.
+Durchsichten vom 2026-12-29 (DK33 bis DK44, RE9 bis RE12, RL, QU6; im Archiv), OF5, GR1, OF3 und MV1 (alle 2026-12-30). Damit ist
+diese Liste fertig; als Nächstes kommt die nächste Alpha.
 
 | Kennung | Archiv | Punkt |
 |---|---|---|
@@ -162,35 +163,6 @@ war. Die Vollmacht nutzt den Bereich, den Widerruf und das Siegel, die es schon 
 **Teile:** (a) Form, Vektoren und Prüfung in Rust, Go und TypeScript, **fertig** (2026-12-29, SPEC 8.13, 0.203: `js/src/mandate.ts`, `go/mandate.go`, `rust/src/mandate.rs`); (b) Vorlegen, Speichern und Widerruf im Knoten, **fertig** (2026-12-29, SPEC 0.204: `js/src/authorizer-partner.ts`, `go/authorizer_partner.go`, `rust/src/authorizer_partner.rs`, `vectors/partner.json`, `interop/partner.ts` über alle drei Sprachen); (c) Befehl und Anleitung, **fertig** (2026-12-29, SPEC 0.206: `cli/src/partner.rs`, `rust/src/mandate_log.rs`, Textform `alm1…` in allen drei Sprachen,
 Anleitung „Einen Partner eigene Tokens ausstellen lassen“); (d) App, **fertig** (2026-12-29: `ui/src-tauri/src/partner.rs`, `ui/src/extensions/partners-panel.tsx`, Zugang → „Partner selbst Zugang geben lassen“, Hilfe in fünf Sprachen); (e) eine eigene Prüfung des Ganzen
 vor der nächsten Alpha (entschieden vom Nutzer, 2026-12-29), **fertig** (2026-12-29, SPEC 0.207: Funde behoben, DK33 bis DK44).
-
-### MV1 Methoden umbenennen und weiterentwickeln (offen, 2026-12-22)
-
-**Befund:** Die SPEC sagt, wie IDs stabil bleiben (7), aber nicht, wie eine Anwendung
-eine Methode umbenennt oder ihre Argumente ändert. Der Name ist der dauerhafte Schlüssel:
-Aufrufer finden die ID über das Manifest, Tokens nennen Namen (`right`, `right_prefix`),
-`access.datalog` ebenso. Eine Umbenennung ist darum „alte Methode weg, neue da“:
-
-- Alte Aufrufer bekommen `ERROR 404`.
-- Tokens mit `right("alt")` decken die neue Methode nicht; Tokens mit `right_prefix`
-  oder Gruppen nur, wenn der Präfix gleich bleibt bzw. `access.datalog` angepasst wird.
-- Ändern sich nur die Argumente, merkt der Aufrufer es erst am `ERROR 400`.
-
-**Vorschlag:**
-1. SPEC 7 bekommt einen Abschnitt „Methoden weiterentwickeln“ (SOLL-Regeln):
-   - Argumente nur hinten und optional (`"opt": true`) ergänzen; sonst neuer Name.
-   - Neuer Name mit Version am Ende (`shop.order.v2`), alte Methode eine Übergangszeit
-     parallel anbieten (zwei Einträge im Manifest, ein Handler).
-   - Rechte über Präfixe und Gruppen vergeben, damit neue Fassungen ohne neue Tokens
-     erreichbar sind; `right("…")` nur für Einzelfälle und den Übernahme-Schutz (11.1).
-2. `$describe` bekommt optional `"replacedBy": tstr` (und `"deprecated": true`); der
-   Befehl `alligator` und die App warnen beim Aufruf und zeigen den Nachfolger.
-3. Bibliotheken: Hilfsfunktion zum Registrieren eines Handlers unter einem zweiten Namen
-   (Alias) mit `replacedBy`; Vektoren in `vectors/schema.json`.
-4. Kein Versionsfeld im Protokoll und keine Aushandlung: Das Manifest zeigt ohnehin,
-   was ein Knoten kann.
-
-Gilt auch für die eigenen `admin.*`/`node.*`-Methoden (die Präfixe bleiben, siehe
-Entscheidung 2026-12-21; es geht nur um die Namen dahinter).
 
 ### QU1 QUIC ohne doppelte Verschlüsselung (Vorschlag für Phase 7, 2026-12-23)
 
@@ -1074,6 +1046,7 @@ Paketverlust und beim Verbinden zu erwarten (wohl zwei Umläufe bis zur ersten A
 | OF10 | **Gruppenschlüssel für große Netze** (2026-12-24): In einer verbreiteten App, z. B. einer für Teams, kommen und gehen ständig Leute; niemand wechselt den `appKey` dann jedes Mal von Hand (OF4). | **Entschieden**: eigene Phase nach der Alpha, siehe GS (Festlegungen 2026-12-25). |
 | OF11 | **Netzschlüssel mit dem Hauptschlüssel erneuern: Der Knopf erschien nie** (2026-12-30, bei OF3 gefunden). Die App verglich die Root-IDs des Knotens als Hex mit ihren eigenen als Text. In einem Netz mit Hauptschlüssel fehlten darum „Erneuern“ und „Ausschließen“, und es blieb nur `alligator network renew`. | **Behoben 2026-12-30**: Beide sind jetzt Text. Die Abnahme erneuert den Schlüssel so in beiden Profilen und wartet, bis der Knoten den neuen nennt. |
 | OF12 | **Dunkel als Standard** (Entscheidung des Nutzers, 2026-12-30): Die App sah beim ersten Start hell aus, die Bilder der Anleitungen sind dunkel. | **Erledigt 2026-12-30**: Sie startet dunkel, in demselben Design wie auf den Bildern, und auch das Fenster öffnet sich dunkel. Wer in den Einstellungen schon hell oder dunkel gewählt hat, behält das. |
+| OF13 | **„Schnell“ fehlte in der App** (gefunden bei MV1): Die App hat seit 0.187 ein Zeichen für Methoden mit `"delivery": "fast"`, aber der Rust-Teil gab die Angabe nicht an die Oberfläche weiter. Das Zeichen und der Hinweis erschienen darum nie. | **Erledigt 2026-12-30** (0.212): `describe_methods` gibt `delivery` mit; Test in `rust/tests/admin_client.rs`. |
 
 ## Lizenzen (2026-12-22)
 

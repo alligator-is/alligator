@@ -479,6 +479,10 @@ export const en = {
 						title: "Call them",
 						text: "Arguments are JSON where they can be, otherwise text. A source prints its items one per line, then its result. Other peers call the same way over the network with a token: see the first node.",
 					},
+					{
+						title: "Rename a method",
+						text: "Callers find a method by its name. If `echo` is to be called `say` from now on, it gets the new name and a new ID, and `renamedFrom` offers it for a while under the old name and the old ID as well. Whoever still calls the old name notices nothing; the command, the app and the files of `alligator types` say what the method is called now. Nothing switches by itself: a right for the old name does not count for the new one, so allow both.",
+					},
 				],
 				test: [
 					{
@@ -512,6 +516,10 @@ export const en = {
 						title: "Errors and their codes",
 						text: "1000 and up are your own codes. 400 comes from the schema, 404 means there is no such method.",
 					},
+					{
+						title: "Rename a method",
+						text: "Callers find a method by its name. If `add` is to be called `sum` from now on, it gets the new name and a new ID, and `RenamedFrom` offers it for a while under the old name and the old ID as well. Whoever still calls the old name notices nothing; the command, the app and the files of `alligator types` say what the method is called now. Nothing switches by itself: a right for the old name does not count for the new one, so allow both.",
+					},
 				],
 				test: [
 					{
@@ -543,6 +551,10 @@ export const en = {
 					{
 						title: "Errors and their codes",
 						text: "1000 and up are your own codes. 400 comes from the schema, 404 means there is no such method.",
+					},
+					{
+						title: "Rename a method",
+						text: "Callers find a method by its name. If `add` is to be called `sum` from now on, it gets the new name and a new ID, and `renamed_from` offers it for a while under the old name and the old ID as well. Whoever still calls the old name notices nothing; the command, the app and the files of `alligator types` say what the method is called now. Nothing switches by itself: a right for the old name does not count for the new one, so allow both.",
 					},
 				],
 				test: [

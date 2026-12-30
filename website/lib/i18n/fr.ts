@@ -496,6 +496,10 @@ export const fr: Dict = {
 						title: "Les appeler",
 						text: "Les arguments sont du JSON quand c’est possible, sinon du texte. Une source affiche ses éléments ligne par ligne, puis son résultat. Les autres pairs appellent de la même façon par le réseau avec un jeton : voir le premier nœud.",
 					},
+					{
+						title: "Renommer une méthode",
+						text: "Les appelants trouvent une méthode par son nom. Si `echo` doit désormais s’appeler `say`, elle reçoit le nouveau nom et un nouvel ID, et `renamedFrom` la propose aussi pendant un certain temps sous l’ancien nom et l’ancien ID. Celui qui appelle encore l’ancien nom ne remarque rien ; la commande, l’application et les fichiers de `alligator types` indiquent le nouveau nom de la méthode. Rien ne change tout seul : un droit pour l’ancien nom ne vaut pas pour le nouveau, autorisez donc les deux.",
+					},
 				],
 				test: [
 					{
@@ -529,6 +533,10 @@ export const fr: Dict = {
 						title: "Les erreurs et leurs codes",
 						text: "À partir de 1000, ce sont vos propres codes. 400 vient du schéma, 404 signifie que cette méthode n’existe pas.",
 					},
+					{
+						title: "Renommer une méthode",
+						text: "Les appelants trouvent une méthode par son nom. Si `add` doit désormais s’appeler `sum`, elle reçoit le nouveau nom et un nouvel ID, et `RenamedFrom` la propose aussi pendant un certain temps sous l’ancien nom et l’ancien ID. Celui qui appelle encore l’ancien nom ne remarque rien ; la commande, l’application et les fichiers de `alligator types` indiquent le nouveau nom de la méthode. Rien ne change tout seul : un droit pour l’ancien nom ne vaut pas pour le nouveau, autorisez donc les deux.",
+					},
 				],
 				test: [
 					{
@@ -560,6 +568,10 @@ export const fr: Dict = {
 					{
 						title: "Les erreurs et leurs codes",
 						text: "À partir de 1000, ce sont vos propres codes. 400 vient du schéma, 404 signifie que cette méthode n’existe pas.",
+					},
+					{
+						title: "Renommer une méthode",
+						text: "Les appelants trouvent une méthode par son nom. Si `add` doit désormais s’appeler `sum`, elle reçoit le nouveau nom et un nouvel ID, et `renamed_from` la propose aussi pendant un certain temps sous l’ancien nom et l’ancien ID. Celui qui appelle encore l’ancien nom ne remarque rien ; la commande, l’application et les fichiers de `alligator types` indiquent le nouveau nom de la méthode. Rien ne change tout seul : un droit pour l’ancien nom ne vaut pas pour le nouveau, autorisez donc les deux.",
 					},
 				],
 				test: [

@@ -20,6 +20,8 @@ import { parsePeerId } from "./identity.ts";
 export const DELIVERY_FAST = "fast";
 /** The largest `queue` in the description of a method (7.2, 5.7). */
 export const MAX_FAST_QUEUE = 256;
+/** What `replacedBy` may name (7.3): tools show it, so nothing in it can hide or look like something else. */
+const METHOD_NAME = /^[A-Za-z0-9_.:/-]{1,128}$/;
 
 /** Position in a value: field names and array or tuple indexes from the outside in. */
 export type SchemaPath = Array<string | number>;
@@ -351,6 +353,10 @@ export function describeFault(d: Value): string | undefined {
 		if (typeof ordered !== "boolean") return "ordered: value";
 		if (delivery === undefined) return "ordered: delivery";
 	}
+	const deprecated = get(d, "deprecated");
+	if (deprecated !== undefined && typeof deprecated !== "boolean") return "deprecated: value";
+	const next = get(d, "replacedBy");
+	if (next !== undefined && !(typeof next === "string" && METHOD_NAME.test(next))) return "replacedBy: value";
 	for (const k of ["desc", "usage"]) {
 		const text = get(d, k);
 		const f = text === undefined ? undefined : textFault(text, []);

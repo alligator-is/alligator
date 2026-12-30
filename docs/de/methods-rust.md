@@ -262,6 +262,43 @@ error: add: 400 args[1]: type
 error: mul: 404 mul – the node does not offer this method (list with “node methods”)
 ```
 
+### 7. Eine Methode umbenennen
+
+Aufrufer finden eine Methode über ihren Namen. Soll `add` jetzt `sum` heißen, bekommt sie den neuen Namen und eine neue ID, und `renamed_from` bietet sie eine Zeit lang auch unter dem alten Namen und der alten ID an. Wer noch den alten Namen aufruft, merkt nichts; der Befehl, die App und die Dateien von `alligator types` sagen, wie die Methode jetzt heißt. Nichts wechselt von selbst: Ein Recht für den alten Namen gilt nicht für den neuen, also erlaube beide.
+
+`src/main.rs`:
+
+```rust
+use alligator::{Call, ServiceMethod, Value, call_error, handler, renamed_from};
+
+fn methods() -> Vec<ServiceMethod> {
+    let mut all = vec![
+        // sum, once add: name "sum", id 10
+        // div as before
+    ];
+    all.push(renamed_from(&all[0], "add", 8));
+    all
+}
+```
+
+Terminal 2:
+
+```sh
+alligator node methods --own
+alligator node call add 2 3
+```
+
+Ausgabe:
+
+```text
+add  call    [old, now sum] adds two numbers
+div  call    divides a by b
+sum  call    adds two numbers
+3 functions and streams (whether you may call them is decided by the node)
+5
+add is old: use sum instead.
+```
+
 ## Ausprobieren
 
 ### Ein automatischer Test
@@ -396,6 +433,7 @@ target/
 
 - [SPEC 6. Aufrufmodell: ein Grundelement statt vier Typen](../../spec/SPEC.md#6-aufrufmodell-ein-grundelement-statt-vier-typen)
 - [SPEC 6.4 Fehlercodes](../../spec/SPEC.md#64-fehlercodes)
+- [SPEC 7.3 Methoden ändern und umbenennen](../../spec/SPEC.md#73-methoden-ändern-und-umbenennen)
 - Im Repository: [`rust/examples/streams.rs`](../../rust/examples/streams.rs)
 
 Vorherige Anleitung: [Dein erster Knoten](first-node.md) · Nächste Anleitung: [Methoden in Go](methods-go.md)

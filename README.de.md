@@ -1118,3 +1118,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   alle seine Rechte, woher sie kommen und bis wann sie gelten. Behält ein Gerät beim Entziehen andere Rechte, sagt es der Dialog, und eine Zeile nennt, wer sonst noch Zugang
   geben kann. Behoben: In Netzen mit Hauptschlüssel fehlte der Knopf, der den Netzschlüssel erneuert (OF11). Zwischen Knoten ändert sich nichts.
 - Die App startet dunkel (OF12, 2026-12-30), wie auf den Bildern der Anleitungen. Wer schon hell oder dunkel gewählt hat, behält das.
+- Methoden umbenennen (MV1, 2026-12-30): Ein Service bietet eine Methode mit `renamedFrom` eine Zeit lang auch unter ihrem alten Namen an, in Rust, Go und TypeScript.
+  Der Befehl, die App und die erzeugten Typdateien zeigen, wie sie jetzt heißt; nichts wechselt von selbst, und jeder Name braucht sein eigenes Recht. SPEC 7.3 sagt, welche
+  Änderungen ältere Aufrufer nicht stören. Behoben: Das Zeichen „schnell“ bei Methoden erschien in der App nie (OF13). Alte und neue Knoten verstehen sich. SPEC 0.212.

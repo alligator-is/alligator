@@ -11,6 +11,7 @@ use crate::manifest::{
     manifest_hash,
 };
 use crate::rpc::{CODE_CONNECTION_LOST, CODE_INTERNAL, CODE_SCHEMA, FIRST_APP_ERROR_CODE, RpcConn};
+use crate::schema::get;
 use crate::stream::{Stream, stream_recv, stream_send};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -181,6 +182,25 @@ pub struct ServiceMethod {
     pub describe: Option<Value>,
 }
 
+/// The method once more under its old name and ID, for callers that do not know the new name yet (SPEC
+/// 7.3): `vec![renamed_from(&order, "shop.order", 8), order]`. For the old name `$describe` names the new
+/// one (`replacedBy`). Each name needs its own right, and the handler gets the name that was called.
+pub fn renamed_from(method: &ServiceMethod, name: &str, id: u64) -> ServiceMethod {
+    let mut d = match &method.describe {
+        Some(Value::Map(d)) => d.clone(),
+        _ => Vec::new(),
+    };
+    let key = Value::Text("replacedBy".into());
+    d.retain(|(k, _)| *k != key);
+    d.push((key, Value::Text(method.name.clone())));
+    ServiceMethod {
+        name: name.into(),
+        id,
+        handler: method.handler.clone(),
+        describe: Some(Value::Map(d)),
+    }
+}
+
 /// What a node offers: manifest, handlers and descriptions.
 pub struct Service {
     pub manifest: Vec<Method>,
@@ -236,6 +256,7 @@ pub fn create_service_with(
 ) -> Result<Arc<Service>, crate::manifest::ManifestError> {
     let mut ms = Vec::new();
     let (mut fast, mut rules) = (HashSet::new(), HashMap::new());
+    let names: HashSet<&str> = methods.iter().map(|m| m.name.as_str()).collect();
     for m in &methods {
         // Check schemas already when creating (7.2): a broken schema would make every call
         // fail
@@ -263,12 +284,7 @@ pub fn create_service_with(
                 )));
             }
             fast.insert(m.id);
-            let of = |key: &&str| {
-                m.describe
-                    .as_ref()
-                    .and_then(|d| crate::schema::get(d, key))
-                    .is_some()
-            };
+            let of = |key: &&str| m.describe.as_ref().and_then(|d| get(d, key)).is_some();
             if let Some(key) = ["queue", "ordered"].iter().find(|k| of(k))
                 && kind == KIND_NOTIFY
             {
@@ -279,6 +295,15 @@ pub fn create_service_with(
                 )));
             }
             rules.insert(m.id, rule_in(m.describe.as_ref()));
+        }
+        if let Some(Value::Text(next)) = (m.describe.as_ref()).and_then(|d| get(d, "replacedBy"))
+            && (*next == m.name || !names.contains(next.as_str()))
+        {
+            // another method of this service (SPEC 7.3)
+            return Err(crate::manifest::ManifestError::Schema(format!(
+                "method {}: schema replacedBy: method",
+                m.name
+            )));
         }
         ms.push(Method {
             name: m.name.clone(),

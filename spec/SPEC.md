@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.211)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.212)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2735,6 +2735,8 @@ description = {? "desc": tstr, ? "usage": tstr,
                 ? "delivery": "fast", ; nur der neueste Wert zählt (5.7), nicht bei kind 0; seit 0.187
                 ? "queue": 1..256,    ; so viele Items dürfen warten (5.7), nur mit delivery und bei kind 1 bis 3; seit 0.201
                 ? "ordered": bool,    ; false: auch überholte Items (5.7), nur mit delivery und bei kind 1 bis 3; seit 0.202
+                ? "replacedBy": name, ; so heißt die Methode, die man stattdessen nimmt (7.3); seit 0.212
+                ? "deprecated": bool, ; true: Der Knoten nimmt die Methode bald weg (7.3); seit 0.212
                 ? "timeoutS": 0..86400} ; Höchstdauer in s, 0 = nie (4)
 ```
 
@@ -2834,11 +2836,47 @@ sprache = tstr .size (1..35)          ; BCP 47: "de", "de-CH", "zh-Hant"
   und klein nicht zählt (sonst `key`). Ihre Werte sind Texte (sonst `value`). Die Sprache steht im
   Pfad: `desc.de: value`. In der Beschreibung prüft die Bibliothek erst `timeoutS`, dann `delivery` (nur der Text `fast`, sonst `delivery: value`; seit 0.187), dann `queue` (eine Ganzzahl von 1 bis 256,
   sonst `queue: range`; ohne `delivery` `queue: delivery`; seit 0.201), dann `ordered` (ein Bool, sonst `ordered: value`; ohne `delivery`
-  `ordered: delivery`; seit 0.202), dann `desc` und
+  `ordered: delivery`; seit 0.202), dann `deprecated` (ein Bool, sonst `deprecated: value`), dann `replacedBy` (ein Name nach 7.3,
+  sonst `replacedBy: value`; beide seit 0.212), dann `desc` und
   `usage`, dann die Schemas.
 - **Datenschutz**: Die Sprache sagt etwas über den Menschen, der fragt (13.1). Ein Programm DARF sie nur
   senden, wenn ein Mensch die Beschreibungen ansieht (App, `alligator node methods`). Der Verteiler (12.5)
   und `alligator types` (11) fragen immer mit `[]`.
+
+### 7.3 Methoden ändern und umbenennen
+
+Seit 0.212 (PLANUNG MV1). Der Name ist der dauerhafte Schlüssel einer Methode: Aufrufer finden über ihn die ID, und Tokens,
+Gruppen und `access.datalog` nennen ihn. Eine Methode umzubenennen heißt darum: eine neue anbieten und die alte wegnehmen.
+
+**Was ohne neuen Namen geht.** Aktualisiert werden SOLLEN zuerst alle Knoten, die die Methode anbieten, danach die Aufrufer.
+
+| Änderung | Aufrufer, der sie nicht kennt |
+|---|---|
+| Argument am Ende dazu, mit `opt`; neues Feld mit `opt` in einem `struct` der Argumente | merkt nichts |
+| Argumente dürfen mehr als bisher (`min`, `max`, `enum`, `union`, `opt`) | merkt nichts |
+| Neues Feld in einem `struct` oder neues Element am Ende eines `tuple` in Ergebnis oder Items | merkt nichts, Code von `alligator types` übergeht es (11) |
+| ID | merkt nichts, er liest das Manifest neu (7) |
+
+Alles andere stört ältere Aufrufer und SOLL einen neuen Namen bekommen: ein neues Pflichtargument, ein Feld weniger, ein anderer
+Typ, ein neuer Wert in einem `enum` oder eine neue Form in einer `union` des Ergebnisses, ein anderer `kind` und jede andere
+Bedeutung. Üblich ist der alte Name mit der Fassung am Ende: `shop.order`, dann `shop.order.v2`.
+
+**Übergang.** Der Knoten SOLL die alte Methode neben der neuen weiter anbieten, unter ihrer bisherigen ID. Hat sich nur der Name
+geändert, genügt dafür `renamedFrom` (TS), `RenamedFrom` (Go) bzw. `renamed_from` (Rust): derselbe Handler und dieselbe
+Beschreibung unter dem alten Namen, dazu `replacedBy`. In `method` steht für den Handler der Name, der aufgerufen wurde.
+
+- **`replacedBy`** nennt die Methode, die man stattdessen nimmt: 1 bis 128 Byte aus ASCII-Buchstaben, Ziffern und `_ . : / -`. Sie MUSS
+  eine andere Methode desselben Dienstes sein, sonst legt ihn die Bibliothek nicht an (`replacedBy: method`). **`deprecated`** sagt, dass
+  die Methode ohne Nachfolger wegfällt; neben `replacedBy` ist es nicht nötig.
+- **Nur ein Hinweis für Menschen.** Bibliotheken und Werkzeuge DÜRFEN NICHT von selbst die andere Methode aufrufen: Der Hinweis kommt
+  vom Knoten, und sie kann etwas anderes tun. Ein Werkzeug DARF `replacedBy` nur zeigen, wenn die Form stimmt und der Name im Manifest
+  des Knotens steht. Der Befehl `alligator` zeigt den Hinweis in `node methods` und, wenn ein Mensch zusieht, nach `node call`; die App
+  zeigt ihn bei der Methode; `alligator types` kennzeichnet die Funktion als veraltet.
+- **Rechte** gelten je Name. Ein Token mit `right("shop.order")` deckt `shop.order.v2` nicht, und umgekehrt; `replacedBy` gibt keine
+  Rechte. Mit `right_prefix("shop.")` oder einer Gruppe erreichen die Besitzer neue Fassungen ohne neues Token. Bei einer Gruppe trägt
+  der Knoten den neuen Namen in `access.datalog` ein. Rechte SOLLEN deshalb über Präfixe und Gruppen vergeben werden.
+- **Dauer**: Die alte Methode SOLL bleiben, bis die Tokens, die nur sie nennen, abgelaufen oder ersetzt sind (höchstens 90 Tage, 8.8).
+- Ein **Versionsfeld** im Protokoll oder eine Aushandlung gibt es nicht. Das Manifest zeigt, was ein Knoten kann.
 
 ## 8. Berechtigungen: Biscuit-Tokens
 
@@ -8009,7 +8047,9 @@ description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
                    ? "timeoutS" => 0..86400,
                    ? "delivery" => "fast",                  ; 5.7, seit 0.187, nicht bei kind 0
                    ? "queue" => 1..256,                     ; 5.7, seit 0.201, nur mit delivery, kind 1 bis 3
-                   ? "ordered" => bool}                     ; 5.7, seit 0.202, nur mit delivery, kind 1 bis 3
+                   ? "ordered" => bool,                     ; 5.7, seit 0.202, nur mit delivery, kind 1 bis 3
+                   ? "replacedBy" => tstr .size (1..128),   ; 7.3, seit 0.212, eine andere Methode dieses Knotens
+                   ? "deprecated" => bool}                  ; 7.3, seit 0.212
 needs       = {? "must" => requirement, ? "should" => requirement, ? "important" => [* resource]}
             / {? "cpu" => 0..100, ? "ram" => uint, ? "net" => uint}      ; Form aus 0.8 = "should"
 requirement = {? "cpu" => {? "cores" => uint, ? "score" => uint, ? "free" => 0..100},

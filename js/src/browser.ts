@@ -40,6 +40,7 @@ export {
 	notifyName,
 	openStreamName,
 	remoteDescription,
+	renamedFrom,
 	remoteManifest,
 	streamCancel,
 	streamCloseSend,

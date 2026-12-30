@@ -8,7 +8,7 @@
 
 use alligator::addrrecord::parse_address_record;
 use alligator::admin_client::{
-    json_text, json_text_at, key_text, map_get, parse_arg, plain_json, privacy_export_all,
+    json_text, json_text_at, key_text, map_get, outdated, parse_arg, plain_json, privacy_export_all,
 };
 use alligator::api::source;
 use alligator::app_key::names_of;
@@ -37,6 +37,7 @@ use crate::node_target::{
     DEFAULT_NODE, DEFAULT_TARGET, identity_seed, key_now, learn, take_target, target_from_args,
     target_json,
 };
+use crate::old_method::{old_mark, tell_if_old};
 use crate::p;
 use crate::shown::on_one_line;
 use crate::ticket::profile_of;
@@ -617,9 +618,10 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
     let schema = flag(a, "schema");
     let own = flag(a, "own");
     with_node(a, io, async |c, _, io| {
-        let mut list = remote_manifest(c)
+        let all = remote_manifest(c)
             .await
             .map_err(|e| call_failed("$manifest", e))?;
+        let mut list = all.clone();
         // --own: without the built-in admin.* and node.* (PLANUNG BA4)
         if own {
             list.retain(|m| !BUILT_IN.iter().any(|p| m.name.starts_with(p)));
@@ -640,10 +642,13 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
         for m in &list {
             let d = get(&described, &m.name);
             // built-in ones have texts of the command, others come from the node (MB1)
-            let desc = match d.and_then(|d| get(d, "desc")) {
+            let mut desc = match d.and_then(|d| get(d, "desc")) {
                 Some(Value::Text(t)) => on_one_line(method_text(io.lang, &m.name).unwrap_or(t)),
                 _ => String::new(),
             };
+            if let Some(o) = outdated(&all, &described, &m.name) {
+                desc = format!("{} {desc}", old_mark(io.lang, o));
+            }
             let kind = kind(m);
             io.out(format!("{:<w$}  {kind:<kinds$}  {desc}", on_one_line(&m.name)).trim_end());
             // --schema: the schemas from $describe (SPEC 7.2), one line each
@@ -724,7 +729,9 @@ fn call_once(a: &Args, io: &mut Io, again: &mut bool) -> R<()> {
         }
         let kind = kind_of(std::slice::from_ref(c), &m).await;
         *again = kind == alligator::manifest::KIND_CALL;
-        until_ctrl_c(&m, run_method(io, Via::Conn(c), &m, kind, args, input, out)).await
+        until_ctrl_c(&m, run_method(io, Via::Conn(c), &m, kind, args, input, out)).await?;
+        tell_if_old(c, &m, io).await;
+        Ok(())
     })
 }
 

@@ -637,6 +637,17 @@ func DescribeFault(d any) string {
 			return "ordered: delivery"
 		}
 	}
+	if v, ok := schemaGet(d, "deprecated"); ok {
+		if _, isBool := v.(bool); !isBool {
+			return "deprecated: value"
+		}
+	}
+	// tools show the name, so nothing in it can hide or look like something else (SPEC 7.3)
+	if v, ok := schemaGet(d, "replacedBy"); ok {
+		if name, isText := v.(string); !isText || !GroupName.MatchString(name) {
+			return "replacedBy: value"
+		}
+	}
 	for _, k := range []string{"desc", "usage"} {
 		if text, ok := schemaGet(d, k); ok {
 			if f := textFault(text, nil); f != nil {

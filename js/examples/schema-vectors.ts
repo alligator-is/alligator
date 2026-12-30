@@ -6,7 +6,7 @@
  *   node examples/schema-vectors.ts ../spec/vectors/schema.json
  */
 import { writeFileSync } from "node:fs";
-import { ADMIN_DESCRIBE, checkSchema, createIdentity, describeFault, describeLang, descriptionsIn, encodeValue, LANG_MAX, pickText, schemaFault, schemaMessage, schemaPathText, toHex, type Value } from "../src/main.ts";
+import { ADMIN_DESCRIBE, checkSchema, createIdentity, createService, describeFault, describeLang, descriptionsIn, encodeValue, LANG_MAX, pickText, renamedFrom, schemaFault, schemaMessage, schemaPathText, toHex, type Value } from "../src/main.ts";
 
 const peer = createIdentity(new Uint8Array(32).fill(1), "classic").peerId;
 const peerPq = createIdentity(new Uint8Array(32).fill(1), "pq").peerId;
@@ -138,6 +138,7 @@ const wellformed: Array<[string, Value]> = [
 	["deeply nested", { t: "struct", fields: { a: { t: "array", items: { t: "tuple", elems: [{ t: "map", values: { t: "nix" } }] } } } }],
 ];
 
+const both = (en: string, de: string) => ({ en, de });
 const LONGEST = "aaaaaaaa-bbbbbbbb-cccccccc-dddddddd";
 const describes: Array<[string, Value]> = [
 	["complete", { desc: "x", args: { t: "tuple", elems: [] }, item: { t: "uint" }, input: { t: "str" }, result: { t: "null" }, idempotent: true }],
@@ -161,7 +162,42 @@ const describes: Array<[string, Value]> = [
 	["desc: language with 35 bytes", { desc: { [LONGEST]: "a" } }],
 	["desc: language with 36 bytes", { desc: { [LONGEST.slice(0, -1) + "-a"]: "a" } }],
 	["desc: letters outside ASCII", { desc: { "dé": "a" } }],
+	["replacedBy", { desc: "x", replacedBy: "shop.order.v2" }],
+	["replacedBy with all kinds of characters", { replacedBy: "A-z_0.9/a:b" }],
+	["replacedBy with 128 bytes", { replacedBy: "a".repeat(128) }],
+	["replacedBy with 129 bytes", { replacedBy: "a".repeat(129) }],
+	["replacedBy empty", { replacedBy: "" }],
+	["replacedBy a protocol method", { replacedBy: "$manifest" }],
+	["replacedBy with a space", { replacedBy: "shop.order now" }],
+	["replacedBy with a line break at the end", { replacedBy: "shop.order\n" }],
+	["replacedBy with a letter that looks like another", { replacedBy: "shop.\u043erder" }],
+	["replacedBy in several languages", { replacedBy: { en: "shop.order" } }],
+	["replacedBy not a text", { replacedBy: true }],
+	["deprecated", { deprecated: true }],
+	["deprecated: false", { deprecated: false, replacedBy: "shop.order.v2" }],
+	["deprecated not a bool", { deprecated: "soon" }],
+	["deprecated before replacedBy before desc", { desc: 1, replacedBy: 1, deprecated: 1 }],
+	["replacedBy before desc", { desc: 1, replacedBy: 1 }],
 	["desc before usage before args", { args: { t: "array" }, usage: 1, desc: { en: 1 } }],
+];
+
+/** Methods of a service with their descriptions (7.3): `[name, description]`, the IDs from 8 on. */
+const services: Array<[string, Array<[string, Value]>]> = [
+	["the old one before the new one", [["shop.order", { replacedBy: "shop.order.v2" }], ["shop.order.v2", { desc: "x" }]]],
+	["the old one after the new one", [["shop.place", {}], ["shop.order", { replacedBy: "shop.place" }]]],
+	["an old one names an old one", [["a", { replacedBy: "b" }], ["b", { replacedBy: "c" }], ["c", {}]]],
+	["the new one is missing", [["shop.order", { replacedBy: "shop.order.v2" }], ["shop.other", {}]]],
+	["names itself", [["shop.order", { replacedBy: "shop.order" }]]],
+	["another case is another name", [["shop.order", { replacedBy: "Shop.order.v2" }], ["shop.order.v2", {}]]],
+	["the form of the name first", [["shop.order", { replacedBy: "" }]]],
+	["going away without a successor", [["shop.order", { deprecated: true }]]],
+];
+
+/** `renamedFrom` (7.3): description of the method `shop.order.v2`, and of its old name `shop.order`. */
+const renamed: Array<[string, { [key: string]: Value }]> = [
+	["everything stays", { desc: both("orders", "bestellt"), args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "uint" }, idempotent: true, timeoutS: 5 }],
+	["renamed once more", { replacedBy: "shop.order.v3" }],
+	["no description", {}],
 ];
 
 /** Text or map, asked language (7.2). */
@@ -191,7 +227,6 @@ const texts: Array<[string, Value, string]> = [
 ];
 
 /** Descriptions of a service and an asked language: the answer of `$describe`. */
-const both = (en: string, de: string) => ({ en, de });
 const service: { [name: string]: Value } = {
 	hello: { desc: both("greets", "begrüßt"), usage: both("hello <name>", "hello <Name>"), args: { t: "tuple", elems: [{ t: "str", desc: both("name", "Name") }] }, result: { t: "str" } },
 	"only.de": { desc: { de: "nur deutsch" }, idempotent: true, timeoutS: 5, needs: { must: { desc: both("a", "b") } } },
@@ -226,6 +261,16 @@ const asks: Array<[string, Value[]]> = [
 	["a list", [["de"]]],
 ];
 
+/** The error of `createService`, without what each library writes before it. */
+function serviceFault(methods: Array<[string, Value]>): string | null {
+	try {
+		createService(methods.map(([name, d], i) => ({ name, id: 8 + i, describe: d as { [key: string]: Value }, handler: () => null })));
+		return null;
+	} catch (e) {
+		return (e as Error).message.replace(/^.*?(?=method )/, "");
+	}
+}
+
 const out = {
 	comment: [
 		"Argument schemas (SPEC 7.2, 9.3, PLANUNG 3b.4).",
@@ -234,6 +279,8 @@ const out = {
 		"admin: $describe of the admin API (the same in all implementations).",
 		"wellformed: errors in the schema itself (7.2); fault is null or the first error as text (root schema). Reasons: schema, t, key, value, missing, opt.",
 		"describes: errors in a description (desc and usage are a text or a map language -> text, args must be a tuple); fault is null or text.",
+		"services: methods of a service [name, description], IDs from 8 on; fault is null or the first error (7.3).",
+		"renamed: the description of shop.order.v2 (describe), and the one its old name shop.order gets from it (old, 7.3).",
 		"texts: the text of a desc or usage for a language (7.2, PLANUNG MB4): exact, then without its last parts, then en, then the first in the alphabet; case does not count.",
 		"answers: the answer of $describe for the descriptions of a service (methods) and a language.",
 		"asks: arguments of $describe (CBOR hex) and the language they ask for, or null (ERROR 400).",
@@ -249,6 +296,8 @@ const out = {
 		return { name, schema, fault: f ? `${schemaPathText("schema", f.path)}: ${f.reason}` : null };
 	}),
 	describes: describes.map(([name, d]) => ({ name, describe: d, fault: describeFault(d) ?? null })),
+	services: services.map(([name, methods]) => ({ name, methods, fault: serviceFault(methods) })),
+	renamed: renamed.map(([name, describe]) => ({ name, describe, old: renamedFrom({ name: "shop.order.v2", id: 9, describe }, "shop.order", 8).describe! })),
 	texts: texts.map(([name, text, lang]) => ({ name, text, lang, pick: pickText(text, lang)! })),
 	answers: answers.map(([name, methods, lang]) => ({ name, methods, lang, answer: descriptionsIn(methods, lang) })),
 	asks: asks.map(([name, args]) => ({ name, args: toHex(encodeValue(args)), lang: describeLang(args) ?? null })),
@@ -259,6 +308,7 @@ const json = JSON.stringify(out, negZero, 2).replaceAll('"<-0.0>"', "-0.0"); // 
 writeFileSync(process.argv[2] ?? "../spec/vectors/schema.json", json + "\n");
 console.log(`${out.cases.length} cases, ${out.wellformed.length} schemas, ${out.describes.length} descriptions`);
 for (const w of [...out.wellformed, ...out.describes]) console.log(`  ${w.name}: ${w.fault}`);
+for (const w of out.services) console.log(`  ${w.name}: ${w.fault}`);
 for (const t of out.texts) console.log(`  ${t.name}: ${t.lang || "-"} → ${t.pick}`);
 for (const a of out.asks) console.log(`  ${a.name}: ${a.lang === null ? 400 : JSON.stringify(a.lang)}`);
 for (const [name, d] of Object.entries(service)) if (describeFault(d)) throw new Error(`${name}: ${describeFault(d)}`);

@@ -2,7 +2,7 @@
 //! functions from `$manifest` and their types from the schemas of `$describe` (SPEC 7.2),
 //! with all names given. A form this program does not know becomes the general value type.
 
-use alligator::admin_client::map_get;
+use alligator::admin_client::{Outdated, map_get, outdated};
 use alligator::cbor::Value;
 use alligator::manifest::Method;
 use alligator::schema::schema_fault;
@@ -89,6 +89,8 @@ pub struct Function {
     pub kind: u8,
     pub name: String,
     pub desc: String,
+    /// What to do instead, if the method is an old one (SPEC 7.3); only plain characters.
+    pub old: Option<String>,
     /// `None`: the node says nothing about the arguments.
     pub params: Option<Vec<Field>>,
     pub input: Ty,
@@ -442,7 +444,14 @@ fn stem(prefix: &str) -> &str {
 
 /// The functions of `methods` in their order. Names are given in the order of the IDs, so a
 /// new method (with a higher ID, SPEC 7) does not change those of the older ones.
-pub fn build(methods: &[Method], described: &Value, prefix: &str, style: &Style) -> Model {
+/// `offered` are all methods of the node, `methods` those that go into the file.
+pub fn build(
+    methods: &[Method],
+    offered: &[Method],
+    described: &Value,
+    prefix: &str,
+    style: &Style,
+) -> Model {
     let mut order: Vec<usize> = (0..methods.len()).collect();
     order.sort_by_key(|i| methods[*i].id);
     let mut names = new_names(&[style.keywords, style.functions]);
@@ -462,6 +471,18 @@ pub fn build(methods: &[Method], described: &Value, prefix: &str, style: &Style)
         take_name(&mut b.types, name.clone());
         named.push((i, w, name));
     }
+    let old: Vec<Option<String>> = (methods.iter())
+        .map(|m| match outdated(offered, described, &m.name)? {
+            Outdated::Ending => Some("the node is going to take this method away".into()),
+            Outdated::ReplacedBy(next) => {
+                let here = named.iter().find(|(i, ..)| methods[*i].name == next);
+                Some(match here {
+                    Some((_, _, function)) => format!("use {function}, which calls {next}"),
+                    None => format!("use the method {next}"),
+                })
+            }
+        })
+        .collect();
     let mut functions: Vec<(usize, Function)> = Vec::new();
     for (i, w, name) in named {
         let m = &methods[i];
@@ -486,6 +507,7 @@ pub fn build(methods: &[Method], described: &Value, prefix: &str, style: &Style)
             kind: m.kind,
             name,
             desc: one_line(&text(d, "desc")),
+            old: old[i].clone(),
             params,
             // only what the kind of the method has (SPEC 6)
             input: if m.kind & 5 == 1 {
