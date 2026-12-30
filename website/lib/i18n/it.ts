@@ -682,6 +682,10 @@ export const it: Dict = {
 						title: "Chiamare il servizio dal portatile",
 						text: "Nel terminale 3: `--as laptop` chiama con l’identità del portatile e il token in `laptop/held/`. L’ID peer del servizio è quello dopo `from` più sopra.",
 					},
+					{
+						title: "Cambiare ciò che può fare un singolo dispositivo",
+						text: "`regroup` dà al portatile altri gruppi, senza un nuovo invito. L’invito può dare solo gruppi di `invite.groups`: aggiungi prima lì il nuovo, dagli dei diritti in `access.datalog` e riavvia il servizio. Ciò che viene tolto finisce subito, e anche l’invito viene chiuso. Il portatile preleva da solo il suo nuovo token.",
+					},
 					{ title: "Revocarlo", text: "Il token del portatile smette subito di funzionare: la stessa chiamata dal terminale 3 ora fallisce." },
 				],
 			},

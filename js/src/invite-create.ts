@@ -123,7 +123,7 @@ export function inviteInfo(r: InviteRecord): Value {
 		anywhere: r.anywhere,
 		label: r.label,
 		created: r.created,
-		redeemed: r.redeemed.map((x) => ({ peer: x.peer, time: x.time, until: x.until })),
+		redeemed: r.redeemed.map((x) => ({ peer: x.peer, time: x.time, until: x.until, ...(x.groups ? { groups: x.groups } : {}) })),
 	};
 }
 

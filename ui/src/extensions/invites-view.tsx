@@ -22,7 +22,7 @@ import {
 	type ICommandService, type IInviteService, type INetworkService, type INotificationService, type II18nService, type IShellService, type NodeEntry,
 	type RunNode, type TicketInfo,
 } from "../core/identities.ts"
-import { groups as readGroups, words, type Group } from "../services/admin-forms.ts"
+import { groupHelp, groups as readGroups, words, type Group } from "../services/admin-forms.ts"
 import {
 	acceptArgs, acceptProblem, closable, countdown, createArg, defaultForm, EXPIRY_CHOICES, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, olderAccept, omittedWarning, peerArg, peerText, pendingLeft,
 	qrText, removable, USES_MAX, VALID_CHOICES,
@@ -38,6 +38,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { ConfirmButton, CopyButton, IdText, idLabel, LongText, MessageText, SecretArea, timeText, useHideIds } from "./node-view.tsx"
 import { HelpButton } from "./help-view.tsx"
+import { GroupsDialog } from "./invite-groups.tsx"
 import { PathInput } from "./path-input.tsx"
 import { DevicesSection, NetworkKeySection, RevokeDialog, useExclude, useKeyStatus } from "./network-key.tsx"
 
@@ -74,6 +75,8 @@ const useStyles = makeStyles({
 	},
 	item: { display: "flex", flexDirection: "column", gap: "4px", padding: "10px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, ":last-child": { borderBottom: "none" } },
 	redeemed: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", paddingLeft: "28px" },
+	/** the buttons of a line wrap together */
+	pair: { display: "flex", gap: "8px" },
 	dim: { opacity: 0.6 },
 	steps: { display: "flex", flexDirection: "column", gap: "10px", padding: "8px 0" },
 	step: { display: "flex", alignItems: "center", gap: "10px" },
@@ -152,12 +155,6 @@ function useInviteConfig(node: NodeEntry | undefined): [ConfigState, () => void]
 		return () => { live = false }
 	}, [network, node?.id, n])
 	return [state, () => setN((x) => x + 1)]
-}
-
-/** What a group allows at the node, as a short help ("chat.send, chat.read, admin.*"). */
-function groupHelp(groups: Group[], name: string): string {
-	const g = groups.find((x) => x.name === name)
-	return g ? [...g.rights, ...g.prefixes.map((p) => p + "*")].join(", ") : ""
 }
 
 /** Waits until `check` gives a value (polling), at most `ms`. */
@@ -456,21 +453,27 @@ function ConfirmLayer() {
 // -------------------------------------------------------------------------------------------------
 // List
 
-function RedemptionLine({ r, asks, onRevoke }: { r: Redemption, asks: boolean, onRevoke: () => void }) {
+function RedemptionLine({ r, asks, onGroups, onRevoke }: { r: Redemption, asks: boolean, onGroups?: () => void, onRevoke: () => void }) {
 	const styles = useStyles()
 	const t = useText()
 	return (
 		<div className={styles.redeemed} data-redemption="">
 			<span title={t("inv.peerTip")}><IdText id={peerText(r.peer)} peer size={200} /></span>
 			<Caption1 className={styles.hint}>{t("inv.redeemedAt", { time: timeText(r.time * 1000), until: timeText(r.until * 1000) })}</Caption1>
-			{asks ? <Button size="small" icon={<ProhibitedRegular />} onClick={onRevoke} data-revoke="">{t("inv.revoke")}</Button>
-				: <ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={onRevoke}>{t("inv.revoke")}</ConfirmButton>}
+			{r.groups?.map((g) => <Badge key={g} size="small" appearance="outline" title={t("inv.ownGroups")} data-own-group={g}>{g}</Badge>)}
+			<div className={styles.pair}>
+				{onGroups ? <Button className={styles.action} size="small" icon={<PeopleTeamRegular />} onClick={onGroups} data-groups="">{t("inv.regroup")}</Button> : null}
+				{asks ? <Button size="small" icon={<ProhibitedRegular />} onClick={onRevoke} data-revoke="">{t("inv.revoke")}</Button>
+					: <ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={onRevoke}>{t("inv.revoke")}</ConfirmButton>}
+			</div>
 		</div>
 	)
 }
 
 /** `asks`: revoking opens a question (exclude from the network, too?), so the button needs no second press. */
-function InviteItem({ row, asks, onRemove, onClose, onRevoke }: { row: InviteRow, asks: boolean, onRemove: () => void, onClose?: () => void, onRevoke: (peer?: string) => void }) {
+function InviteItem({ row, asks, onRemove, onClose, onGroups, onRevoke }: {
+	row: InviteRow, asks: boolean, onRemove: () => void, onClose?: () => void, onGroups?: (r: Redemption) => void, onRevoke: (peer?: string) => void,
+}) {
 	const styles = useStyles()
 	const t = useText()
 	const i = row.info
@@ -488,7 +491,7 @@ function InviteItem({ row, asks, onRemove, onClose, onRevoke }: { row: InviteRow
 			</div>
 			<Caption1 className={styles.hint} style={{ paddingLeft: 28 }}>{[state, ...flags].join(" · ")}</Caption1>
 			{closable(row) ? <Caption1 className={styles.hint} style={{ paddingLeft: 28 }}>{t("inv.revokeCloses")}</Caption1> : null}
-			{row.active.map((r) => <RedemptionLine key={r.peer} r={r} asks={asks} onRevoke={() => onRevoke(r.peer)} />)}
+			{row.active.map((r) => <RedemptionLine key={r.peer} r={r} asks={asks} onGroups={onGroups && !row.device ? () => onGroups(r) : undefined} onRevoke={() => onRevoke(r.peer)} />)}
 		</div>
 	)
 }
@@ -505,6 +508,7 @@ function NodeInvites({ node, title }: { node: NodeEntry, title?: string }) {
 	const [error, setError] = useState<unknown>()
 	const [n, setN] = useState(0)
 	const [asked, setAsked] = useState<{ id: string, peer: string }>()
+	const [regroup, setRegroup] = useState<{ info: InviteInfo, r: Redemption }>()
 	const nicknames = useOptionalService(NicknameServiceIdentity)
 	const names = useStore(nicknames?.names ?? NO_NAMES)
 	const hidden = useHideIds()
@@ -541,9 +545,11 @@ function NodeInvites({ node, title }: { node: NodeEntry, title?: string }) {
 								<InviteItem key={r.info.id} row={r} asks={leads}
 									onRemove={() => void act("admin.invites.remove", [r.info.id], "inv.removed")}
 									onClose={invites(node, "admin.invites.close") ? () => void act("admin.invites.close", [r.info.id], "inv.closed") : undefined}
+									onGroups={invites(node, "admin.invites.regroup") ? (x) => setRegroup({ info: r.info, r: x }) : undefined}
 									onRevoke={(peer) => { if (leads && peer) setAsked({ id: r.info.id, peer: peerText(peer) }); else void revoke(r.info.id, peer) }} />
 							))}
 			</div>
+			{regroup ? <GroupsDialog node={node} {...regroup} onDone={reload} onClose={() => setRegroup(undefined)} /> : null}
 			{asked ? <RevokeDialog name={idLabel(asked.peer, hidden, names)} onClose={() => setAsked(undefined)}
 				onRevoke={async (out) => { await revoke(asked.id, asked.peer); if (out) await exclude(asked.peer) }} /> : null}
 		</div>

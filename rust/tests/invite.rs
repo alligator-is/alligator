@@ -158,6 +158,9 @@ fn record_vectors() {
                         .iter()
                         .map(|t| (unhex(s(t, "token")), t["seal"].as_str().map(unhex)))
                         .collect(),
+                    groups: d["groups"]
+                        .as_array()
+                        .map(|a| a.iter().map(|g| g.as_str().unwrap().to_owned()).collect()),
                 })
                 .collect(),
             via: match &x["via"] {

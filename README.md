@@ -55,7 +55,8 @@ To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
   - confirmed by the inviting side before it counts;
   - mutual;
   - redeemed over a relay without a right there, if that relay allows guests;
-  - renewed automatically.
+  - renewed automatically;
+  - changed later: a single device gets other groups without a new invitation.
 
   Your own devices are linked: a revocation on one applies on all, and a lost device can be
   removed everywhere.

@@ -37,6 +37,8 @@ export const INVITE_DEVICES_FILE = "devices";
 export const DEVICE_OP_REVOKE = 0;
 /** Waiting message: report a lost device (`node.devices.lost`). */
 export const DEVICE_OP_LOST = 1;
+/** Waiting message: revoke only what the device renewed on the word of this one (`node.devices.revoke` with `true`, PLANUNG GR1). */
+export const DEVICE_OP_RENEWED = 2;
 /** IDs of the methods between own devices and to contacts (EL21). */
 export const METHOD_DEVICES_REVOKE = 75;
 /** `node.devices.lost [peer-id]`: an own device reports another own device as lost. */
@@ -80,7 +82,7 @@ export function decodeInviteDevices(b: Uint8Array): InviteDevices {
 				lost,
 				todo: list(todo).map((t) => {
 					const [op, p] = list(t);
-					if (!isUint(op) || (op !== DEVICE_OP_REVOKE && op !== DEVICE_OP_LOST)) throw fail();
+					if (!isUint(op) || op > DEVICE_OP_RENEWED) throw fail();
 					return { op, peer: bytes(p) };
 				}),
 			};
@@ -361,13 +363,13 @@ export async function loseDevice(n: NodeSetup, peer: PeerId, tellDevices: boolea
 	return revoked;
 }
 
-/** A contact's own tokens are revoked on one device: the others get it too (EL24, IG6). */
-export async function tellRevoked(n: NodeSetup, peers: PeerId[]): Promise<void> {
+/** A contact's own tokens are revoked on one device: the others get it too (EL24, IG6), with `op` = DEVICE_OP_RENEWED only for what they renewed for it. */
+export async function tellRevoked(n: NodeSetup, peers: PeerId[], op = DEVICE_OP_REVOKE): Promise<void> {
 	if (peers.length === 0) return;
 	await devicesLocked(n, (d) => {
 		for (const p of peers) {
 			if (d.devices.some((e) => equalBytes(e.peer, p))) continue;
-			for (const o of d.devices) if (!o.lost) o.todo.push({ op: DEVICE_OP_REVOKE, peer: p.slice() });
+			for (const o of d.devices) if (!o.lost) o.todo.push({ op, peer: p.slice() });
 		}
 	});
 }
@@ -391,8 +393,12 @@ export async function syncInvites(n: NodeSetup, conns: Iterable<RpcConn>): Promi
 	const send = async (to: PeerId, method: number, op: number, peer: PeerId) => {
 		const c = open(to);
 		if (!c) return false;
+		const call = (args: Value[]) => invoke(c, method, args, AbortSignal.timeout(10_000));
 		try {
-			await invoke(c, method, [peer], AbortSignal.timeout(10_000));
+			if (op === DEVICE_OP_RENEWED) {
+				// a device before 0.211 refuses the second argument and revokes all it gave the peer
+				await call([peer, true]).catch((e) => (isCallError(e, CODE.badRequest) ? call([peer]) : Promise.reject(e)));
+			} else await call([peer]);
 		} catch (e) {
 			if (!isCallError(e) || e.callCode < 400 || e.callCode >= 500 || e.callCode === CODE.tooMany) return false;
 		}
@@ -418,7 +424,7 @@ export async function syncInvites(n: NodeSetup, conns: Iterable<RpcConn>): Promi
 }
 
 /**
- * `node.devices.revoke [peer-id]` (75), `node.devices.lost [peer-id]` (76) for own devices
+ * `node.devices.revoke [peer-id, ? renewed-only]` (75), `node.devices.lost [peer-id]` (76) for own devices
  * and `node.invite.gone [peer-id]` (77) for contacts (EL24, EL25, PLANUNG IG6–IG8). Every
  * admitted peer may call them; each checks the caller itself (`403`).
  */
@@ -434,14 +440,16 @@ export function inviteDeviceMethods(n: NodeSetup, ids = ADMIN_INVITE_IDS): Servi
 				{
 					name: "node.devices.revoke",
 					id: ids.devicesRevoke,
-					describe: { desc: "an own device revokes a contact here too", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "uint", desc: "revocation entries" } },
+					describe: { desc: "an own device revokes a contact here too", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }, { t: "bool", opt: true, desc: "renewed-only" }] }, result: { t: "uint", desc: "revocation entries" } },
 					handler: async (c) => {
 						const device = ownDeviceCaller(n, c.peer);
-						const peer = one(c.args);
+						const only = c.args[1];
+						if (c.args.length > 2 || (only !== undefined && typeof only !== "boolean")) throw bad("[peer-id, ? renewed-only]");
+						const peer = one(c.args.slice(0, 1));
 						// first what that device has revoked: with its old token the peer could have a new one renewed here
 						await pollRevocations(c.conn, true, device.rootId);
 						if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: "device revoke" });
-						return (await forgetInviteRedemptions(n, peer))[1];
+						return (await forgetInviteRedemptions(n, peer, false, only ? device.peer : undefined))[1];
 					},
 				},
 				{

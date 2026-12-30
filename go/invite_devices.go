@@ -23,6 +23,9 @@ const (
 	DeviceOpRevoke = 0
 	// DeviceOpLost: tell an own device that another own device is lost.
 	DeviceOpLost = 1
+	// DeviceOpRenewed: revoke only what the device renewed on the word of this one (node.devices.revoke with
+	// true, PLANUNG GR1).
+	DeviceOpRenewed = 2
 	// IDs of the methods between own devices and to contacts (EL21).
 	MethodDevicesRevoke = 75
 	// MethodDevicesLost is the ID of node.devices.lost: another own device was lost (SPEC 2).
@@ -117,7 +120,7 @@ func DecodeInviteDevices(b []byte) (InviteDevices, error) {
 			}
 			op, ok1 := ta[0].(uint64)
 			p, ok2 := ta[1].([]byte)
-			if !ok1 || !ok2 || op > DeviceOpLost {
+			if !ok1 || !ok2 || op > DeviceOpRenewed {
 				return InviteDevices{}, errInviteDevices
 			}
 			x.Todo = append(x.Todo, DeviceOp{Op: op, Peer: p})
@@ -415,7 +418,7 @@ func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 	}
 	// whose token goes with the device is to hear of it, too
 	contacts := contactsOf(dir, LoadInviteDevices(dir), []byte(n.Identity.PeerID))
-	_, revoked, err := forgetInviteRedemptions(n, peer, true)
+	_, revoked, err := forgetInviteRedemptions(n, peer, true, nil)
 	if err != nil {
 		return revoked, err
 	}
@@ -437,8 +440,8 @@ func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 }
 
 // tellRevoked: a contact's tokens are revoked on one device, the others get it too (EL24,
-// IG6). Under n.mu.
-func tellRevoked(n *NodeSetup, peers [][]byte) error {
+// IG6), with op DeviceOpRenewed only for what they renewed for it. Under n.mu.
+func tellRevoked(n *NodeSetup, peers [][]byte, op uint64) error {
 	if len(peers) == 0 {
 		return nil
 	}
@@ -449,7 +452,7 @@ func tellRevoked(n *NodeSetup, peers [][]byte) error {
 			}
 			for j := range d.Devices {
 				if !d.Devices[j].Lost {
-					d.Devices[j].Todo = append(d.Devices[j].Todo, DeviceOp{Op: DeviceOpRevoke, Peer: bytes.Clone(p)})
+					d.Devices[j].Todo = append(d.Devices[j].Todo, DeviceOp{Op: op, Peer: bytes.Clone(p)})
 				}
 			}
 		}
@@ -491,10 +494,22 @@ func SyncInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn) int {
 		if i < 0 {
 			return false
 		}
-		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, err := Invoke(cctx, conns[i], method, []any{peer})
-		cancel()
+		call := func(args ...any) error {
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			_, err := Invoke(cctx, conns[i], method, args)
+			return err
+		}
 		var ce *CallError
+		var err error
+		if op == DeviceOpRenewed {
+			// a device before 0.211 refuses the second argument and revokes all it gave the peer
+			if err = call(peer, true); errors.As(err, &ce) && ce.Code == CodeBadRequest {
+				err = call(peer)
+			}
+		} else {
+			err = call(peer)
+		}
 		if err != nil && (!errors.As(err, &ce) || ce.Code < 400 || ce.Code >= 500 || ce.Code == CodeTooMany) {
 			return false
 		}
@@ -543,7 +558,9 @@ func SyncInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn) int {
 
 var deviceArgs = map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "desc": "peer-id"}}}
 
-// inviteDeviceMethods: node.devices.revoke [peer-id] (75), node.devices.lost [peer-id] (76)
+var deviceRevokeArgs = map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "desc": "peer-id"}, map[string]any{"t": "bool", "opt": true, "desc": "renewed-only"}}}
+
+// inviteDeviceMethods: node.devices.revoke [peer-id, ? renewed-only] (75), node.devices.lost [peer-id] (76)
 // for own devices and node.invite.gone [peer-id] (77) for contacts (EL24, EL25, IG6–IG8).
 // Every admitted peer may call them; each checks the caller itself (403).
 func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod {
@@ -559,7 +576,7 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 	if n.Invite != nil && n.InviteRoot != nil {
 		out = append(out,
 			ServiceMethod{Name: "node.devices.revoke", ID: ids.DevicesRevoke, Describe: map[string]any{
-				"desc": "an own device revokes a contact here too", "args": deviceArgs, "result": map[string]any{"t": "uint", "desc": "revocation entries"},
+				"desc": "an own device revokes a contact here too", "args": deviceRevokeArgs, "result": map[string]any{"t": "uint", "desc": "revocation entries"},
 			}, Handler: func(ctx context.Context, q Request) (any, error) {
 				n.mu.Lock()
 				device, err := ownDeviceCaller(n, q.Peer)
@@ -567,7 +584,18 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 				if err != nil {
 					return nil, err
 				}
-				peer, err := peerArg(q.Args)
+				args := q.Args
+				var of []byte
+				if len(args) == 2 {
+					only, ok := args[1].(bool)
+					if !ok {
+						return nil, badRequest("[peer-id, ? renewed-only]")
+					}
+					if args = args[:1]; only {
+						of = device.Peer
+					}
+				}
+				peer, err := peerArg(args)
 				if err != nil {
 					return nil, err
 				}
@@ -580,7 +608,7 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 				if n.RPC.Audit != nil {
 					Audit(n.RPC.Audit, "invite", peer, "", "device revoke", time.Now())
 				}
-				_, revoked, err := forgetInviteRedemptions(n, peer, false)
+				_, revoked, err := forgetInviteRedemptions(n, peer, false, of)
 				if err != nil {
 					return nil, err
 				}
@@ -639,7 +667,7 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 		}
 		// only who invited has named the caller as its device; whom others name, nobody has checked (PLANUNG IW2)
 		if invited {
-			if _, _, err := forgetInviteRedemptions(n, peer, false); err != nil {
+			if _, _, err := forgetInviteRedemptions(n, peer, false, nil); err != nil {
 				return nil, err
 			}
 		}

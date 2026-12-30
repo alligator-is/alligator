@@ -2790,6 +2790,35 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
     assert_eq!((r.code, r.last_err()), (1, REFUSED));
     let ls = ok(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
     assert!(ls.contains(" left=0 ") && ls.contains(&c_peer), "{ls}");
+    // other groups for one of them (SPEC 2): seen in the list, and what is taken away is revoked
+    let regroup = |peer: &str, groups: &[&str]| {
+        let mut args = vec!["invite", "regroup", &two_id, peer];
+        groups.iter().for_each(|g| args.extend(["--group", g]));
+        args.extend(a_node);
+        cmd(dir, "en", &args)
+    };
+    for (groups, n) in [(&["chat", "ops"][..], 0), (&["ops"], 2)] {
+        let r = regroup(&c_peer, groups);
+        let names = groups.join(",");
+        let done = format!(
+            "invitation {two_id}: {c_peer} has the groups {names} now; {n} revocation entries, effective at once"
+        );
+        assert_eq!((r.code, r.last_err()), (0, done.as_str()), "{}", r.err);
+        let ls = ok(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
+        assert!(ls.contains(&format!(", own groups {names}")), "{ls}");
+    }
+    let r = regroup(&b_peer, &["chat"]);
+    assert_eq!(
+        r.last_err(),
+        "error: this peer has no token of this invitation that is still valid (list with “invite ls”)"
+    );
+    assert_eq!(
+        regroup(&c_peer, &["admins"]).code,
+        1,
+        "not in invite.groups"
+    );
+    assert!(regroup(&c_peer, &[]).last_err().contains("--group missing"));
+
     let r = on_two("revoke");
     assert_eq!(r.code, 0, "{}", r.err);
     let r = on_two("close");

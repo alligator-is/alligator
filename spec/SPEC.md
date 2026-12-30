@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.210)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.211)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -381,7 +381,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     übrige Nutzungen, `expires`, `valid-s`, `flags`, `anywhere`, Zeit der Erstellung,
     Notiz und `net` (je `null`, wenn leer) und die Einlösungen; **nie der Code**. Das dritte
     Feld einer Einlösung ist unbenutzt (seit 0.148): Ein Knoten schreibt 0 und nimmt beim Lesen
-    jede Zahl an, damit Tokens aus älteren Datensätzen widerrufbar bleiben.
+    jede Zahl an, damit Tokens aus älteren Datensätzen widerrufbar bleiben. Ein sechstes steht dort nur, wenn die Gruppen dieser
+    Einlösung geändert wurden (seit 0.211, siehe „Gruppen ändern“): ihre eigenen.
     Deterministisches CBOR, geschrieben über eine temporäre Datei und Umbenennen. Beim
     Lesen gilt die strenge Form (neu codiert byte-gleich, Typen und Längen wie in
     Anhang C) und der Name MUSS die `id` des `code-hash` sein; ein anderer Datensatz wird
@@ -472,18 +473,43 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     die fällige, die zuerst endet), und erneuert nur, wenn höchstens ein Drittel von
     `valid-s` übrig ist: `(until − jetzt) · 3 ≤ valid-s`. Sonst `ERROR 403` `no
     redemption` (auch für Tokens anderer Roots, nach Widerruf und Löschung) bzw. `not
-    due`; andere Argumente `ERROR 400` `[? token-ref]`. Das neue Token hat dieselben
-    Gruppen und Checks und die Frist jetzt + `valid-s`; die Einlösung behält das bisherige
-    und das neue Token (ältere sind dann abgelaufen) und das neue `until`, so dass ein
-    Widerruf beide trifft. Es gilt sofort als vorgelegt (8.7), Audit `invite`
-    `renew <id>`, Ergebnis `[root-id, token-result]`.
+    due`; andere Argumente `ERROR 400` `[? token-ref]`. Das neue Token hat die Gruppen der Einlösung, dieselben
+    Checks und die Frist jetzt + `valid-s`; die Einlösung bekommt das neue `until` und behält alle Tokens, die noch nicht
+    abgelaufen sind, so dass ein Widerruf sie alle trifft: höchstens vier, ein älteres widerruft A (seit 0.211).
+    Es gilt sofort als vorgelegt (8.7), Audit `invite` `renew <id>`, Ergebnis `[root-id, token-result]`.
+    **Nennt der Aufrufer eines, das nicht das letzte seiner Einlösung ist**, bekommt er das letzte (seit 0.211): Die Antwort mit dem
+    neuen ging verloren, oder seine Gruppen wurden geändert. Vorher gab es dann `not due`, und er verlor den Zugang mit dem Ende des alten.
   - **Erneuern bei B** (seit 0.86, PLANUNG EL17, IR5, IR6): B merkt sich beim Annehmen in
     `held/<token-ref>.from` (11.4), bei wem und wann es das Token bekam. Alle 10 Minuten
     erneuert B jedes solche Token, dessen Rest höchstens ein Drittel der Zeit ist, die es
     hatte, wenn gerade eine Verbindung zum einladenden Knoten offen ist (B wählt dafür
     nicht), höchstens einmal je Token und Stunde. Das neue Token prüft B wie beim Annehmen,
-    legt es mit `.root` und `.from` ab und entfernt das alte. Von Hand:
+    legt es mit `.root` und `.from` ab, entfernt das alte und zeigt das neue mit `$present` auch auf den offenen Verbindungen, für
+    die es zählt (8.7, seit 0.211). Hat B das Token der Antwort schon, ändert sich nichts. Von Hand:
     `renewInvites` / `RenewInvites` / `renew_invites`.
+  - **Gruppen ändern** (seit 0.211, PLANUNG GR1): `admin.invites.regroup [id, peer-id, [1*4 gruppe]]` (ID 97) gibt **einer**
+    Einlösung andere Gruppen. A prüft sie wie beim Erstellen: 1 bis 4, keine doppelt, jede in `invite.groups`. Sind es dieselben
+    wie bisher, ändert sich nichts. Sonst stellt A ein neues Token aus (diese Gruppen, dieselben Checks, Frist jetzt + `valid-s`) und trägt
+    es mit den Gruppen in die Einlösung ein; auch beim Erneuern gelten ab jetzt diese.
+    - **Fällt eine Gruppe weg**, widerruft A vorher alle bisherigen Tokens der Einlösung (wie `admin.invites.revoke`) und schließt
+      die Einladung: Der Peer kennt ihren Text und käme sonst mit einem neuen Schlüsselpaar in die alten Gruppen. Kommen nur
+      welche dazu, gelten die bisherigen Tokens weiter und die Einladung bleibt offen.
+    - **Bei A gilt das neue Token sofort**, ohne dass der Peer etwas tut: Das letzte Token einer Einlösung mit eigenen Gruppen zählt
+      auf jeder Verbindung dieses Peers als vorgelegt (8.7, 8.10), auch nach einem Neustart. Sonst käme er mit dem widerrufenen
+      nicht mehr herein und könnte das neue nicht holen. Die Peer-ID ist aus dem Handshake bewiesen, und das Token gilt nur für sie.
+    - **Der Peer holt es selbst**: A ruft bei ihm `node.invite.changed []` (ID 98) auf, gleich auf den offenen Verbindungen und auf jeder
+      neuen, solange sein HELLO es nicht nennt; A wählt dafür nicht. Der Aufruf enthält nichts, er heißt nur „frag nach“. B nimmt ihn
+      nur von einem Knoten an, der es eingeladen oder ein Token davon erneuert hat (`.from`), sonst `ERROR 403` `not your inviting node`,
+      und erneuert dann seine Tokens von dort sofort, auch wenn sie nicht fällig oder schon abgelaufen sind. Kennt A das Token nicht, das B nennt, weil ein anderes
+      Gerät es erneuert hat, und nennt das HELLO das neue nicht, antwortet A mit dem neuen.
+    - **Eigene Geräte**: Fällt eine Gruppe weg, bekommen die anderen `node.devices.revoke [peer-id, true]` (siehe unten), denn
+      ein Token, das eines von ihnen auf das Wort von A erneuert hat, gibt noch die alten Gruppen. Ein eigenes Gerät selbst hat immer alle
+      Gruppen (`ERROR 400` `an own device has all groups`), und eine Einlösung, die A für ein anderes Gerät erneuert hat (`via`), ändert nur, wer
+      eingeladen hat (`ERROR 400` `renewed for another device: change it there`).
+    - **Wer das darf**, kann nicht mehr als mit `admin.invites.create`: Mehr als `invite.groups` gibt es nicht. Ein Peer ändert seine
+      Gruppen nie selbst. Audit `regroup <id>` mit seiner Peer-ID.
+    - **Ältere Knoten** kennen `node.invite.changed` nicht (`404`): Bei A gelten für sie die neuen Gruppen trotzdem sofort. Das neue Token holen sie
+      erst, wenn das alte fällig wäre; ein Token mit `anywhere`, das widerrufen ist, fehlt ihnen bis dahin bei anderen Knoten.
   - **Eigene Geräte** (seit 0.94, PLANUNG EL23, IG1–IG4): Jedes Gerät behält seinen
     eigenen Einladungs-Root. Eine Einladung mit dem Bit `device` (setzt `mutual`, `net`
     und `anywhere`) braucht `back` (sonst `ERROR 400` `device needs back`); B braucht
@@ -519,7 +545,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `not an own device`. Meldungen gehen nur über offene Verbindungen (der Knoten wählt
     dafür nicht): sofort, bei jeder neuen Verbindung und alle 10 Minuten, je höchstens
     10 s; Erfolg oder `4xx` außer `429` beendet sie, sonst bleiben sie in
-    `invites/devices`. Von Hand: `syncInvites` / `SyncInvites` / `sync_invites`.
+    `invites/devices`. Mit `true` als zweitem Argument (seit 0.211, nach „Gruppen ändern“) widerruft das Gerät nur, was es für den
+    Aufrufer erneuert hat (`via`), nicht, was es dem Peer selbst gab. Ein älteres lehnt zwei Argumente ab (`400`) und bekommt es dann ohne. Von Hand: `syncInvites` / `SyncInvites` / `sync_invites`.
   - **Gerät verloren** (seit 0.94, PLANUNG EL25, IG7, IG8): `admin.invites.lost [peer-id]`
     (ID 78) auf einem anderen Gerät markiert es als verloren, nimmt seinen Root aus
     `roots` und eigene Tokens dieses Roots aus `held/`, widerruft alle Einlösungen des
@@ -2671,7 +2698,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
   des Knotens, die berechtigte Peers nutzen (`node.load.*`, 12.5; `node.nat.*` und
   `node.relay.*`, 12.2–12.4; `node.conn.hold`, 12.1, seit 0.102, ID 82; `node.dht.info`, 2.4,
-  seit 0.128, ID 90; `node.dht.join`, 2.3, seit 0.129, ID 91; `node.forward.open`, 12.6, seit 0.153, ID 93; `node.key.sync`, 2.6, seit 0.156, ID 94; `node.invite.renew`, 2, seit 0.86, ID 66; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
+  seit 0.128, ID 90; `node.dht.join`, 2.3, seit 0.129, ID 91; `node.forward.open`, 12.6, seit 0.153, ID 93; `node.key.sync`, 2.6, seit 0.156, ID 94; `node.invite.renew`, 2, seit 0.86, ID 66; `node.invite.changed`, 2, seit 0.211, ID 98; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
   Anwendung DÜRFEN nicht so beginnen; die Bibliotheken lehnen sie beim Start des Knotens
   ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
   Ein **Gateway**, das Methoden anderer Knoten weiterreicht, gibt deren
@@ -3333,7 +3360,8 @@ Beschreibungen ausspähen kann.
   von einem vertrauenswürdigen Root signiert ist, im Authority-Block `holder` mit
   seiner Peer-ID enthält, nicht widerrufen ist (geprüft beim Vorlegen, 8.7) und nicht zu Ende ist. Die übrigen
   Einschränkungen prüft der Authorizer weiterhin bei jedem Aufruf. Das gilt auch für Roots mit Bereich, selbst
-  mit leeren Listen (8.12): Welche Rechte ein Token gibt, spielt für die Zulassung keine Rolle.
+  mit leeren Listen (8.12): Welche Rechte ein Token gibt, spielt für die Zulassung keine Rolle. Als vorgelegt zählt auch das letzte Token
+  einer Einlösung, deren Gruppen dieser Knoten geändert hat (2, seit 0.211).
 - **Ende eines Tokens** (seit 0.200, PLANUNG RE2, `vectors/token-end.json`): Der Knoten liest es direkt aus dem Token: der
   früheste Zeitpunkt aus allen Prüfungen `check if time($t), $t < …` (mit `<=` eine Sekunde später), in jedem Block, auch
   wenn in derselben Prüfung noch andere Bedingungen stehen. Ab dieser Sekunde ist das Token zu Ende, denn eine seiner
@@ -4309,6 +4337,7 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires", ? "omitted"}`; `omitted` (seit 0.127): die Adressen als Text, die nicht in die Einladung passten (2), in der Reihenfolge der Kandidaten; fehlt, wenn alle passen; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
 | `admin.invites.remove` | 0 | `[id]` | `null`; löscht eine offene Einladung; `id` nicht 16 kleine Hex-Zeichen `ERROR 400`, unbekannt `ERROR 404`, mit noch gültigen Tokens einer Einlösung `ERROR 400` (dann `close` oder Widerruf) |
 | `admin.invites.close` | 0 | `[id]` | `null`; keine weiteren Einlösungen, die Tokens gelten weiter (2, seit 0.162, ID 80); `id` wie bei `remove` |
+| `admin.invites.regroup` | 0 | `[id, peer-id, [1*4 name]]` | `uint`: Zahl der Widerrufseinträge, 0, wenn nur Gruppen dazukamen oder es dieselben sind; andere Gruppen für eine Einlösung (2, seit 0.211, ID 97). `id` wie bei `remove`; ohne laufende Einlösung `ERROR 404` `peer has no running redemption`; Gruppen mit Pfad, z. B. `args[2][1]: scope` |
 | `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung, entfernt sie aus dem Datensatz (2, seit 0.84) und schließt die Einladung (seit 0.162); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
 | `admin.invites.pending` | 2 | `[live: bool]` | Strom von `invite-pending` (Anhang C), die wartenden Einlösungen (älteste zuerst); mit `live` folgen neue und beendete (mit `end`); Ergebnis die Anzahl (2, seit 0.85) |
 | `admin.invites.confirm` | 0 | `[id, peer-id, ok: bool]` | `null`; bestätigt bzw. lehnt eine wartende Einlösung ab; keine passende `ERROR 404` `no waiting redemption`, sonst `ERROR 400` mit Pfad (2, seit 0.85) |
@@ -5082,8 +5111,8 @@ veröffentlichen, die funktionieren.
 
 Die Methoden `node.nat.*` darf jeder zugelassene Peer aufrufen (8.10), ohne eigenes Recht;
 ebenso `node.dht.info` (2.4, seit 0.128), `node.invite.renew` (2, seit 0.86), `node.devices.*` und
-`node.invite.gone` (2, seit 0.94) und `node.key.sync` (2.6, seit 0.156); `node.devices.*`, `node.invite.gone` und
-`node.key.sync` prüfen den Aufrufer selbst.
+`node.invite.gone` (2, seit 0.94), `node.key.sync` (2.6, seit 0.156) und `node.invite.changed` (2, seit 0.211); `node.devices.*`,
+`node.invite.gone`, `node.invite.changed` und `node.key.sync` prüfen den Aufrufer selbst.
 `node.nat.*` bietet ein Knoten an, solange `"nat"` in `node.json` sie nicht ausschaltet (11.4: ganz mit
 `false` oder einzeln mit `observe`, `dialback`, `punch`); sonst fehlen sie im Manifest
 (`404`). Die Schalter regeln nur, was der Knoten anbietet und selbst tut; andere nach der
@@ -7841,6 +7870,7 @@ invite-result = [root-id, token-result, ? devices: [+ peer-id]]   ; $invite; dev
 invite-renew-args   = [? token-ref]                           ; node.invite.renew (2), seit 0.86
 invite-renew-result = [root-id, token-result, ? devices: [+ peer-id]]   ; devices seit 0.94
 device-args   = [peer-id]          ; node.devices.revoke (75) → uint, .lost (76) und node.invite.gone (77) → null, seit 0.94
+device-revoke-args = [peer-id, ? renewed-only: bool]          ; node.devices.revoke; das zweite seit 0.211
 
 ; Audit-Log (9.3, 13.3); Dateien in audit/ als CBOR-Folge (11.4)
 audit-entry = [time-ms: uint, kind: "forbidden" / "busy" / "token" / "conn" / "rejected" / "invite" / "dropped" / "open" / "call",
@@ -7908,7 +7938,8 @@ invite-record = [code-hash: bstr .size 32, groups: [1*4 tstr], uses: uint, expir
                 ; Datei invites/<id>, deterministisch; Zeiten in Unix-Sekunden
                 ; via (seit 0.162): erneuert auf das Wort dieser eigenen Geräte (2)
 invite-redemption = [peer: peer-id, time: uint, unused: uint, until: uint,
-                     [* [token-bytes: bstr, ? seal: bstr]]]   ; gefüllt ab dem Einlösen
+                     [* [token-bytes: bstr, ? seal: bstr]],   ; gefüllt ab dem Einlösen
+                     ? groups: [1*4 tstr]]                    ; seit 0.211: eigene, nach admin.invites.regroup
                     ; unused: 0; beim Lesen gilt jede Zahl (Datensätze vor 0.148)
 invite-create = {"groups": [1*4 tstr], ? "uses": 1..100, ? "expiresS": 60..2592000,
                  ? "validS": 3600..7776000, ? "confirm": bool, ? "mutual": bool,
@@ -7917,11 +7948,11 @@ invite-create = {"groups": [1*4 tstr], ? "uses": 1..100, ? "expiresS": 60..25920
 invite-info = {"id": tstr, "groups": [* tstr], "uses": uint, "expires": uint,
                "valid-s": uint, "flags": uint, "anywhere": bool, "label": tstr / null,
                "created": uint, "redeemed": [* {"peer": peer-id, "time": uint,
-               "until": uint}]}
+               "until": uint, ? "groups": [1*4 tstr]}]}   ; "groups" seit 0.211: nur, wenn sie geändert wurden
 invites-accept-result = {"peer": peer-id, "root": root-id, "ref": bstr .size 16,   ; seit 0.84
                          "back": bool, "device": bool}                               ; seit 0.85, device seit 0.94
 ; eigene Geräte (2, 11.4), seit 0.94: Datei invites/devices, deterministisch
-invite-devices = [[* [peer-id, root-id, lost: bool, [* [op: 0..1, peer-id]]]],   ; op 0 Widerruf, 1 verloren
+invite-devices = [[* [peer-id, root-id, lost: bool, [* [op: 0..2, peer-id]]]],   ; op 0 Widerruf, 1 verloren, 2 (seit 0.211) nur Erneuertes widerrufen
                   [* [contact: peer-id, lost: peer-id]]]                          ; noch zuzustellen
 invite-device-info = {"peer": peer-id, "root": root-id, "lost": bool, "waiting": uint}
 invites-lost-result = {"revoked": uint, "waiting": uint, "renewed": bool}   ; renewed seit 0.156
@@ -7933,7 +7964,7 @@ privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-e
                   "log-total": uint,     ; seit 0.147; "log" nennt davon die jüngsten, die passen (13.4)
                   "connections": [* peer-info], "keys": [* bstr],
                   "invites": [* {"id": tstr, "label": tstr / null, "time": uint,
-                                 "until": uint}],     ; "invites" seit 0.84
+                                 "until": uint, ? "groups": [1*4 tstr]}],     ; "invites" seit 0.84, "groups" seit 0.211
                   ; "devices" bis "revocations" seit 0.130
                   "devices": [? {"root": root-id, "lost": bool}],   ; der Peer ist ein eigenes Gerät
                   "reports": [* {"to": peer-id, "about": peer-id,

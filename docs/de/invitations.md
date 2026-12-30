@@ -293,6 +293,39 @@ Ausgabe:
 "Hello, Anna!"
 ```
 
+### Ändern, was ein einzelnes Gerät darf
+
+`regroup` gibt dem Laptop andere Gruppen, ohne neue Einladung. Eine Einladung gibt nur Gruppen aus `invite.groups`: Trage die neue zuerst dort ein, gib ihr in `access.datalog` Rechte und starte den Service neu. Was wegfällt, gilt sofort nicht mehr, und die Einladung wird dabei geschlossen. Das neue Token holt sich der Laptop selbst.
+
+`networks/dev/greeter/node.json`:
+
+```json
+{
+  …
+  "invite": { "groups": ["users", "readers"] }
+}
+```
+
+`networks/dev/greeter/access.datalog`:
+
+```prolog
+…
+group_prefix("users", "greeter.");
+group_right("readers", "greeter.hello");
+```
+
+Terminal 2:
+
+```sh
+alligator invite regroup 8dc2… <laptop-peer-id> --group readers
+```
+
+Ausgabe:
+
+```text
+invitation 8dc2…: <laptop-peer-id> has the groups readers now; 1 revocation entries, effective at once
+```
+
 ### Sie widerrufen
 
 Das Token des Laptops gilt sofort nicht mehr: Derselbe Aufruf aus Terminal 3 scheitert jetzt.

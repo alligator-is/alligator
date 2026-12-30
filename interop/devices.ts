@@ -5,6 +5,8 @@
  * - H invites L with the bit device: both list the other in `admin.invites.devices`.
  * - H invites B (mutual); B's `held/<ref>.from` names L; with B's identity and token a
  *   client calls `node.load.get` at H and at L.
+ * - H gives B other groups (`admin.invites.regroup`): B's node fetches each new token itself (`node.invite.changed`,
+ *   then `node.invite.renew`). What is taken away ends at H and at L; at H the new groups count without the token.
  * - C redeems at H and at L; revoking C on L reaches H at once (C's H token gives 403).
  * - With H stopped, B renews its H token at L (`node.invite.renew` with the ref) and gets a
  *   token of L's root that works at L, with H in `devices`.
@@ -89,7 +91,7 @@ function nodeDir(base: string, name: string, lang: Lang, profile: Profile): Node
 	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "node.load.get");\n');
 	const local = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}dev-${name}-${randomBytes(6).toString("hex")}` : join(dir, "node.sock");
 	// pq: every new test client needs up to three handshakes (4.1)
-	const cfg = { v: 1, seed: "node.seed", appKey: APP_KEY, profile, mdns: false, access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"], local, invite: { groups: ["visitors"] }, load: true, limits: { connectionsPerPeer: 8, handshakeRate: 100, admissionS: 2, datalogTimeMs: 1000 } };
+	const cfg = { v: 1, seed: "node.seed", appKey: APP_KEY, profile, mdns: false, access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"], local, invite: { groups: ["visitors", "chat"] }, load: true, limits: { connectionsPerPeer: 8, handshakeRate: 100, admissionS: 2, datalogTimeMs: 1000 } };
 	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg, null, 2) + "\n");
 	return { lang, dir, local, seed, peer: "", addr: "" };
 }
@@ -190,13 +192,53 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		// H invites B (mutual, 1 h); B's .from names L; B's identity calls at H and at L
 		const accB = await invokeName(adminB, "admin.invites.accept", [(await create(adminH, h, { mutual: true, validS: 3600 })).text, ["visitors"]]);
 		assert.equal(get(accB, "back"), true);
-		const bRef = get(accB, "ref") as Uint8Array;
+		let bRef = get(accB, "ref") as Uint8Array;
 		const from = loadHeldFrom(join(b.dir, "held"), bRef)!;
 		assert.deepEqual(from.devices?.map(toHex), [peerHex(l.peer)], `${tag}: B's .from names L`);
-		const bTok = loadHeld(join(b.dir, "held")).filter((x) => toHex(tokenRef(x.token)) === toHex(bRef));
-		assert.equal(await codeOf(invokeName(keep(await client(h.addr, profile, h.peer, b.seed, bTok)), "node.load.get", [])), "ok", `${tag}: B at H`);
-		const bAtL = keep(await client(l.addr, profile, l.peer, b.seed, bTok));
-		assert.equal(await codeOf(invokeName(bAtL, "node.load.get", [])), "ok", `${tag}: B at L with H's token`);
+		const heldOf = (r: Uint8Array) => loadHeld(join(b.dir, "held")).filter((x) => toHex(tokenRef(x.token)) === toHex(r));
+
+		// H gives B other groups (2, "Gruppen ändern"); `chat` has no rights here. B's node fetches each token itself
+		const hasB = (r: Value) => (get(r, "redeemed") as Value[]).some((x) => toHex(get(x, "peer") as Uint8Array) === peerHex(b.peer));
+		const bInvite = async () => ((await invokeName(adminH, "admin.invites.ls", [])) as Value[]).find(hasB)!;
+		const bInviteId = get(await bInvite(), "id");
+		const regroup = async (...groups: string[]) => Number(await invokeName(adminH, "admin.invites.regroup", [bInviteId, parsePeerIdText(b.peer), groups]));
+		const known = new Set([toHex(bRef)]);
+		const fetched = async (what: string) => {
+			const fresh = () => loadHeld(join(b.dir, "held")).map((x) => tokenRef(x.token)).filter((r) => !known.has(toHex(r)));
+			await until(`${tag}: B fetches the token with ${what}`, async () => fresh().length === 1);
+			bRef = fresh()[0]!;
+			known.add(toHex(bRef));
+			assert.deepEqual(loadHeldFrom(join(b.dir, "held"), bRef)!.devices?.map(toHex), [peerHex(l.peer)], `${tag}: the new token names L, too`);
+		};
+		const loadAt = (c: RpcConn) => codeOf(invokeName(c, "node.load.get", []));
+		const asB = async (n: Node, tokens: ReturnType<typeof loadHeld>) => keep(await client(n.addr, profile, n.peer, b.seed, tokens));
+		assert.equal(await regroup("chat"), 1, `${tag}: a group taken away revokes the token so far`);
+		await fetched("chat");
+		assert.equal((await loadAt(await asB(l, heldOf(bRef)))).slice(0, 3), "403", `${tag}: the right is gone at L`);
+		assert.equal(await regroup("visitors", "chat"), 0, `${tag}: a group more revokes nothing`);
+		await fetched("visitors and chat");
+		checks++;
+
+		// a client with B's identity takes the place of B's node at H
+		let bTok = heldOf(bRef);
+		const bAtH = await asB(h, bTok);
+		assert.equal(await loadAt(bAtH), "ok", `${tag}: B at H`);
+		let bAtL = await asB(l, bTok);
+		assert.equal(await loadAt(bAtL), "ok", `${tag}: B at L with H's token`);
+		checks++;
+
+		// the new groups count at H at once, without a new token; at L only the token counts
+		assert.equal(await regroup("chat"), 2);
+		assert.equal((await loadAt(bAtH)).slice(0, 3), "403", `${tag}: the right is gone at H`);
+		await until(`${tag}: the revoked token ends at L`, async () => (await loadAt(bAtL)) !== "ok");
+		assert.equal(await regroup("visitors"), 1);
+		assert.equal(await loadAt(await asB(h, bTok)), "ok", `${tag}: B at H with a revoked token and the right again`);
+		const last = (await invoke(await asB(h, bTok), METHOD_INVITE_RENEW, [bRef])) as Value[];
+		bTok = [bundleFromValue(last[1]!)!];
+		bAtL = await asB(l, bTok);
+		assert.equal(await loadAt(bAtL), "ok", `${tag}: B at L with the token it asked for`);
+		const now = await bInvite();
+		assert.deepEqual([get(now, "uses"), get((get(now, "redeemed") as Value[]).find((x) => toHex(get(x, "peer") as Uint8Array) === peerHex(b.peer))!, "groups")].map(String), ["0", "visitors"], `${tag}: closed, own groups in the list`);
 		checks++;
 
 		// C redeems at H and at L; revoking C on L reaches H at once
@@ -217,7 +259,7 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 
 		// H stopped: B renews at L, in the last third, and gets a token of L's root that works at L, for as long as H gave it
 		await stop(h);
-		assert.equal(await codeOf(invoke(bAtL, METHOD_INVITE_RENEW, [bRef])), "403 not due", `${tag}: not before`);
+		assert.equal(await codeOf(invoke(bAtL, METHOD_INVITE_RENEW, [tokenRef(bTok[0]!.token)])), "403 not due", `${tag}: not before`);
 		const aged = await issueInviteToken(loadInviteRoot(h.dir, profile), { holder: parsePeerIdText(b.peer), groups: ["visitors"], validS: 3600 }, Math.floor(Date.now() / 1000) - 2700);
 		const agedAtL = keep(await client(l.addr, profile, l.peer, b.seed, [aged]));
 		const renewed = (await invoke(agedAtL, METHOD_INVITE_RENEW, [tokenRef(aged.token)])) as Value[];

@@ -682,6 +682,10 @@ export const es: Dict = {
 						title: "Llamar al servicio desde el portátil",
 						text: "En el terminal 3: `--as laptop` llama con la identidad del portátil y el token de `laptop/held/`. El ID de par del servicio es el que aparece arriba tras `from`.",
 					},
+					{
+						title: "Cambiar lo que puede hacer un solo dispositivo",
+						text: "`regroup` da otros grupos al portátil, sin una nueva invitación. La invitación solo puede dar grupos de `invite.groups`: añade ahí primero el nuevo, dale derechos en `access.datalog` y reinicia el servicio. Lo que se quita termina enseguida, y la invitación también se cierra. El portátil recoge él mismo su nuevo token.",
+					},
 					{ title: "Revocarla", text: "El token del portátil deja de funcionar enseguida: la misma llamada desde el terminal 3 ahora falla." },
 				],
 			},

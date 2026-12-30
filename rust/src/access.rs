@@ -262,6 +262,9 @@ pub struct Access {
     /// Peers admitted without a token: own devices and inviting nodes (PLANUNG IG9). They get
     /// no rights by this.
     pub known: Mutex<std::collections::HashSet<Vec<u8>>>,
+    /// By peer the tokens of the invitations here whose groups were changed; they count as shown
+    /// (PLANUNG GR1).
+    pub(crate) changed: Mutex<HashMap<Vec<u8>, Vec<TokenBundle>>>,
 }
 
 /// Sets `trustGroupsFrom` (node.json, admin.config.set; PLANUNG GZ6); `None` = all roots.
@@ -293,6 +296,7 @@ pub fn create_access(
         conns: Mutex::new(HashMap::new()),
         trust_groups_from: Mutex::new(None),
         known: Mutex::default(),
+        changed: Mutex::default(),
     })
 }
 

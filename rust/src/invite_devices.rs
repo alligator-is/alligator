@@ -13,7 +13,7 @@ use crate::invite_redeem::{InviteShared, forget_redemptions, invite_shared};
 use crate::invites::{INVITE_DIR, bad};
 use crate::node::{HeldFrom, NodeSetup, load_held_from, load_held_root, write_atomic};
 use crate::renewals::{KeyRing, excluded_by, is_excluded, renewal_mark};
-use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, RpcConn, invoke};
+use crate::rpc::{CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, RpcConn, invoke};
 use crate::rpc::{
     CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError, ServiceMethod, call_error, handler,
 };
@@ -30,6 +30,9 @@ pub const INVITE_DEVICES_FILE: &str = "devices";
 pub const DEVICE_OP_REVOKE: u64 = 0;
 /// Waiting message: report a lost device to the other own devices.
 pub const DEVICE_OP_LOST: u64 = 1;
+/// Waiting message: revoke only what the device renewed on the word of this one (`node.devices.revoke` with
+/// `true`, PLANUNG GR1).
+pub const DEVICE_OP_RENEWED: u64 = 2;
 /// IDs of the methods between own devices and to contacts (EL21).
 pub const METHOD_DEVICES_REVOKE: u64 = 75;
 /// `node.devices.lost [peer-id]`: tells the other own devices that a device is lost.
@@ -113,7 +116,7 @@ pub fn decode_invite_devices(b: &[u8]) -> Option<InviteDevices> {
             let [op, Value::Bytes(p)] = ta.as_slice() else {
                 return None;
             };
-            let op = uint(op).filter(|o| *o <= DEVICE_OP_LOST)?;
+            let op = uint(op).filter(|o| *o <= DEVICE_OP_RENEWED)?;
             x.todo.push((op, p.clone()));
         }
         d.devices.push(x);
@@ -418,7 +421,7 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
             contacts.push(p);
         }
     }
-    let (_, revoked) = forget_redemptions(x, peer, true)?;
+    let (_, revoked) = forget_redemptions(x, peer, true, None)?;
     let mut d = devices_to_change(x)?;
     for c in contacts {
         if !d.gone.iter().any(|(gc, gl)| *gc == c && gl == peer) {
@@ -438,9 +441,9 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
     Ok(revoked)
 }
 
-/// A contact's own tokens are revoked on one device: the others get it too (EL24, IG6).
-/// Under the invitation lock.
-pub(crate) fn tell_revoked(x: &InviteShared, peers: &[Vec<u8>]) -> Result<(), CallError> {
+/// A contact's own tokens are revoked on one device: the others get it too (EL24, IG6), with `op`
+/// [`DEVICE_OP_RENEWED`] only for what they renewed for it. Under the invitation lock.
+pub(crate) fn tell_revoked(x: &InviteShared, peers: &[Vec<u8>], op: u64) -> Result<(), CallError> {
     if peers.is_empty() {
         return Ok(());
     }
@@ -453,7 +456,7 @@ pub(crate) fn tell_revoked(x: &InviteShared, peers: &[Vec<u8>]) -> Result<(), Ca
             continue;
         }
         for e in d.devices.iter_mut().filter(|e| !e.lost) {
-            e.todo.push((DEVICE_OP_REVOKE, p.clone()));
+            e.todo.push((op, p.clone()));
         }
     }
     save_invite_devices(&x.dir, &d)
@@ -478,7 +481,7 @@ pub async fn sync_invites(n: &NodeSetup, conns: &[RpcConn]) -> usize {
     sync_shared(&invite_shared(n), conns).await
 }
 
-async fn sync_shared(x: &InviteShared, conns: &[RpcConn]) -> usize {
+pub(crate) async fn sync_shared(x: &InviteShared, conns: &[RpcConn]) -> usize {
     let d = {
         let _g = x.lock.lock().unwrap();
         load_invite_devices(&x.dir)
@@ -488,21 +491,22 @@ async fn sync_shared(x: &InviteShared, conns: &[RpcConn]) -> usize {
     }
     // (to, op or none for gone, peer)
     let mut done: Vec<(Vec<u8>, Option<u64>, Vec<u8>)> = Vec::new();
-    let send = |to: Vec<u8>, method: u64, peer: Vec<u8>| {
+    let send = |to: Vec<u8>, method: u64, args: Vec<Value>| {
         let conn = conns
             .iter()
             .find(|c| c.peer.as_ref().is_some_and(|p| p.0 == to) && !crate::rpc::rpc_closed(c))
             .cloned();
         async move {
-            let Some(c) = conn else { return false };
-            let call = invoke(&c, method, vec![Value::Bytes(peer)]);
-            match tokio::time::timeout(std::time::Duration::from_secs(10), call).await {
-                Ok(Ok(_)) => true,
-                Ok(Err(e)) => (400..500).contains(&e.code) && e.code != CODE_TOO_MANY,
-                Err(_) => false,
-            }
+            let c = conn?;
+            let call = invoke(&c, method, args);
+            let r = tokio::time::timeout(std::time::Duration::from_secs(10), call).await;
+            Some(r.ok()?.err().map_or(0, |e| e.code))
         }
     };
+    let over = |code: Option<u64>| {
+        code.is_some_and(|c| c == 0 || (400..500).contains(&c) && c != CODE_TOO_MANY)
+    };
+    let peer_of = |p: &Vec<u8>| Value::Bytes(p.clone());
     for e in d.devices.iter().filter(|e| !e.lost) {
         for (op, p) in &e.todo {
             let method = if *op == DEVICE_OP_LOST {
@@ -510,14 +514,23 @@ async fn sync_shared(x: &InviteShared, conns: &[RpcConn]) -> usize {
             } else {
                 METHOD_DEVICES_REVOKE
             };
-            if !send(e.peer.clone(), method, p.clone()).await {
+            let mut args = vec![peer_of(p)];
+            if *op == DEVICE_OP_RENEWED {
+                args.push(Value::Bool(true));
+            }
+            let mut got = send(e.peer.clone(), method, args).await;
+            if *op == DEVICE_OP_RENEWED && got == Some(CODE_BAD_REQUEST) {
+                // a device before 0.211 refuses the second argument and revokes all it gave the peer
+                got = send(e.peer.clone(), method, vec![peer_of(p)]).await;
+            }
+            if !over(got) {
                 break;
             }
             done.push((e.peer.clone(), Some(*op), p.clone()));
         }
     }
     for (c, l) in &d.gone {
-        if send(c.clone(), METHOD_INVITE_GONE, l.clone()).await {
+        if over(send(c.clone(), METHOD_INVITE_GONE, vec![peer_of(l)]).await) {
             done.push((c.clone(), None, l.clone()));
         }
     }
@@ -550,14 +563,20 @@ fn device_describe(desc: &str, result: serde_json::Value) -> Option<Value> {
     })))
 }
 
-/// `node.devices.revoke [peer-id]`: first what the calling device has revoked, for with its old token
-/// the peer could have a new one renewed here (PLANUNG IW1).
+/// `node.devices.revoke [peer-id, ? renewed-only]`: first what the calling device has revoked, for with its
+/// old token the peer could have a new one renewed here (PLANUNG IW1). With `renewed-only` only what this
+/// node renewed on the word of the calling device goes (GR1).
 async fn devices_revoke(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
     let device = {
         let _g = x.lock.lock().unwrap();
         own_device_caller(x, c.peer.as_ref())?
     };
-    let peer = peer_arg(&c.args)?;
+    let (args, renewed) = match c.args.as_slice() {
+        [p, Value::Bool(b)] => (std::slice::from_ref(p), *b),
+        [_, _] => return Err(bad("[peer-id, ? renewed-only]")),
+        a => (a, false),
+    };
+    let peer = peer_arg(args)?;
     poll_revocations_of(&c.conn, true, Some(&device.root_id)).await;
     let _g = x.lock.lock().unwrap();
     audit(
@@ -568,7 +587,8 @@ async fn devices_revoke(x: &InviteShared, c: &Call) -> Result<Value, CallError> 
         "device revoke",
         now_ms(),
     );
-    Ok(int(forget_redemptions(x, &peer, false)?.1))
+    let of = renewed.then_some(device.peer.as_slice());
+    Ok(int(forget_redemptions(x, &peer, false, of)?.1))
 }
 
 fn devices_lost(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
@@ -651,7 +671,7 @@ fn invite_gone(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
             .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
     }
     if invited {
-        forget_redemptions(x, &target.0, false)?;
+        forget_redemptions(x, &target.0, false, None)?;
     }
     refresh_known_peers(x);
     audit(
@@ -665,7 +685,7 @@ fn invite_gone(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
     Ok(Value::Null)
 }
 
-/// `node.devices.revoke [peer-id]` (75), `node.devices.lost [peer-id]` (76) for own devices
+/// `node.devices.revoke [peer-id, ? renewed-only]` (75), `node.devices.lost [peer-id]` (76) for own devices
 /// and `node.invite.gone [peer-id]` (77) for contacts (EL24, EL25, PLANUNG IG6–IG8). Every
 /// admitted peer may call them; each checks the caller itself (`403`).
 pub fn invite_device_methods(n: &NodeSetup, ids: &AdminInviteIds) -> Vec<ServiceMethod> {
@@ -680,10 +700,11 @@ pub fn invite_device_methods(n: &NodeSetup, ids: &AdminInviteIds) -> Vec<Service
                 let x = x2.clone();
                 async move { devices_revoke(&x, &c).await }
             }),
-            describe: device_describe(
-                "an own device revokes a contact here too",
-                serde_json::json!({"t": "uint", "desc": "revocation entries"}),
-            ),
+            describe: Some(crate::schema::json_value(&serde_json::json!({
+                "desc": "an own device revokes a contact here too",
+                "args": {"t": "tuple", "elems": [{"t": "bytes", "desc": "peer-id"}, {"t": "bool", "opt": true, "desc": "renewed-only"}]},
+                "result": {"t": "uint", "desc": "revocation entries"}
+            }))),
         });
         out.push(devices_lost_method(&x, ids.devices_lost));
     }
@@ -705,7 +726,7 @@ pub fn invite_device_methods(n: &NodeSetup, ids: &AdminInviteIds) -> Vec<Service
     out
 }
 
-fn admin_conns(s: &AdminState) -> Vec<RpcConn> {
+pub(crate) fn admin_conns(s: &AdminState) -> Vec<RpcConn> {
     s.conns
         .lock()
         .unwrap()
@@ -833,7 +854,7 @@ mod tests {
                 "a device is lost",
                 lose_device(&x, &[2; 34], true).map(drop),
             ),
-            ("a contact is revoked", tell_revoked(&x, &[vec![9; 34]])),
+            ("a contact is revoked", tell_revoked(&x, &[vec![9; 34]], 0)),
             ("one more device", add_device(&x, &[4; 34], &root, None)),
         ] {
             assert_eq!(r.unwrap_err().code, CODE_INTERNAL, "{what}");

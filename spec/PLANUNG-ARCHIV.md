@@ -8322,3 +8322,36 @@ belegen will, kann genauso gut Aufrufe offen halten.
 **Mit alten Knoten:** Alle Kombinationen verstehen sich, zwischen den Knoten ändert sich nichts.
 
 Tests: `go/quic_memory_test.go`, `go/quic_limits_test.go`, `rust/tests/quic_memory.rs`, `rust/src/quic_path.rs`, `rust/src/quic.rs`, `rust/src/transport_stream.rs`.
+
+### GR1 Gruppen eines einzelnen Geräts ändern (vorgeschlagen 2026-12-22, umgesetzt 2026-12-30, SPEC 0.211)
+
+**Befund:** Was eine Gruppe darf, ändert `admin.groups.set` sofort für alle Mitglieder. Wer aber in welcher Gruppe ist, steht im Token. Einem einzelnen Gerät eine Gruppe
+zu nehmen oder zu geben hieß bisher: widerrufen, neu einladen, die Einladung wieder übergeben. `node.invite.renew` gab immer dieselben Gruppen.
+
+**Gebaut:** `admin.invites.regroup [id, peer-id, [1*4 gruppe]]`, im Befehl `alligator invite regroup`, in der App „Gruppen ändern“ bei einem Gerät, das eine Einladung eingelöst hat.
+Der Knoten stellt ein neues Token aus, und das Gerät holt es sich selbst.
+
+| Nr. | Frage | Entscheid |
+|---|---|---|
+| GR1a | Was wird widerrufen? | Fällt eine Gruppe weg, alle bisherigen Tokens dieser Einlösung, sonst nichts. Kommt nur eine dazu, laufen Verbindungen und Tokens weiter. |
+| GR1b | Und die Einladung? | Fällt eine Gruppe weg, wird sie geschlossen. Der Eingeladene kennt ihren Text und käme sonst mit einem neuen Schlüsselpaar in die alten Gruppen (wie beim Widerruf, IW4). |
+| GR1c | Wie kommt ein Gerät herein, dessen Token widerrufen ist? | Bei dem Knoten, der die Gruppen geändert hat, zählt das neue Token auf jeder Verbindung dieses Peers als vorgelegt, auch nach einem Neustart. Er hat es selbst ausgestellt, und die Peer-ID ist aus dem Handshake bewiesen. Darum gelten die neuen Gruppen dort sofort, auch bei Geräten mit altem Entwurf. |
+| GR1d | Wie erfährt es davon? | `node.invite.changed []`: ohne Inhalt, nur „frag nach“. Das Gerät nimmt es nur von dem Knoten an, der es eingeladen oder ein Token erneuert hat, und fragt dann mit `node.invite.renew`. Der Knoten wählt dafür niemanden an, er sagt es auf offenen Verbindungen und bei der nächsten. |
+| GR1e | Eigene Geräte | Sie widerrufen nur, was sie auf das Wort dieses Knotens erneuert haben (`node.devices.revoke [peer-id, true]`), nicht, was sie dem Gerät selbst gaben. Ein eigenes Gerät hat immer alle Gruppen. |
+| GR1f | Einzelrechte je Gerät (`peer_right`, `peer_prefix` in `access.datalog`, Vorschlag vom 2026-12-22) | **Verworfen** (Entscheidung des Nutzers, 2026-12-30): Das wäre eine zweite Stelle für Rechte, an der man nachsehen muss, wer was darf. Eine kleine Gruppe reicht. |
+
+**Was ein Angreifer damit könnte:** Aufrufen kann es nur, wer an dem Knoten Einladungen verwalten darf, und der kann schon heute jede dieser Gruppen mit einer neuen Einladung geben. Mehr als
+`invite.groups` geht nicht. Ein Gerät ändert seine eigenen Gruppen nie. Ein gefälschtes `node.invite.changed` gibt es nur von Knoten, die eingeladen haben, und es bewirkt höchstens eine Nachfrage dort.
+
+**Befunde:**
+- Ging die Antwort auf `node.invite.renew` verloren, bekam das Gerät danach immer `not due`, und mit dem Ende des alten Tokens war es draußen. Jetzt bekommt, wer ein älteres
+  Token seiner Einlösung nennt, das letzte noch einmal.
+- Ein erneuertes Token sah ein Knoten bisher erst bei der nächsten Verbindung. Jetzt zeigt es das Gerät auch auf den offenen.
+- Eine Einlösung merkte sich nur das bisherige und das neue Token. Mit `regroup` können es mehr sein: Sie behält alle, die noch gelten, höchstens vier; ein älteres wird widerrufen.
+- Unter Windows lässt sich eine Datei in `held/` nicht löschen, solange ein anderes Programm sie liest. Ein altes Token kann dort dann liegen bleiben. Das schadet nicht: Es ist widerrufen
+  oder läuft ab.
+
+**Mit alten Knoten:** Alle Kombinationen verstehen sich. Ein altes Gerät hat bei dem Knoten, der die Gruppen geändert hat, sofort die neuen; das Token holt es erst, wenn das bisherige
+fällig wäre, und bis dahin fehlt es ihm bei anderen Knoten.
+
+Tests: `js/src/invite-regroup.test.ts`, `go/invite_regroup_test.go`, `rust/tests/invite_regroup.rs`, `cli/tests/cli.rs`, `interop/devices.ts`, `ui/scripts/invite-check.ts`.

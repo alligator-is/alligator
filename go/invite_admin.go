@@ -19,11 +19,12 @@ import (
 type AdminInviteMethodIDs struct {
 	Renew, Ls, Create, Remove, Revoke, Pending, Confirm, Accept, Root uint64
 	DevicesRevoke, DevicesLost, InviteGone, Lost, Devices, Close      uint64
+	Regroup, Changed                                                  uint64
 }
 
 // AdminInviteIDs: the IDs from PLANUNG EL21.
 var AdminInviteIDs = AdminInviteMethodIDs{Renew: 66, Ls: 67, Create: 68, Remove: 69, Revoke: 70, Pending: 71, Confirm: 72, Accept: 73, Root: 74,
-	DevicesRevoke: 75, DevicesLost: 76, InviteGone: 77, Lost: 78, Devices: 79, Close: 80}
+	DevicesRevoke: 75, DevicesLost: 76, InviteGone: 77, Lost: 78, Devices: 79, Close: 80, Regroup: 97, Changed: 98}
 
 func inviteCreateArg(m map[any]any) (InviteCreate, error) {
 	c := InviteCreate{}
@@ -194,6 +195,24 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			SyncInvites(ctx, n, s.Conns())
 			return count, nil
 		}},
+		{Name: "admin.invites.regroup", ID: ids.Regroup, Describe: AdminDescribe["admin.invites.regroup"], Handler: func(ctx context.Context, q Request) (any, error) {
+			if len(q.Args) != 3 {
+				return nil, badRequest("[id, peer-id, [1*4 group]]")
+			}
+			n.mu.Lock()
+			done, peer, err := regroupInvite(n, q.Args, s.Conns())
+			n.mu.Unlock()
+			if err != nil {
+				return nil, err
+			}
+			if done.changed {
+				tellChanged(n, slices.DeleteFunc(slices.Clone(s.Conns()), func(c *RPCConn) bool { return string(c.Peer) != string(peer) }))
+			}
+			if done.taken {
+				SyncInvites(ctx, n, s.Conns())
+			}
+			return uint64(done.count), nil
+		}},
 		{Name: "admin.invites.accept", ID: ids.Accept, Describe: AdminDescribe["admin.invites.accept"], Handler: func(ctx context.Context, r Request) (any, error) {
 			if len(r.Args) < 1 || len(r.Args) > 4 {
 				return nil, badRequest("[invite-text, ? back-groups / null, ? device, ? follow]")
@@ -301,8 +320,46 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 	if n.Invite != nil && n.InviteRoot != nil {
 		methods = append(methods, inviteRenewMethod(n, ids.Renew, time.Now))
 	}
+	methods = append(methods, inviteChangedMethod(n, ids.Changed))
 	methods = append(methods, inviteDeviceMethods(n, ids)...)
 	return append(methods, adminDeviceMethods(n, s, ids)...)
+}
+
+// peerIDArg reads a peer ID as an argument of an admin method.
+func peerIDArg(v any) ([]byte, error) {
+	p, ok := v.([]byte)
+	if !ok {
+		return nil, badRequest("peer-id must be bstr")
+	}
+	if _, err := ParsePeerID(p); err != nil {
+		return nil, badRequest("not a valid peer ID")
+	}
+	return p, nil
+}
+
+// regroupInvite: admin.invites.regroup [id, peer-id, [1*4 group]] (SPEC 2, PLANUNG GR1). If a group is taken
+// away, what the other own devices renewed for the peer still has it: a message is queued for them. Under n.mu.
+func regroupInvite(n *NodeSetup, a []any, conns []*RPCConn) (regrouped, []byte, error) {
+	r, valid, err := recordArg(filepath.Dir(n.Path), a[0])
+	if err != nil {
+		return regrouped{}, nil, err
+	}
+	peer, err := peerIDArg(a[1])
+	if err != nil {
+		return regrouped{}, nil, err
+	}
+	groups, err := regroupArg(n, a[2])
+	if err != nil {
+		return regrouped{}, nil, err
+	}
+	if !valid {
+		return regrouped{}, nil, badRequest("invalid invite record")
+	}
+	done, err := regroupRedemption(n, r, peer, groups, conns, time.Now())
+	if err == nil && done.taken {
+		err = tellRevoked(n, [][]byte{peer}, DeviceOpRenewed)
+	}
+	return done, peer, err
 }
 
 // revokeInvite: admin.invites.revoke [id, ? peer-id] (EL18); it closes the invitation too (PLANUNG IW4).
@@ -315,14 +372,9 @@ func revokeInvite(n *NodeSetup, a []any) (any, error) {
 	}
 	var peer []byte
 	if len(a) > 1 {
-		p, ok := a[1].([]byte)
-		if !ok {
-			return nil, badRequest("peer-id must be bstr")
+		if peer, err = peerIDArg(a[1]); err != nil {
+			return nil, err
 		}
-		if _, err := ParsePeerID(p); err != nil {
-			return nil, badRequest("not a valid peer ID")
-		}
-		peer = p
 	}
 	if !valid {
 		return nil, badRequest("invalid invite record")
@@ -345,5 +397,6 @@ func revokeInvite(n *NodeSetup, a []any) (any, error) {
 	if err := storeInviteRecord(dir, r, time.Now()); err != nil {
 		return nil, err
 	}
-	return uint64(count), tellRevoked(n, peers)
+	refreshChanged(n)
+	return uint64(count), tellRevoked(n, peers, DeviceOpRevoke)
 }

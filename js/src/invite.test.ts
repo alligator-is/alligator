@@ -77,7 +77,7 @@ type RecVec = {
 	created: number;
 	label: string | null;
 	net: string | null;
-	redeemed: Array<{ peer: string; time: number; until: number; tokens: Array<{ token: string; seal?: string }> }>;
+	redeemed: Array<{ peer: string; time: number; until: number; tokens: Array<{ token: string; seal?: string }>; groups?: string[] }>;
 	via?: string[];
 	record: string;
 };
@@ -97,7 +97,7 @@ test("vectors: records in invites/<id>", () => {
 			created: x.created,
 			label: x.label,
 			net: x.net,
-			redeemed: x.redeemed.map((d) => ({ peer: fromHex(d.peer), time: d.time, until: d.until, tokens: d.tokens.map((t) => (t.seal ? { token: fromHex(t.token), seal: fromHex(t.seal) } : { token: fromHex(t.token) })) })),
+			redeemed: x.redeemed.map((d) => ({ peer: fromHex(d.peer), time: d.time, until: d.until, tokens: d.tokens.map((t) => (t.seal ? { token: fromHex(t.token), seal: fromHex(t.seal) } : { token: fromHex(t.token) })), ...(d.groups ? { groups: d.groups } : {}) })),
 			...(x.via ? { via: x.via.map(fromHex) } : {}),
 		};
 		assert.equal(toHex(encodeInviteRecord(r)), x.record, x.name);

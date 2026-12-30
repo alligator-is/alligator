@@ -683,6 +683,10 @@ export const fr: Dict = {
 						text: "Dans le terminal 3 : `--as laptop` appelle avec l’identité de l’ordinateur portable et le jeton de `laptop/held/`. L’ID de pair du service est celui qui suit `from` plus haut.",
 					},
 					{
+						title: "Changer ce qu’un seul appareil peut faire",
+						text: "`regroup` donne d’autres groupes à l’ordinateur portable, sans nouvelle invitation. L’invitation ne peut donner que des groupes de `invite.groups` : ajoutez-y d’abord le nouveau, donnez-lui des droits dans `access.datalog` et redémarrez le service. Ce qui est retiré cesse aussitôt, et l’invitation est fermée aussi. L’ordinateur portable va chercher lui-même son nouveau jeton.",
+					},
+					{
 						title: "La révoquer",
 						text: "Le jeton de l’ordinateur portable cesse de fonctionner immédiatement : le même appel depuis le terminal 3 échoue désormais.",
 					},

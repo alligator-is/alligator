@@ -3,19 +3,25 @@
 use crate::admin::AdminState;
 use crate::cbor::Value;
 use crate::config::InviteConfig;
-use crate::identity::parse_peer_id;
 use crate::invite::omitted_addrs;
 use crate::invite_accept::{InviteDial, accept_invite_with};
 use crate::invite_confirm::{confirm_method, pending_method};
 use crate::invite_create::{
     InviteCreate, InviteHost, create_invite, invite_candidates, invite_info, t,
 };
-use crate::invite_devices::{admin_device_methods, invite_device_methods, tell_revoked};
+use crate::invite_devices::{
+    DEVICE_OP_RENEWED, DEVICE_OP_REVOKE, admin_conns, admin_device_methods, invite_device_methods,
+    sync_shared, tell_revoked,
+};
 use crate::invite_records::{
     InviteRecord, InviteRedemption, decode_invite_record, int, invite_record_done, is_invite_id,
     load_invite_records, uint,
 };
 use crate::invite_redeem::{InviteShared, invite_shared, revoke_redemptions, store_invite_record};
+use crate::invite_regroup::{
+    Regrouped, invite_changed_method, peer_id_arg, refresh_changed, regroup_arg,
+    regroup_redemption, tell_changed,
+};
 use crate::invite_renew::invite_renew_method;
 use crate::invites::{INVITE_DIR, bad, group_name};
 use crate::issue::Root;
@@ -24,7 +30,7 @@ use crate::node::NodeSetup;
 use crate::node_keys::active_key;
 use crate::rpc::CODE_UNREACHABLE;
 use crate::rpc::{
-    CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError, ServiceMethod, call_error, handler,
+    CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError, RpcConn, ServiceMethod, call_error, handler,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,6 +56,8 @@ pub struct AdminInviteIds {
     pub lost: u64,
     pub devices: u64,
     pub close: u64,
+    pub regroup: u64,
+    pub changed: u64,
 }
 
 /// The IDs from PLANUNG EL21.
@@ -69,6 +77,8 @@ pub const ADMIN_INVITE_IDS: AdminInviteIds = AdminInviteIds {
     lost: 78,
     devices: 79,
     close: 80,
+    regroup: 97,
+    changed: 98,
 };
 
 fn invite_create_arg(v: &Value) -> Result<InviteCreate, CallError> {
@@ -230,11 +240,7 @@ pub(crate) fn invites_revoke(x: &Ctx, c: &Call) -> Result<Value, CallError> {
     let (_, r) = record_arg(&x.dir, &c.args[0])?;
     let peer = match c.args.get(1) {
         None => None,
-        Some(Value::Bytes(p)) => {
-            parse_peer_id(p).map_err(|_| bad("not a valid peer ID"))?;
-            Some(p.clone())
-        }
-        Some(_) => return Err(bad("peer-id must be bstr")),
+        Some(p) => Some(peer_id_arg(p)?.0),
     };
     let Some(mut r) = r else {
         return Err(bad("invalid invite record"));
@@ -256,8 +262,56 @@ pub(crate) fn invites_revoke(x: &Ctx, c: &Call) -> Result<Value, CallError> {
     // also if nobody has redeemed it yet
     r.uses = 0;
     store_invite_record(&x.dir, &r)?;
-    tell_revoked(&x.shared, &peers)?;
+    refresh_changed(&x.shared);
+    tell_revoked(&x.shared, &peers, DEVICE_OP_REVOKE)?;
     Ok(int(count))
+}
+
+/// `admin.invites.regroup [id, peer-id, [1*4 group]]` (SPEC 2, PLANUNG GR1). If a group is taken away, what the
+/// other own devices renewed for the peer still has it: a message is queued for them.
+fn invites_regroup(x: &Ctx, c: &Call, conns: &[RpcConn]) -> Result<Regrouped, CallError> {
+    args(c, 3, "[id, peer-id, [1*4 group]]")?;
+    let (_, r) = record_arg(&x.dir, &c.args[0])?;
+    let peer = peer_id_arg(&c.args[1])?;
+    let groups = regroup_arg(&x.shared, &c.args[2])?;
+    let r = r.ok_or_else(|| bad("invalid invite record"))?;
+    let done = regroup_redemption(&x.shared, r, &peer, groups, conns)?;
+    if done.taken {
+        tell_revoked(&x.shared, &[peer.0], DEVICE_OP_RENEWED)?;
+    }
+    Ok(done)
+}
+
+/// [`invites_regroup`], then the peer hears that a new token waits, and the other own devices of their message.
+fn regroup_method(x: &Arc<Ctx>, id: u64) -> ServiceMethod {
+    let x = x.clone();
+    ServiceMethod {
+        name: "admin.invites.regroup".into(),
+        id,
+        handler: handler(move |c: Call| {
+            let x = x.clone();
+            async move {
+                let conns = admin_conns(&x.admin);
+                let done = {
+                    let _g = x.shared.lock.lock().unwrap();
+                    invites_regroup(&x, &c, &conns)?
+                };
+                if done.changed {
+                    let its = |p: &RpcConn| {
+                        let p = p.peer.as_ref();
+                        p.is_some_and(|p| c.args[1] == Value::Bytes(p.0.clone()))
+                    };
+                    let to: Vec<RpcConn> = conns.iter().filter(|p| its(p)).cloned().collect();
+                    tell_changed(&x.shared, &to);
+                }
+                if done.taken {
+                    sync_shared(&x.shared, &conns).await;
+                }
+                Ok(int(done.count))
+            }
+        }),
+        describe: crate::schema::admin_describe("admin.invites.regroup"),
+    }
 }
 
 fn invites_root(x: &Ctx, c: &Call) -> Result<Value, CallError> {
@@ -309,6 +363,8 @@ pub fn admin_invite_methods(
         method("admin.invites.create", ids.create, invites_create),
         method("admin.invites.remove", ids.remove, invites_remove),
         method("admin.invites.close", ids.close, invites_close),
+        regroup_method(&x, ids.regroup),
+        invite_changed_method(n, ids.changed),
         pending_method(x.shared.waiting.clone(), ids.pending),
         confirm_method(x.shared.waiting.clone(), ids.confirm),
         accept_method(n.clone(), ids.accept, dial),

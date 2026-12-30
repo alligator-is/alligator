@@ -113,10 +113,10 @@ export const isLoadName = (name: string) => name === "node.load.get" || name ===
 const isNatName = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback" || name === "node.nat.punch" || name === "node.nat.sync";
 /**
  * Open to every admitted peer, the method checks the caller itself: node.nat.* (12.2),
- * node.invite.renew (EL17), node.devices.revoke/lost and node.invite.gone (EL24, EL25),
+ * node.invite.renew (EL17), node.devices.revoke/lost, node.invite.gone (EL24, EL25) and .changed (GR1),
  * node.conn.hold (PLANUNG VM10), node.dht.info (DH17), node.key.sync (2.6).
  */
-const FREE_NAMES = new Set(["node.invite.renew", "node.devices.revoke", "node.devices.lost", "node.invite.gone", "node.conn.hold", "node.dht.info", "node.key.sync"]);
+const FREE_NAMES = new Set(["node.invite.renew", "node.devices.revoke", "node.devices.lost", "node.invite.gone", "node.invite.changed", "node.conn.hold", "node.dht.info", "node.key.sync"]);
 export const isFreeName = (name: string) => isNatName(name) || FREE_NAMES.has(name);
 
 /**
@@ -145,6 +145,8 @@ export function startAccess(c: RpcConn): void {
 	}
 	part("access").accessOpened(a, c.peer);
 	c.counted = true;
+	// its groups were changed here: with the revoked token it could not come and fetch the new one (SPEC 2)
+	for (const b of a.changed?.get(toHex(c.peer)) ?? []) part("access").addToken(a.authorizer, c.peer, b);
 	const refs = c.sc.remoteHello?.tokenRefs ?? [];
 	c.helloLoading = refs.length > 0;
 	if (!c.admitted) {

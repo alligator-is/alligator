@@ -16,9 +16,12 @@ import { type HeldFrom, heldDir, keepForeignToken, loadHeldFrom, loadHeldRoot, t
 import { inspectToken, tokenExpiry } from "./roots.ts";
 import { callError, invoke, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
-import { bad, MAX_INVITE_DEVICES, type InviteRecord, type InviteRedemption, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
+import { bad, MAX_INVITE_DEVICES, type InviteRecord, type InviteRedemption, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, redemptionGroups } from "./invite-records.ts";
 import { inviteLocked } from "./invite-confirm.ts";
 import { ownDevices, fromGroup, inviterOf, refreshKnownPeers, devicesArg, renewForDevice } from "./invite-devices.ts";
+import { addRedemptionToken } from "./invite-redeem.ts";
+import { changedFor, refreshChanged } from "./invite-regroup.ts";
+import { presentHeld } from "./held-watch.ts";
 
 // ---------------------------------------------------------------------------
 // Renewing (EL17, step 4c.6)
@@ -45,10 +48,11 @@ export type InviteRenewOptions = { now?: () => number };
  * `node.invite.renew [? token-ref]` (EL17, PLANUNG IR1–IR4): for every admitted peer without
  * a right, only on nodes with `invite`. The caller needs a redemption in a record that is
  * not over, with the given token (or, without `token-ref`, the due one that ends first),
- * and at most a third of `valid-s` left; otherwise `403` (`no redemption`, `not due`). The
- * new token has the same groups and checks and a new expiry; the redemption keeps it and
- * the one before (older ones are over), so a revocation hits both. Like `$invite`, the new
- * token counts as presented.
+ * and at most a third of `valid-s` left; otherwise `403` (`no redemption`, `not due`). Who names one
+ * that is not the last of its redemption gets the last: the answer was lost, or the groups were
+ * changed (PLANUNG GR1). The new token has the groups of the redemption, the same checks and a new
+ * expiry; the redemption keeps all that have not ended, so a revocation hits them. Like `$invite`,
+ * the new token counts as presented.
  */
 export function inviteRenewMethod(n: NodeSetup, id: number, o: InviteRenewOptions = {}): ServiceMethod {
 	const now = o.now ?? Date.now;
@@ -75,8 +79,8 @@ export function inviteRenewMethod(n: NodeSetup, id: number, o: InviteRenewOption
 				return devices.length ? [root.rootId, bundleValue(bundle), devices] : [root.rootId, bundleValue(bundle)];
 			};
 			if (!found) {
-				// a token of another own device (EL24)
-				if (ref instanceof Uint8Array) return answer(await renewForDevice(n, peer, ref, nowS()));
+				// a token of another own device (EL24); one with changed groups goes first, for it is newer (GR1)
+				if (ref instanceof Uint8Array) return answer(changedFor(n, peer, c.conn)[0] ?? (await renewForDevice(n, peer, ref, nowS())));
 				throw callError(CODE.forbidden, "no redemption");
 			}
 			return answer(await renewRedemption(n, inviteRecordId(found.r), peer, nowS, ref instanceof Uint8Array ? { ref } : {}));
@@ -85,9 +89,9 @@ export function inviteRenewMethod(n: NodeSetup, id: number, o: InviteRenewOption
 }
 
 /**
- * A new token for the redemption of `peer` in the record `rid`, with the same groups, as far as the node
- * still gives them, and checks; the redemption keeps it and the one before. If it is not due yet:
- * `403 not due`, or with `again` its last token.
+ * A new token for the redemption of `peer` in the record `rid`, with its groups, as far as the node
+ * still gives them, and the same checks. If it is not due yet: `403 not due`, or with `again` its last
+ * token. If `ref` is an earlier one, the last as well.
  */
 export async function renewRedemption(n: NodeSetup, rid: string, peer: PeerId, nowS: () => number, o: { ref?: Uint8Array; again?: boolean } = {}): Promise<TokenBundle> {
 	const dir = dirname(n.path);
@@ -104,17 +108,20 @@ export async function renewRedemption(n: NodeSetup, rid: string, peer: PeerId, n
 		const d = redemptionOf(r, peer, t, o.ref);
 		if (!d) throw none();
 		const bundle = (x: { token: Uint8Array; seal?: Uint8Array }): TokenBundle => ({ token: x.token, ...(x.seal ? { seal: x.seal, rootPqKey: root.mldsa!.publicKey } : {}) });
+		const last = d.tokens.at(-1)!;
+		if (o.ref && !equalBytes(tokenRef(last.token), o.ref)) return bundle(last);
 		if (!inviteRenewDue(d.until, r.validS, t)) {
-			if (o.again) return bundle(d.tokens.at(-1)!);
+			if (o.again) return bundle(last);
 			throw callError(CODE.forbidden, "not due");
 		}
-		const groups = r.groups.filter((g) => n.invite!.groups.includes(g));
+		const groups = redemptionGroups(r, d).filter((g) => n.invite!.groups.includes(g));
 		if (groups.length === 0) throw none();
 		const issued = await issueInviteToken(root, { holder: peer, groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS, ...(r.via ? { via: r.via } : {}) }, t);
 		const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
-		d.tokens = [d.tokens.at(-1)!, tok];
+		addRedemptionToken(n, d, tok, t);
 		d.until = t + r.validS;
 		saveInviteRecord(dir, r);
+		if (d.groups) refreshChanged(n);
 		if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: `renew ${rid}` });
 		return bundle(tok);
 	});
@@ -128,10 +135,16 @@ const redemptionOf = (r: InviteRecord, peer: PeerId, nowS: number, ref?: Uint8Ar
  * Renews own tokens of invitations at B (EL17, PLANUNG IR5, IR6): every token in `held/`
  * with `held/<ref>.from` (the inviting node and when the token came) whose remaining time
  * is at most a third of the time it had, if a connection to that node is open; at most once
- * per hour per token. The new token replaces the old one in `held/`. Returns how many were
- * renewed.
+ * per hour per token. The new token replaces the old one in `held/` and is shown on the open
+ * connections. With `only`, a node that says the groups were changed (PLANUNG GR1), it asks there for
+ * every token from it, whether due or not. Returns how many were renewed.
  */
-export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, attempts: Map<string, number>, nowMs = Date.now()): Promise<number> {
+export function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, attempts: Map<string, number>, nowMs = Date.now(), only?: PeerId): Promise<number> {
+	// one after the other: two at once would replace the same token
+	return inviteLocked(n.inviteWaiting, "held", () => renewHeld(n, [...conns], attempts, nowMs, only));
+}
+
+async function renewHeld(n: NodeSetup, conns: RpcConn[], attempts: Map<string, number>, nowMs: number, only?: PeerId): Promise<number> {
 	const dir = heldDir(n.path);
 	const nowS = Math.floor(nowMs / 1000);
 	let renewed = 0;
@@ -140,7 +153,7 @@ export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, a
 		const key = toHex(ref);
 		const from = loadHeldFrom(dir, ref);
 		const rootId = loadHeldRoot(dir, ref);
-		if (!from || !rootId) continue;
+		if (!from || !rootId || (only && !equalBytes(from.peer, only) && !equalBytes(inviterOf(from), only))) continue;
 		let expiry: number | undefined;
 		try {
 			expiry = tokenExpiry(await inspectToken(b.token, rootId))?.getTime();
@@ -149,10 +162,10 @@ export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, a
 		}
 		if (expiry === undefined) continue;
 		const e = Math.floor(expiry / 1000);
-		if (e <= nowS || !inviteRenewDue(e, e - from.at, nowS)) continue;
-		if (nowMs - (attempts.get(key) ?? -Infinity) < INVITE_RENEW_RETRY_MS) continue;
+		if (!only && (e <= nowS || !inviteRenewDue(e, e - from.at, nowS))) continue;
+		if (!only && nowMs - (attempts.get(key) ?? -Infinity) < INVITE_RENEW_RETRY_MS) continue;
 		// first the inviting node, then its other own devices (EL24); a counter-token only who gave it
-		const open = [...conns].filter((c) => !c.closed && c.peer);
+		const open = conns.filter((c) => !c.closed && c.peer && (!only || equalBytes(c.peer, only)));
 		const candidates = (from.back ? [from.peer] : fromGroup(from)).flatMap((p) => open.filter((c) => equalBytes(c.peer!, p)));
 		if (candidates.length === 0) continue;
 		attempts.set(key, nowMs);
@@ -166,6 +179,8 @@ export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, a
 				const newRoot = a[0] as Uint8Array;
 				if (equalBytes(conn.peer!, from.peer) && !equalBytes(newRoot, rootId)) continue;
 				if (checkForeignToken(n.authorizer, newRoot, n.identity.peerId, nb) !== "ok") continue;
+				// this node has it already, perhaps for another invitation: then the asked one stays
+				if (n.held.some((x) => equalBytes(tokenRef(x.token), tokenRef(nb.token)))) continue;
 				const devices = devicesArg(a[2]);
 				const inviter = equalBytes(conn.peer!, inviterOf(from)) ? {} : { inviter: inviterOf(from) };
 				const next: HeldFrom = from.back
@@ -177,6 +192,7 @@ export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, a
 				if (i >= 0) n.held.splice(i, 1);
 				attempts.delete(key);
 				refreshKnownPeers(n);
+				presentHeld(n, conns.filter((c) => c !== conn), nb);
 				renewed++;
 				break;
 			} catch {

@@ -552,6 +552,7 @@ async fn a_revocation_reaches_the_other_device_before_renewing() {
         time: now_s() - 2700,
         until: now_s() + 900,
         tokens: vec![(aged.token.clone(), aged.seal.clone())],
+        groups: None,
     });
     save_invite_record(&hd.dir, &r).unwrap();
     let c = client(&l, p, seed(4), vec![aged.clone()]).await;

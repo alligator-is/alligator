@@ -16,7 +16,7 @@ import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { keepPeer, peerEntries } from "./config-check.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
-import { createInviteBrake, createInviteHook, createInviteWaiting, heldFor, type InviteBrake, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
+import { createInviteBrake, createInviteHook, createInviteWaiting, heldFor, type InviteBrake, type InviteWaiting, loadInviteRoot, refreshChanged, refreshKnownPeers } from "./invites.ts";
 import { createManifestCache } from "./manifest.ts";
 import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity, parsePeerIdText, type PeerId, peerIdText } from "./identity.ts";
@@ -303,6 +303,7 @@ export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now
 	// per connection only the own tokens that may apply there, at most 8 (8.7, PLANUNG EL26)
 	setup.rpc.tokensFor = (peer) => heldFor(setup, peer);
 	refreshKnownPeers(setup);
+	refreshChanged(setup);
 	return setup;
 }
 

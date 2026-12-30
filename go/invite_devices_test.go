@@ -379,7 +379,7 @@ func TestInviteDevicesUnreadable(t *testing.T) {
 	_, lost := loseDevice(n, peerOf(2), true)
 	for what, err := range map[string]error{
 		"a device is lost":     lost,
-		"a contact is revoked": tellRevoked(n, [][]byte{peerOf(9)}),
+		"a contact is revoked": tellRevoked(n, [][]byte{peerOf(9)}, DeviceOpRevoke),
 		"one more device":      addDevice(n, storesPeer(4), shareRoot(t, 104).ID, nil),
 	} {
 		if codeOfErr(err) != CodeInternal {

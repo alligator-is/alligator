@@ -246,6 +246,7 @@ async fn a_thief_with_a_lost_device_keeps_nothing() {
             time: s,
             until: s + 3600,
             tokens: vec![(older.token.clone(), older.seal.clone())],
+            groups: None,
         }],
         via: vec![],
     };

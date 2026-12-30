@@ -72,7 +72,11 @@ export async function verify(): Promise<void> {
 		let last = "";
 		const reached = (what: string, ok: () => Promise<string>) => until(what, async () => !(last = await ok())).catch((e: Error) => { throw new Error(`${e.message}: ${last}`); });
 		await reached("the nine know each other", () => wrong(nine, 8));
+		// who started while the first one was alone has its entry only there, and the search may end before it asks that one:
+		// which servers are the nearest changes with the day. After a minute the entry goes to the nearest ones (2.4).
+		await Promise.all(all.map((m) => m.node.send("clock 61000")));
 		await reached("each finds each other one", () => everyone(all, "lookup"));
+		await Promise.all(all.map((m) => m.node.send("clock 0")));
 		report("each finds each other one, with a token or without  ", "");
 
 		/** Whom these name if asked for the servers nearest to each node of `about`; none of `about` may be there. */

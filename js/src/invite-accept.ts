@@ -21,7 +21,7 @@ import { keysNow } from "./node-keys.ts";
 import { parseRootIdText, rootIdText } from "./roots.ts";
 import { admitIfTokens, callError, fetchTokens, invoke, isCallError, type RpcConn } from "./rpc.ts";
 import { issueInviteToken } from "./invites.ts";
-import { bad, type InviteRecord, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
+import { bad, type InviteRecord, redemptionGroups, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
 import { revokeRedemptions, storeInviteRecord } from "./invite-redeem.ts";
 import { refreshKnownPeers, addDevice, devicesArg } from "./invite-devices.ts";
 
@@ -60,7 +60,7 @@ async function backToken(n: NodeSetup, a: PeerId, groups: string[], nowS: number
 	const flags = device ? INVITE_MUTUAL | INVITE_DEVICE : INVITE_MUTUAL;
 	for (const r of loadInviteRecords(dir)) {
 		const x = r.redeemed.find((x) => equalBytes(x.peer, a) && x.until > nowS && x.tokens.length > 0);
-		if (r.flags === flags && r.uses === 0 && x && r.groups.join(",") === groups.join(",")) return { r, fresh: false };
+		if (r.flags === flags && r.uses === 0 && x && redemptionGroups(r, x).join(",") === groups.join(",")) return { r, fresh: false };
 	}
 	const code = new Uint8Array(randomBytes(INVITE_CODE_LEN));
 	const validS = INVITE_VALID_S.default;

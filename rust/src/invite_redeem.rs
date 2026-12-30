@@ -16,7 +16,7 @@ use crate::invite_create::t;
 use crate::invite_devices::{add_device, devices_value};
 use crate::invite_records::{
     InviteRecord, InviteRedemption, decode_invite_record, int, invite_record_done,
-    load_invite_records, renewed_for, save_invite_record, text_or_null,
+    load_invite_records, names_value, renewed_for, save_invite_record, text_or_null,
 };
 use crate::invites::{INVITE_DIR, InviteGrant, bad, hex, issue_invite_token};
 use crate::issue::{Root, sign_revocation};
@@ -27,7 +27,9 @@ use crate::node::{
 };
 use crate::node_keys::NodeKeys;
 use crate::renewals::is_excluded;
-use crate::revocations::{RevocationResult, RevocationStore, add_revocation, revocations_since};
+use crate::revocations::{
+    RevocationResult, RevocationStore, add_revocation, revocations_since, revoked_ids,
+};
 use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, InviteHook, InviteQuery};
 use crate::rpc::{CODE_INTERNAL, CallError, call_error};
 use std::collections::HashMap;
@@ -109,6 +111,7 @@ pub struct InviteShared {
     pub(crate) audit: Arc<Mutex<AuditLog>>,
     pub(crate) node: Arc<Mutex<NodeAdmin>>,
     pub(crate) lock: Arc<Mutex<()>>,
+    pub(crate) renewing: Arc<tokio::sync::Mutex<()>>,
     pub(crate) keys: NodeKeys,
     pub(crate) key_todo: Arc<Mutex<KeyTodo>>,
     pub(crate) key_hooks: Arc<OnceLock<KeyHooks>>,
@@ -130,6 +133,7 @@ pub fn invite_shared(n: &NodeSetup) -> InviteShared {
         audit: n.audit.clone(),
         node: n.admin.clone(),
         lock: n.invite_lock.clone(),
+        renewing: n.renewing.clone(),
         keys: n.keys.clone(),
         key_todo: n.key_todo.clone(),
         key_hooks: n.key_hooks.clone(),
@@ -510,6 +514,7 @@ fn redeem_record(
         time: now,
         until: now + r.valid_s,
         tokens: vec![(b.token.clone(), b.seal.clone())],
+        groups: None,
     });
     save_invite_record(&x.dir, &r).map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
     // somebody came into the network through this node: it never becomes a guest (2.6)
@@ -531,36 +536,55 @@ pub(crate) fn revoke_redemptions(
     r: &mut InviteRecord,
     which: &dyn Fn(&InviteRedemption) -> bool,
 ) -> Result<u64, CallError> {
-    let Some(root) = &x.root else { return Ok(0) };
-    // the store and the authorizer are never locked together
-    let mut seq =
-        revocations_since(&x.revocations.lock().unwrap(), &root.root_id, 0).map_or(0, |(_, m)| m);
+    if x.root.is_none() {
+        return Ok(0);
+    }
     let mut count = 0;
     if r.redeemed.iter().any(which) {
         r.uses = 0;
     }
     for d in r.redeemed.iter().filter(|d| which(d)) {
-        for (token, _) in &d.tokens {
-            let Some(id0) = token_revocation_ids(token)
-                .ok()
-                .and_then(|ids| ids.into_iter().next())
-            else {
-                continue;
-            };
-            seq += 1;
-            let entry = sign_revocation(root, seq, &id0, d.until)
-                .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
-            let added = add_revocation(&mut x.revocations.lock().unwrap(), &entry, now_s() as i64);
-            if let (RevocationResult::Ok, Some(rev)) = added {
-                revoke_by(&mut x.access.authorizer.lock().unwrap(), &[(&rev).into()]);
-            }
-            count += 1;
-        }
+        count += revoke_tokens(x, &d.tokens, d.until)?;
     }
     let before = r.redeemed.len();
     r.redeemed.retain(|d| !which(d));
     if r.redeemed.len() < before {
         r.uses = 0;
+    }
+    Ok(count)
+}
+
+/// Revokes these tokens of the invitation root at once, those that are not revoked yet: one entry each
+/// (`seq` after the highest of the root, `until` as given). Returns the number of entries. Under the
+/// invitation lock.
+pub(crate) fn revoke_tokens(
+    x: &InviteShared,
+    tokens: &[(Vec<u8>, Option<Vec<u8>>)],
+    until: u64,
+) -> Result<u64, CallError> {
+    let Some(root) = x.root.as_ref().filter(|_| !tokens.is_empty()) else {
+        return Ok(0);
+    };
+    // the store and the authorizer are never locked together
+    let (known, mut seq) = {
+        let store = x.revocations.lock().unwrap();
+        let seq = revocations_since(&store, &root.root_id, 0).map_or(0, |(_, m)| m);
+        (revoked_ids(&store), seq)
+    };
+    let mut count = 0;
+    for (token, _) in tokens {
+        let ids = token_revocation_ids(token).unwrap_or_default();
+        let Some(id0) = ids.into_iter().next().filter(|id| !known.contains(id)) else {
+            continue;
+        };
+        seq += 1;
+        let entry = sign_revocation(root, seq, &id0, until)
+            .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+        let added = add_revocation(&mut x.revocations.lock().unwrap(), &entry, now_s() as i64);
+        if let (RevocationResult::Ok, Some(rev)) = added {
+            revoke_by(&mut x.access.authorizer.lock().unwrap(), &[(&rev).into()]);
+        }
+        count += 1;
     }
     Ok(count)
 }
@@ -578,18 +602,20 @@ pub(crate) fn store_invite_record(dir: &Path, r: &InviteRecord) -> Result<(), Ca
     res.map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))
 }
 
-/// The peer's redemptions for `admin.privacy.export` (EL19): `{id, label, time, until}`.
+/// The peer's redemptions for `admin.privacy.export` (EL19): `{id, label, time, until, ? groups}`.
 pub fn invite_redemptions_of(x: &InviteShared, peer: &[u8]) -> Value {
     let _g = x.lock.lock().unwrap();
     let mut out = Vec::new();
     for r in load_invite_records(&x.dir) {
         for d in r.redeemed.iter().filter(|d| d.peer == peer) {
-            out.push(Value::Map(vec![
+            let mut e = vec![
                 (t("id"), t(&r.id())),
                 (t("label"), text_or_null(&r.label)),
                 (t("time"), int(d.time)),
                 (t("until"), int(d.until)),
-            ]));
+            ];
+            e.extend(d.groups.as_deref().map(|g| (t("groups"), names_value(g))));
+            out.push(Value::Map(e));
         }
     }
     Value::Array(out)
@@ -599,28 +625,35 @@ pub fn invite_redemptions_of(x: &InviteShared, peer: &[u8]) -> Value {
 /// their tokens are revoked first. Returns the number of redemptions.
 pub fn forget_invite_redemptions(x: &InviteShared, peer: &[u8]) -> Result<u64, CallError> {
     let _g = x.lock.lock().unwrap();
-    forget_redemptions(x, peer, false).map(|(found, _)| found)
+    forget_redemptions(x, peer, false, None).map(|(found, _)| found)
 }
 
 /// The redemptions of a peer leave the records, their tokens are revoked first; with `via` also all
-/// that were renewed for this own device (EL24). Returns the numbers of redemptions and of
-/// revocation entries. Under the invitation lock.
+/// that were renewed for this own device (EL24), and with `of` only those renewed for that one (PLANUNG
+/// GR1). Returns the numbers of redemptions and of revocation entries. Under the invitation lock.
 pub(crate) fn forget_redemptions(
     x: &InviteShared,
     peer: &[u8],
     via: bool,
+    of: Option<&[u8]>,
 ) -> Result<(u64, u64), CallError> {
     let (mut found, mut revoked) = (0, 0);
     for mut r in load_invite_records(&x.dir) {
+        if of.is_some_and(|of| !renewed_for(&r, of)) {
+            continue;
+        }
         let all = via && renewed_for(&r, peer);
-        let of = |d: &InviteRedemption| all || d.peer == peer;
-        let k = r.redeemed.iter().filter(|d| of(d)).count() as u64;
+        let its = |d: &InviteRedemption| all || d.peer == peer;
+        let k = r.redeemed.iter().filter(|d| its(d)).count() as u64;
         if k == 0 {
             continue;
         }
         found += k;
-        revoked += revoke_redemptions(x, &mut r, &of)?;
+        revoked += revoke_redemptions(x, &mut r, &its)?;
         store_invite_record(&x.dir, &r)?;
+    }
+    if found > 0 {
+        crate::invite_regroup::refresh_changed(x);
     }
     Ok((found, revoked))
 }

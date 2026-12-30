@@ -62,6 +62,12 @@ export function groups(value: unknown): Group[] {
 	}))
 }
 
+/** What a group allows at the node, as a short help ("chat.send, chat.read, admin.*"). */
+export function groupHelp(groups: Group[], name: string): string {
+	const g = groups.find((x) => x.name === name)
+	return g ? [...g.rights, ...g.prefixes.map((p) => p + "*")].join(", ") : ""
+}
+
 /** Scope of a root (PLANUNG BR1): only these method prefixes and groups count; `maxDays`: a token only if it ends within so many days (MD1). */
 export type RootScope = { prefixes: string[], groups: string[], maxDays?: number }
 /** A root of `admin.roots.info`; without `scope` unrestricted. */

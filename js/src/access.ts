@@ -149,6 +149,8 @@ export type Access = {
 	trustGroupsFrom: Uint8Array[] | null;
 	/** Peers admitted without a token (hex, PLANUNG IG9): inviting nodes and their devices. */
 	known?: Set<string>;
+	/** By peer (hex): tokens of the invitations here whose groups were changed; they count as shown (PLANUNG GR1). */
+	changed?: Map<string, TokenBundle[]>;
 };
 
 /**

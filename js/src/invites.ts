@@ -19,6 +19,7 @@ export { type InviteRedemption, type InviteRecord, inviteRecordId, encodeInviteR
 export { type InviteCreate, createInvite, inviteInfo, inviteCandidates, listenMultiaddrs } from "./invite-create.ts";
 export { ADMIN_INVITE_IDS, adminInviteMethods } from "./invite-admin.ts";
 export { INVITE_LIMITS, INVITE_REFUSED, INVITE_TOO_MANY, type InviteBack, inviteArgs, type InviteShare, type InviteBrake, createInviteBrake, sweepInviteBrake, type InviteHookOptions, createInviteHook, revokeRedemptions, storeInviteRecord, inviteRedemptionsOf, forgetInviteRedemptions } from "./invite-redeem.ts";
+export { INVITE_CHANGED, refreshChanged, tellChanged } from "./invite-regroup.ts";
 export { INVITE_CONFIRM_MS, type InvitePending, type InviteWaiting, createInviteWaiting, invitePendingValue, confirmInvite } from "./invite-confirm.ts";
 export { type InviteAccepted, type InviteAcceptor, type InviteAcceptOptions, acceptInviteWith } from "./invite-accept.ts";
 export { INVITE_RENEW, INVITE_RENEW_DESCRIBE, inviteRenewDue, type InviteRenewOptions, inviteRenewMethod, renewHeldInvites, INVITE_RENEW_RETRY_MS, INVITE_RENEW_CHECK_MS, METHOD_INVITE_RENEW } from "./invite-renew.ts";
@@ -26,6 +27,7 @@ export {
 	INVITE_DEVICES_FILE,
 	DEVICE_OP_REVOKE,
 	DEVICE_OP_LOST,
+	DEVICE_OP_RENEWED,
 	METHOD_DEVICES_REVOKE,
 	METHOD_DEVICES_LOST,
 	METHOD_INVITE_GONE,

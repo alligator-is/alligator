@@ -1111,3 +1111,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Berechtigungen vor dem Ende erneuern (OF5, 2026-12-30): „Erneuern“ steht in der App jetzt schon, wenn ein Recht in höchstens 7 Tagen endet, nicht erst danach. Der Dialog
   zeigt alles, was die bisherige Berechtigung erlaubt, und nichts anderes wird unterschrieben. Ein verbundener Knoten bekommt die neue gleich, einem Gerät schickt man die
   Einladung. Ist eine Berechtigung schon ersetzt, warnt die App nicht mehr, und „Entziehen“ bei der neuen beendet auch die alte. Zwischen Knoten ändert sich nichts.
+- Gruppen eines einzelnen Geräts ändern (GR1, 2026-12-30): Einem Gerät, das eine Einladung eingelöst hat, kann man andere Gruppen geben, ohne es neu einzuladen, mit
+  `alligator invite regroup` oder in der App mit „Gruppen ändern“. Was wegfällt, gilt sofort nicht mehr; das neue Token holt sich das Gerät selbst. Geht beim Erneuern eines
+  Tokens die Antwort verloren, bekommt das Gerät sie jetzt noch einmal, bisher verlor es später den Zugang. Alte und neue Knoten verstehen sich. SPEC 0.211.

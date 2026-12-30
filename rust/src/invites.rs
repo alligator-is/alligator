@@ -17,6 +17,7 @@ pub use crate::invite_create::*;
 pub use crate::invite_devices::*;
 pub use crate::invite_records::*;
 pub use crate::invite_redeem::*;
+pub use crate::invite_regroup::*;
 pub use crate::invite_renew::*;
 
 /// Folder of the invitation root and the records next to node.json.

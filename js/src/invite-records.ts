@@ -20,8 +20,13 @@ import { INVITE_DIR } from "./invites.ts";
 export const bad = (msg: string) => callError(CODE.badRequest, msg);
 export const isName = (g: unknown): g is string => typeof g === "string" && g !== "" && NAME_PATTERN.test(g);
 
-/** One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens, tokens. */
-export type InviteRedemption = { peer: PeerId; time: number; until: number; tokens: Array<{ token: Uint8Array; seal?: Uint8Array }> };
+/** A token of a redemption, in profile `pq` with its seal. */
+export type RedemptionToken = { token: Uint8Array; seal?: Uint8Array };
+/**
+ * One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens, tokens, and its own
+ * `groups` once they were changed (`admin.invites.regroup`, PLANUNG GR1).
+ */
+export type InviteRedemption = { peer: PeerId; time: number; until: number; tokens: RedemptionToken[]; groups?: string[] };
 
 /** Record of an invitation in invites/<id> (PLANUNG IA2). Never the code, only its hash (EL5). */
 export type InviteRecord = {
@@ -44,6 +49,9 @@ export type InviteRecord = {
 /** At most this many devices in `via`, and own devices in the results of `$invite` and `node.invite.renew`. */
 export const MAX_INVITE_DEVICES = 16;
 
+/** The groups of a redemption: its own, or those of the invitation. */
+export const redemptionGroups = (r: InviteRecord, d: InviteRedemption): string[] => d.groups ?? r.groups;
+
 /** ID of a record: the first 8 bytes of the code hash as 16 hex characters (EL5). */
 export function inviteRecordId(r: InviteRecord): string {
 	return toHex(r.codeHash.subarray(0, 8));
@@ -51,10 +59,10 @@ export function inviteRecordId(r: InviteRecord): string {
 
 /**
  * CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null, net / null,
- * [* [peer, time, 0, until, [* [token, ? seal]]]], ? via]. The 0 keeps the place of a field that is no longer used.
+ * [* [peer, time, 0, until, [* [token, ? seal]], ? groups]], ? via]. The 0 keeps the place of a field that is no longer used.
  */
 export function encodeInviteRecord(r: InviteRecord): Uint8Array {
-	const red: Value[] = r.redeemed.map((x) => [x.peer, x.time, 0, x.until, x.tokens.map((t) => (t.seal ? [t.token, t.seal] : [t.token]))]);
+	const red: Value[] = r.redeemed.map((x) => [x.peer, x.time, 0, x.until, x.tokens.map((t) => (t.seal ? [t.token, t.seal] : [t.token])), ...(x.groups ? [x.groups] : [])]);
 	return encodeValue([r.codeHash, r.groups, r.uses, r.expires, r.validS, r.flags, r.anywhere, r.created, r.label, r.net, red, ...(r.via ? [r.via] : [])]);
 }
 
@@ -80,7 +88,8 @@ export function decodeInviteRecord(b: Uint8Array): InviteRecord {
 	if (!equalBytes(again, b) || !Array.isArray(v) || (v.length !== 11 && v.length !== 12)) throw badRecord();
 	const [codeHash, groups, uses, expires, validS, flags, anywhere, created, label, net, red, via] = v;
 	if (!(codeHash instanceof Uint8Array) || codeHash.length !== 32) throw badRecord();
-	if (!Array.isArray(groups) || groups.length === 0 || groups.length > MAX_INVITE_GROUPS || !groups.every(isName)) throw badRecord();
+	const isGroups = (g: Value | undefined): g is string[] => Array.isArray(g) && g.length > 0 && g.length <= MAX_INVITE_GROUPS && g.every(isName);
+	if (!isGroups(groups)) throw badRecord();
 	if (!isUint(uses) || !isUint(expires) || !isUint(validS) || !isUint(flags) || typeof anywhere !== "boolean" || !isUint(created)) throw badRecord();
 	if ((label !== null && typeof label !== "string") || (net !== null && typeof net !== "string") || !Array.isArray(red)) throw badRecord();
 	const peerOf = (p: Value | undefined): PeerId => {
@@ -93,8 +102,9 @@ export function decodeInviteRecord(b: Uint8Array): InviteRecord {
 	};
 	if (v.length === 12 && (!Array.isArray(via) || via.length === 0 || via.length > MAX_INVITE_DEVICES)) throw badRecord();
 	const redeemed = red.map((e): InviteRedemption => {
-		if (!Array.isArray(e) || e.length !== 5) throw badRecord();
-		const [peer, time, unused, until, toks] = e;
+		if (!Array.isArray(e) || (e.length !== 5 && e.length !== 6)) throw badRecord();
+		const [peer, time, unused, until, toks, own] = e;
+		if (e.length === 6 && !isGroups(own)) throw badRecord();
 		if (!isUint(time) || !isUint(unused) || !isUint(until) || !Array.isArray(toks)) throw badRecord();
 		const tokens = toks.map((t) => {
 			if (!Array.isArray(t) || t.length < 1 || t.length > 2 || !(t[0] instanceof Uint8Array)) throw badRecord();
@@ -102,12 +112,28 @@ export function decodeInviteRecord(b: Uint8Array): InviteRecord {
 			if (!(t[1] instanceof Uint8Array)) throw badRecord();
 			return { token: t[0], seal: t[1] };
 		});
-		return { peer: peerOf(peer), time, until, tokens };
+		return { peer: peerOf(peer), time, until, tokens, ...(isGroups(own) ? { groups: own } : {}) };
 	});
-	return { codeHash, groups: groups as string[], uses, expires, validS, flags, anywhere, created, label: label as string | null, net: net as string | null, redeemed, ...(Array.isArray(via) ? { via: via.map(peerOf) } : {}) };
+	return { codeHash, groups, uses, expires, validS, flags, anywhere, created, label: label as string | null, net: net as string | null, redeemed, ...(Array.isArray(via) ? { via: via.map(peerOf) } : {}) };
 }
 
 export const INVITE_ID = /^[0-9a-f]{16}$/;
+
+/** Reads the record `invites/<id>` for an admin method: 400 for a bad ID, 404 if missing. */
+export function recordArg(dir: string, id: Value | undefined): InviteRecord | undefined {
+	if (typeof id !== "string" || !INVITE_ID.test(id)) throw bad("id must be 16 lowercase hex characters");
+	let b: Uint8Array;
+	try {
+		b = new Uint8Array(readFileSync(join(dir, INVITE_DIR, id)));
+	} catch {
+		throw callError(CODE.notFound, "unknown invitation");
+	}
+	try {
+		return decodeInviteRecord(b);
+	} catch {
+		return undefined;
+	}
+}
 
 /** Writes invites/<id> via a temporary file and renaming (11.4). */
 export function saveInviteRecord(dir: string, r: InviteRecord): void {

@@ -18,6 +18,33 @@ pub struct InviteRedemption {
     pub until: u64,
     /// `(token, seal)` as in `tokens/`.
     pub tokens: Vec<(Vec<u8>, Option<Vec<u8>>)>,
+    /// Its own groups, once they were changed (`admin.invites.regroup`, PLANUNG GR1); `None` = those of
+    /// the invitation.
+    pub groups: Option<Vec<String>>,
+}
+
+/// The groups of a redemption: its own, or those of the invitation.
+pub(crate) fn redemption_groups<'a>(r: &'a InviteRecord, d: &'a InviteRedemption) -> &'a [String] {
+    d.groups.as_deref().unwrap_or(&r.groups)
+}
+
+/// A list of names as a value.
+pub(crate) fn names_value(names: &[String]) -> Value {
+    Value::Array(names.iter().map(|g| Value::Text(g.clone())).collect())
+}
+
+/// Reads 1 to 4 group names.
+fn group_names(v: &Value) -> Option<Vec<String>> {
+    let Value::Array(l) = v else { return None };
+    if !(1..=MAX_INVITE_GROUPS).contains(&l.len()) {
+        return None;
+    }
+    l.iter()
+        .map(|g| match g {
+            Value::Text(s) if group_name(s) => Some(s.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Record of an invitation in `invites/<id>` (PLANUNG IA2). Never the code, only its hash (EL5).
@@ -61,8 +88,8 @@ pub(crate) fn text_or_null(s: &Option<String>) -> Value {
 }
 
 /// CBOR `[code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null,
-/// net / null, [* [peer, time, 0, until, [* [token, ? seal]]]], ? via]`. The 0 keeps the place of a
-/// field that is no longer used.
+/// net / null, [* [peer, time, 0, until, [* [token, ? seal]], ? groups]], ? via]`. The 0 keeps the
+/// place of a field that is no longer used.
 pub fn encode_invite_record(r: &InviteRecord) -> Vec<u8> {
     let red = r
         .redeemed
@@ -79,18 +106,20 @@ pub fn encode_invite_record(r: &InviteRecord) -> Vec<u8> {
                     Value::Array(e)
                 })
                 .collect();
-            Value::Array(vec![
+            let mut e = vec![
                 Value::Bytes(x.peer.clone()),
                 int(x.time),
                 int(0),
                 int(x.until),
                 Value::Array(toks),
-            ])
+            ];
+            e.extend(x.groups.as_deref().map(names_value));
+            Value::Array(e)
         })
         .collect();
     let mut v = vec![
         Value::Bytes(r.code_hash.clone()),
-        Value::Array(r.groups.iter().map(|g| Value::Text(g.clone())).collect()),
+        names_value(&r.groups),
         int(r.uses),
         int(r.expires),
         int(r.valid_s),
@@ -148,19 +177,10 @@ pub fn decode_invite_record(b: &[u8]) -> Option<InviteRecord> {
     let Value::Bytes(code_hash) = &a[0] else {
         return None;
     };
-    let Value::Array(groups) = &a[1] else {
-        return None;
-    };
-    if code_hash.len() != 32 || groups.is_empty() || groups.len() > MAX_INVITE_GROUPS {
+    if code_hash.len() != 32 {
         return None;
     }
-    let groups = groups
-        .iter()
-        .map(|g| match g {
-            Value::Text(s) if group_name(s) => Some(s.clone()),
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>()?;
+    let groups = group_names(&a[1])?;
     let Value::Bool(anywhere) = a[6] else {
         return None;
     };
@@ -171,7 +191,7 @@ pub fn decode_invite_record(b: &[u8]) -> Option<InviteRecord> {
         .iter()
         .map(|e| {
             let Value::Array(e) = e else { return None };
-            if e.len() != 5 {
+            if e.len() != 5 && e.len() != 6 {
                 return None;
             }
             let Value::Bytes(peer) = &e[0] else {
@@ -201,6 +221,10 @@ pub fn decode_invite_record(b: &[u8]) -> Option<InviteRecord> {
                 time: uint(&e[1])?,
                 until: uint(&e[3])?,
                 tokens,
+                groups: match e.get(5) {
+                    Some(g) => Some(group_names(g)?),
+                    None => None,
+                },
             })
         })
         .collect::<Option<Vec<_>>>()?;

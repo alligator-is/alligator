@@ -675,6 +675,7 @@ const STORES: &[(&str, &str)] = &[
         "access.known",
         "from invites/devices and held/<ref>.from: devices, from",
     ),
+    ("access.changed", "from invites/<id>: invites"),
     ("addrrecord.entries", "records"),
     ("authorizer.revoked", "revocations"),
     (

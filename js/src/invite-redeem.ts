@@ -8,22 +8,23 @@ import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue } from "./access.ts";
 import { audit } from "./audit.ts";
 import { checkForeignToken, revokeBy, tokenRef, type TokenBundle } from "./authorizer.ts";
-import { tokenRevocationIds } from "./biscuit.ts";
+import { tokenEndOf, tokenRevocationIds } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { encodeValue, type Value } from "./cbor.ts";
 import type { PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, inviteCodeHash } from "./invite.ts";
 import { heldDir, keepForeignToken, loadHeldFrom, type NodeSetup, removeHeld } from "./node.ts";
-import { addRevocation, revocationsSince } from "./revocations.ts";
+import { addRevocation, revocationsSince, revokedIds } from "./revocations.ts";
 import { signRevocation } from "./roots.ts";
 import { callError, type InviteHook } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
-import { bad, MAX_INVITE_DEVICES, type InviteRedemption, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone, renewedFor } from "./invite-records.ts";
+import { bad, MAX_INVITE_DEVICES, type InviteRedemption, type RedemptionToken, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone, renewedFor } from "./invite-records.ts";
 import { noteFounder } from "./key-todo.ts";
 import { isExcluded } from "./renewals.ts";
 import { INVITE_CONFIRM_MS, type InvitePending, inviteLocked, waitConfirm } from "./invite-confirm.ts";
 import { ownDevices, addDevice } from "./invite-devices.ts";
+import { refreshChanged } from "./invite-regroup.ts";
 
 // ---------------------------------------------------------------------------
 // Redeeming at A: $invite (EL9–EL12, step 4c.4)
@@ -285,28 +286,62 @@ function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
  * Returns the number of entries.
  */
 export function revokeRedemptions(n: NodeSetup, r: InviteRecord, which: (x: InviteRedemption) => boolean): number {
-	const root = n.inviteRoot;
-	const store = n.rpc.revocations;
-	if (!root || !store) return 0;
-	let seq = revocationsSince(store, root.rootId, 0).maxSeq ?? 0;
+	if (!n.inviteRoot || !n.rpc.revocations) return 0;
 	let count = 0;
-	for (const x of r.redeemed.filter(which)) {
-		for (const t of x.tokens) {
-			let ids: Uint8Array[];
-			try {
-				ids = tokenRevocationIds(t.token);
-			} catch {
-				continue;
-			}
-			const res = addRevocation(store, signRevocation(root, ++seq, ids[0]!, x.until));
-			if (res.result === "ok") revokeBy(n.authorizer, [res.revocation!]);
-			count++;
-		}
-	}
+	for (const x of r.redeemed.filter(which)) count += revokeTokens(n, x.tokens, x.until);
 	const left = r.redeemed.filter((x) => !which(x));
 	if (left.length < r.redeemed.length) r.uses = 0;
 	r.redeemed = left;
 	return count;
+}
+
+/**
+ * Revokes these tokens of the invitation root at once, those that are not revoked yet: one entry each (`seq`
+ * after the highest of the root, `until` as given). Returns the number of entries.
+ */
+export function revokeTokens(n: NodeSetup, tokens: RedemptionToken[], until: number): number {
+	const root = n.inviteRoot;
+	const store = n.rpc.revocations;
+	if (!root || !store || tokens.length === 0) return 0;
+	const known = new Set(revokedIds(store).map(toHex));
+	let seq = revocationsSince(store, root.rootId, 0).maxSeq ?? 0;
+	let count = 0;
+	for (const t of tokens) {
+		let ids: Uint8Array[];
+		try {
+			ids = tokenRevocationIds(t.token);
+		} catch {
+			continue;
+		}
+		if (known.has(toHex(ids[0]!))) continue;
+		const res = addRevocation(store, signRevocation(root, ++seq, ids[0]!, until));
+		if (res.result === "ok") revokeBy(n.authorizer, [res.revocation!]);
+		count++;
+	}
+	return count;
+}
+
+/** So many tokens a redemption keeps; an older one that still holds is revoked (SPEC 2, PLANUNG GR1). */
+export const MAX_REDEMPTION_TOKENS = 4;
+
+/**
+ * Gives a redemption a new token (EL17): it keeps those that have not ended, so that a revocation hits them
+ * all. Returns the number of revocation entries for older ones, of which there were too many.
+ */
+export function addRedemptionToken(n: NodeSetup, d: InviteRedemption, tok: RedemptionToken, nowS: number): number {
+	const left = d.tokens.filter((t) => !ended(t.token, nowS));
+	const old = left.splice(0, Math.max(0, left.length + 1 - MAX_REDEMPTION_TOKENS));
+	d.tokens = [...left, tok];
+	return revokeTokens(n, old, d.until);
+}
+
+/** Does the token certainly hold no more? */
+function ended(token: Uint8Array, nowS: number): boolean {
+	try {
+		return (tokenEndOf(token) ?? Infinity) <= nowS;
+	} catch {
+		return false;
+	}
 }
 
 /** Writes the record back, or deletes it when it is done (EL19). */
@@ -315,12 +350,12 @@ export function storeInviteRecord(dir: string, r: InviteRecord, nowS: number): v
 	else saveInviteRecord(dir, r);
 }
 
-/** Redemptions of a peer, for admin.privacy.export (EL19): `{id, label, time, until}`. */
+/** Redemptions of a peer, for admin.privacy.export (EL19): `{id, label, time, until, ? groups}`. */
 export function inviteRedemptionsOf(dir: string, peer: PeerId): Value[] {
 	const out: Value[] = [];
 	for (const r of loadInviteRecords(dir)) {
 		for (const x of r.redeemed) {
-			if (equalBytes(x.peer, peer)) out.push({ id: inviteRecordId(r), label: r.label, time: x.time, until: x.until });
+			if (equalBytes(x.peer, peer)) out.push({ id: inviteRecordId(r), label: r.label, time: x.time, until: x.until, ...(x.groups ? { groups: x.groups } : {}) });
 		}
 	}
 	return out;
@@ -329,9 +364,9 @@ export function inviteRedemptionsOf(dir: string, peer: PeerId): Value[] {
 /**
  * Deletion for admin.privacy.delete (EL19): the peer's redemptions leave the records,
  * their tokens are revoked first; with `via` also all that were renewed for this own device (EL24).
- * Returns `[redemptions, revocations]`.
+ * With `of` only those renewed for that own device (PLANUNG GR1). Returns `[redemptions, revocations]`.
  */
-export async function forgetInviteRedemptions(n: NodeSetup, peer: PeerId, via = false): Promise<[number, number]> {
+export async function forgetInviteRedemptions(n: NodeSetup, peer: PeerId, via = false, of?: PeerId): Promise<[number, number]> {
 	const dir = dirname(n.path);
 	const nowS = Math.floor(Date.now() / 1000);
 	let found = 0;
@@ -340,7 +375,7 @@ export async function forgetInviteRedemptions(n: NodeSetup, peer: PeerId, via = 
 		const id = toHex(codeHash.subarray(0, 8));
 		await inviteLocked(n.inviteWaiting, id, async () => {
 			const r = recordOf(dir, id, codeHash);
-			if (!r) return;
+			if (!r || (of && !renewedFor(r, of))) return;
 			const all = via && renewedFor(r, peer);
 			const k = r.redeemed.filter((x) => all || equalBytes(x.peer, peer)).length;
 			if (k === 0) return;
@@ -349,5 +384,6 @@ export async function forgetInviteRedemptions(n: NodeSetup, peer: PeerId, via = 
 			storeInviteRecord(dir, r, nowS);
 		});
 	}
+	if (found) refreshChanged(n);
 	return [found, revoked];
 }

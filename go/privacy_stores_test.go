@@ -340,6 +340,7 @@ var knownStores = map[string]string{
 	"access.index": "tokens", "access.mem": "tokens",
 	"access.conns":          storeConn,
 	"access.known":          "from invites/devices and held/<ref>.from: devices, from",
+	"access.changed":        "from invites/<id>: invites",
 	"addrrecord.entries":    "records",
 	"authorizer.revoked":    "revocations",
 	"authorizer.peers":      "the presented ones of tokens, until the connection ends",

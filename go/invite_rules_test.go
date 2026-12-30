@@ -566,7 +566,7 @@ func TestRulesClosing(t *testing.T) {
 	_, text = rulesMake(t, a, InviteCreate{Uses: 5})
 	wantEqual(t, "third", redeem(text, 13), "ok")
 	a.mu.Lock()
-	found, revoked, err := forgetInviteRedemptions(a, peerOf(13), false)
+	found, revoked, err := forgetInviteRedemptions(a, peerOf(13), false, nil)
 	a.mu.Unlock()
 	wantEqual(t, "forgotten", []any{found, revoked, err}, []any{1, 1, nil})
 	wantEqual(t, "after forgetting", redeem(text, 14), "403 invite")

@@ -2,7 +2,7 @@
  * Invitations `ali1…` in the real app (PLANUNG 68.6, step 4c.8), with two nodes on this computer:
  *
  * 1. Node A (Rust, 127.0.0.1, without mDNS) created and started in the app.
- * 2. "Jemanden einladen" at A: invitations are off → switched on (group `chat`), A restarted.
+ * 2. "Jemanden einladen" at A: invitations are off → switched on (groups `chat`, `guests`), A restarted.
  * 3. Invitation 1 with the app key: QR code, link and how to pass it on.
  * 4. "Einem Netz beitreten" with it: node B created (app key and profile from the invitation), started,
  *    connected, accepted without a question.
@@ -10,9 +10,10 @@
  *    to the running one; "Einladung annehmen" with B, again without a question.
  * 6. Invitation 3 from the command with `--confirm`: A asks (label, peer, groups), admitted there.
  * 7. Access → Invitations: redeemed by device; the second revoked (a used-up one then is gone).
- * 8. Access → Network key: B excluded (a new key, its connection closed) and admitted again.
- * 9. Dialog "Eigenes Gerät hinzufügen" (picture only); nodes stopped, app closed.
- * 10. A link starts the app (Windows): the dialog shows it, the list of programs does not (PLANUNG RE7).
+ * 8. Access → Invitations: other groups for B from the third one (SPEC 2, PLANUNG GR1); B fetches the new token.
+ * 9. Access → Network key: B excluded (a new key, its connection closed) and admitted again.
+ * 10. Dialog "Eigenes Gerät hinzufügen" (picture only); nodes stopped, app closed.
+ * 11. A link starts the app (Windows): the dialog shows it, the list of programs does not (PLANUNG RE7).
  *
  *   node scripts/invite-check.ts                       (builds app and command first)
  *   node scripts/invite-check.ts --no-build
@@ -24,7 +25,7 @@
  */
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createIdentity, peerIdText } from "../../js/src/identity.ts"
@@ -144,16 +145,16 @@ async function check(base: string): Promise<void> {
 		await selectNode("node-a")
 	})
 
-	await step("Jemanden einladen bei A: Einladungen aus → einschalten (Gruppe chat), Knoten neu gestartet", async () => {
+	await step("Jemanden einladen bei A: Einladungen aus → einschalten (Gruppen chat und guests), Knoten neu gestartet", async () => {
 		await workspace("workspace.access")
 		await page(`A.click(${q(t("inv.title"))})`)
 		await page(`A.until(() => ${dialog("data-invite-dialog")}?.querySelector("[data-invites-off]"), "invitations off").then(() => true)`)
 		await shot("einladungen-aus")
-		await page(`A.set(${q(t("inv.offOther"))}, "chat")`)
+		await page(`A.set(${q(t("inv.offOther"))}, "chat guests")`)
 		await act(`A.click(${q(t("inv.enableRestart"))})`, t("inv.enabled"))
 		await page(`A.until(() => ${dialog("data-invite-dialog")}?.querySelector("input[type=checkbox]") && !document.querySelector("[data-invites-off]"), "form after the restart", 60000).then(() => true)`)
 		const config = JSON.parse(readFileSync(join(dirA, "node.json"), "utf8"))
-		assert.deepEqual(config.invite, { groups: ["chat"] })
+		assert.deepEqual(config.invite, { groups: ["chat", "guests"] })
 		assert.deepEqual(config.announce, [`/ip4/127.0.0.1/tcp/${portA}`], "other keys kept")
 		await page(`A.click(${q(t("signing.cancel"))}, ${dialog("data-invite-dialog")})`)
 	})
@@ -234,6 +235,26 @@ async function check(base: string): Promise<void> {
 		}
 		assert.ok(await page<boolean>(`!!${item("Bea")}.querySelector("[data-redemption]")`), "the first one stays")
 		await shot("widerrufen")
+	})
+
+	await step("Zugang → Einladungen: andere Gruppen für B aus der dritten, B holt die neue Berechtigung", async () => {
+		const third = `[...document.querySelectorAll("[data-access-section=invites] [data-invite]")].find((e) => e.innerText.includes("Frage"))`
+		const held = () => readdirSync(join(dirB, "held")).filter((f) => /^[0-9a-f]{32}$/.test(f)).sort()
+		const before = held()
+		await page(`(async () => { (await A.until(() => ${third}?.querySelector("[data-groups]"), "change groups")).click(); return true })()`)
+		await page(`A.until(() => ${dialog("data-regroup")}?.querySelector("input[type=checkbox]:checked"), "group of the invitation ticked").then(() => true)`)
+		assert.ok(await page<boolean>(`!document.querySelector("[data-regroup-taken]")`), "nothing is taken away yet")
+		await tick("guests", dialog("data-regroup"))
+		await page(`(() => { [...${dialog("data-regroup")}.querySelectorAll("input[type=checkbox]")].find((i) => A.norm(i.closest("span, div")?.innerText ?? "").startsWith("chat")).click(); return true })()`)
+		await page(`A.until(() => document.querySelector("[data-regroup-taken]"), "hint that it ends at once").then(() => true)`)
+		await shot("gruppen")
+		await act(`A.click(${q(t("inv.regroup"))}, ${dialog("data-regroup")})`, t("inv.regrouped"))
+		await page(`A.until(() => ${third}?.querySelector("[data-own-group=guests]"), "own group in the list").then(() => true)`)
+		const end = Date.now() + 15_000
+		while (held().join() === before.join() && Date.now() < end) await sleep(100)
+		const after = held()
+		assert.equal(after.length, before.length, "one token for another")
+		assert.equal(after.filter((f) => !before.includes(f)).length, 1, "B has fetched the new one")
 	})
 
 	await step("Zugang → Netzschlüssel: B ausgeschlossen (neuer Schlüssel) und wieder zugelassen", async () => {

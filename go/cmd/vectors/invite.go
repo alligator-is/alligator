@@ -5,6 +5,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	alligator "alligator.is/go"
@@ -48,6 +49,7 @@ type ivRedemption struct {
 	Time   uint64    `json:"time"`
 	Until  uint64    `json:"until"`
 	Tokens []ivToken `json:"tokens"`
+	Groups []string  `json:"groups,omitempty"`
 }
 
 type ivRecord struct {
@@ -335,7 +337,7 @@ func inviteVectors() inviteFile {
 		v := ivRecord{Name: name, ID: r.ID(), CodeHash: h(r.CodeHash), Groups: r.Groups, Uses: r.Uses, Expires: r.Expires, ValidS: r.ValidS,
 			Flags: r.Flags, Anywhere: r.Anywhere, Created: r.Created, Label: r.Label, Net: r.Net, Redeemed: []ivRedemption{}, Record: h(b)}
 		for _, x := range r.Redeemed {
-			rd := ivRedemption{Peer: h(x.Peer), Time: x.Time, Until: x.Until, Tokens: []ivToken{}}
+			rd := ivRedemption{Peer: h(x.Peer), Time: x.Time, Until: x.Until, Tokens: []ivToken{}, Groups: x.Groups}
 			for _, t := range x.Tokens {
 				rd.Tokens = append(rd.Tokens, ivToken{Token: h(t.Token), Seal: h(t.Seal)})
 			}
@@ -370,6 +372,13 @@ func inviteVectors() inviteFile {
 	record("renewed for the token of an own device", renewed(devices[0]))
 	record("renewed over two own devices, one in profile pq", renewed([]byte(q9.PeerID), devices[0]))
 	record("renewed over 16 own devices, the most", renewed(devices[:16]...))
+	regrouped := full
+	regrouped.Redeemed = slices.Clone(full.Redeemed)
+	regrouped.Redeemed[1].Groups = []string{"x", "chat"}
+	record("the groups of one redemption changed", regrouped)
+	regrouped.Redeemed = slices.Clone(full.Redeemed)
+	regrouped.Redeemed[0].Groups = []string{"a", "b", "c", "d"}
+	record("four own groups, none of the invitation", regrouped)
 
 	// the same record as older nodes wrote it: a number in the third field of each redemption
 	now, err := alligator.EncodeInviteRecord(full)
@@ -422,6 +431,15 @@ func inviteVectors() inviteFile {
 	bad("anywhere not a bool", with(6, uint64(0)))
 	bad("label not a string", with(8, uint64(1)))
 	bad("redemption with 4 elements", with(10, []any{[]any{[]byte(c9.PeerID), uint64(1), uint64(2), uint64(3)}}))
+	own := func(v ...any) []any {
+		return with(10, []any{append([]any{[]byte(c9.PeerID), uint64(1), uint64(2), uint64(3), []any{}}, v...)})
+	}
+	bad("own groups empty", own([]any{}))
+	bad("5 own groups", own([]any{"a", "b", "c", "d", "e"}))
+	bad("own group name with a space", own([]any{"a b"}))
+	bad("own groups not a list", own("chat"))
+	bad("own groups null", own(nil))
+	bad("redemption with 7 elements", own([]any{"chat"}, uint64(0)))
 	bad("redemption with invalid peer ID", with(10, []any{[]any{[]byte{1, 2}, uint64(1), uint64(2), uint64(3), []any{}}}))
 	bad("token with three elements", with(10, []any{[]any{[]byte(c9.PeerID), uint64(1), uint64(2), uint64(3), []any{[]any{[]byte{1}, []byte{2}, []byte{3}}}}}))
 	// uses = 1 as 0x18 0x01 instead of 0x01: after array head, code hash (34) and groups (6)

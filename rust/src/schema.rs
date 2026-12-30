@@ -602,7 +602,7 @@ fn privacy_export_schema() -> serde_json::Value {
         "log-total": u,
         "connections": list(json!({"t": "map"})),
         "keys": list(b.clone()),
-        "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u})),
+        "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u, "groups": {"t": "array", "items": s, "opt": true}})),
         "devices": row(json!({"root": b, "lost": {"t": "bool"}})),
         "reports": row(json!({"to": b, "about": b, "kind": {"t": "enum", "enum": ["revoke", "lost", "gone"]}})),
         "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone()), "key": {"t": "bool"},
@@ -729,6 +729,11 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         "admin.invites.close" => {
             json!({"desc": "close an invitation: nobody redeems it any more, the tokens stay valid",
             "args": tuple(vec![str_("id")]), "result": nul})
+        }
+        "admin.invites.regroup" => {
+            json!({"desc": "give one peer of an invitation other groups; if one is taken away, its tokens so far are revoked and the invitation is closed",
+            "args": tuple(vec![str_("id"), bytes("peer-id"),
+                json!({"t": "array", "items": {"t": "str"}, "min": 1, "max": crate::invites::MAX_INVITE_GROUPS, "desc": "groups"})]), "result": {"t": "uint"}})
         }
         "admin.invites.revoke" => {
             json!({"desc": "revoke the tokens of an invitation, of all or one peer, and close it",

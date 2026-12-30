@@ -333,7 +333,11 @@ function maskStatus(v: Value): Value {
 }
 function maskPeers(v: Value): Value {
 	const [items, n] = v as [Value[], Value];
-	return [items.map((x) => ({ ...(x as { [k: string]: Value }), since: 0 })), n];
+	return [items.map((x) => {
+		const p = x as { [k: string]: Value };
+		// the call itself; the node's own question for revocations may still be open beside it (CI37)
+		return { ...p, since: 0, "open-calls": Number(p["open-calls"]) >= 1 };
+	}), n];
 }
 function maskLog(v: Value): Value {
 	const [items, n] = v as [Value[][], Value];

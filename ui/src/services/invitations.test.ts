@@ -2,8 +2,8 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import {
-	acceptProblem, countdown, createArg, defaultForm, formProblem, inviteConfig, inviteLink, inviteRows, isPublicAddr, looksLikeInvite, omittedWarning, peerArg, peerText, pendingLeft,
-	acceptArgs, closable, olderAccept, pendingNext, qrText, removable, type InviteInfo, type Pending,
+	acceptProblem, countdown, createArg, defaultForm, formProblem, groupsProblem, groupsTaken, inviteConfig, inviteLink, inviteRows, isPublicAddr, looksLikeInvite, omittedWarning, peerArg, peerText, pendingLeft,
+	acceptArgs, closable, olderAccept, pendingNext, qrText, redemptionGroups, removable, type InviteInfo, type Pending,
 } from "./invitations.ts"
 import { peerFromHex } from "./token-view.ts"
 import { createInviteService } from "./invite-service.ts"
@@ -118,6 +118,20 @@ test("invitations: list rows, open ones first", () => {
 	assert.deepEqual(rows.map(closable), [false, false, false, false])
 	const [open] = inviteRows([info({ id: "e", expires: 3000, uses: 4, redeemed: [{ peer: "hex:01", time: 10, until: 2000 }] })], 1000)
 	assert.ok(closable(open!) && !removable(open!))
+})
+
+test("invitations: the groups of a single device", () => {
+	const r = { peer: "hex:01", time: 10, until: 2000 }
+	assert.deepEqual(redemptionGroups(info({ groups: ["chat"] }), r), ["chat"], "those of the invitation")
+	assert.deepEqual(redemptionGroups(info({ groups: ["chat"] }), { ...r, groups: ["ops"] }), ["ops"], "its own, once they were changed")
+	assert.equal(groupsTaken(["chat"], ["ops", "chat"]), false)
+	assert.equal(groupsTaken(["chat", "ops"], ["ops"]), true)
+	const config = { groups: ["a", "b", "c", "d", "e"], confirm: false }
+	assert.equal(groupsProblem(["a"], config), undefined)
+	assert.equal(groupsProblem([], config), "inv.problem.noGroup")
+	assert.equal(groupsProblem(config.groups, config), "inv.problem.tooManyGroups")
+	assert.equal(groupsProblem(["x"], config), "inv.problem.groupScope")
+	assert.equal(groupsProblem(["a"], null), "inv.problem.off")
 })
 
 test("invitations: an own device only on request", () => {

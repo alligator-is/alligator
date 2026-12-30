@@ -672,6 +672,10 @@ export const de: Dict = {
 						title: "Den Service vom Laptop aus aufrufen",
 						text: "In Terminal 3: `--as laptop` ruft mit der Identität des Laptops und dem Token aus `laptop/held/`. Die Peer-ID des Services steht oben nach `from`.",
 					},
+					{
+						title: "Ändern, was ein einzelnes Gerät darf",
+						text: "`regroup` gibt dem Laptop andere Gruppen, ohne neue Einladung. Eine Einladung gibt nur Gruppen aus `invite.groups`: Trage die neue zuerst dort ein, gib ihr in `access.datalog` Rechte und starte den Service neu. Was wegfällt, gilt sofort nicht mehr, und die Einladung wird dabei geschlossen. Das neue Token holt sich der Laptop selbst.",
+					},
 					{ title: "Sie widerrufen", text: "Das Token des Laptops gilt sofort nicht mehr: Derselbe Aufruf aus Terminal 3 scheitert jetzt." },
 				],
 			},

@@ -2106,6 +2106,13 @@
                 },
                 "until": {
                   "t": "uint"
+                },
+                "groups": {
+                  "t": "array",
+                  "items": {
+                    "t": "str"
+                  },
+                  "opt": true
                 }
               }
             }
@@ -2603,6 +2610,34 @@
       },
       "result": {
         "t": "null"
+      }
+    },
+    "admin.invites.regroup": {
+      "desc": "give one peer of an invitation other groups; if one is taken away, its tokens so far are revoked and the invitation is closed",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          },
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          },
+          {
+            "t": "array",
+            "items": {
+              "t": "str"
+            },
+            "min": 1,
+            "max": 4,
+            "desc": "groups"
+          }
+        ]
+      },
+      "result": {
+        "t": "uint"
       }
     },
     "admin.invites.revoke": {

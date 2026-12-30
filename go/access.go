@@ -239,6 +239,9 @@ type Access struct {
 	// known: peers admitted without a token, as hex (own devices and inviting nodes,
 	// PLANUNG IG9); they get no rights by this.
 	known map[string]bool
+	// changed: by peer (hex) tokens of the invitations here whose groups were changed; they count as shown
+	// (PLANUNG GR1).
+	changed map[string][]TokenBundle
 }
 
 // setKnownPeers replaces the peers admitted without a token (IG9).
@@ -364,6 +367,10 @@ func startAccess(c *RPCConn) {
 	accessOpened(a, []byte(c.Peer))
 	c.counted = true
 	peer := []byte(c.Peer)
+	// its groups were changed here: with the revoked token it could not come and fetch the new one (SPEC 2)
+	for _, t := range changedTokens(a, peer) {
+		AddToken(a.Authorizer, peer, t)
+	}
 	refs := c.SC.RemoteHello.TokenRefs
 	d := admissionOf(a)
 	c.mu.Lock()

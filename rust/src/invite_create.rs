@@ -9,7 +9,7 @@ use crate::invite::{
     MAX_INVITE_CHARS, fit_invite, invite_code_hash,
 };
 use crate::invite_devices::own_devices;
-use crate::invite_records::{InviteRecord, int, save_invite_record, text_or_null};
+use crate::invite_records::{InviteRecord, int, names_value, save_invite_record, text_or_null};
 use crate::invites::{
     INVITE_EXPIRES_S, INVITE_VALID_S, MAX_INVITE_GROUPS, MAX_INVITE_LABEL, MAX_INVITE_USES, bad,
 };
@@ -162,19 +162,18 @@ pub fn invite_info(r: &InviteRecord) -> Value {
         .redeemed
         .iter()
         .map(|x| {
-            Value::Map(vec![
+            let mut e = vec![
                 (t("peer"), Value::Bytes(x.peer.clone())),
                 (t("time"), int(x.time)),
                 (t("until"), int(x.until)),
-            ])
+            ];
+            e.extend(x.groups.as_deref().map(|g| (t("groups"), names_value(g))));
+            Value::Map(e)
         })
         .collect();
     Value::Map(vec![
         (t("id"), t(&r.id())),
-        (
-            t("groups"),
-            Value::Array(r.groups.iter().map(|g| t(g)).collect()),
-        ),
+        (t("groups"), names_value(&r.groups)),
         (t("uses"), int(r.uses)),
         (t("expires"), int(r.expires)),
         (t("valid-s"), int(r.valid_s)),

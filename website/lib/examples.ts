@@ -584,6 +584,14 @@ export const EXAMPLES: Example[] = [
 			{ code: [{ terminal: 3, text: "alligator node call greeter.hello Anna --peer <peer-id> --addr 127.0.0.1:4100 --as laptop" }], output: '"Hello, Anna!"' },
 			{
 				code: [
+					{ file: "networks/dev/greeter/node.json", text: lines("{", "  …", '  "invite": { "groups": ["users", "readers"] }', "}") },
+					{ file: "networks/dev/greeter/access.datalog", text: lines("…", 'group_prefix("users", "greeter.");', 'group_right("readers", "greeter.hello");') },
+					{ terminal: 2, text: "alligator invite regroup 8dc2… <laptop-peer-id> --group readers" },
+				],
+				output: "invitation 8dc2…: <laptop-peer-id> has the groups readers now; 1 revocation entries, effective at once",
+			},
+			{
+				code: [
 					{ terminal: 2, text: lines("alligator invite revoke 8dc2…", "alligator invite ls") },
 					{ terminal: 3, text: "alligator node call greeter.hello Anna --peer <peer-id> --addr 127.0.0.1:4100 --as laptop" },
 				],

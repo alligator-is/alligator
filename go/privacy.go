@@ -501,7 +501,7 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	}
 	// then the redemptions, so the revocations of their tokens count below
 	n.mu.Lock()
-	invites, _, err := forgetInviteRedemptions(n, peer, false)
+	invites, _, err := forgetInviteRedemptions(n, peer, false, nil)
 	n.mu.Unlock()
 	if err != nil {
 		return nil, err

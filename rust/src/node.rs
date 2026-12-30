@@ -77,6 +77,8 @@ pub struct NodeSetup {
     pub invite_hook: Option<crate::rpc::InviteHook>,
     /// Records in `invites/` change under this lock (redeeming, revoking, deleting).
     pub invite_lock: Arc<Mutex<()>>,
+    /// One renewal of the own tokens at a time (`renew_held`).
+    pub(crate) renewing: Arc<tokio::sync::Mutex<()>>,
     /// Redemptions waiting for confirmation (EL14); the hook and the admin API share them.
     pub invite_waiting: Arc<crate::invites::InviteWaiting>,
     /// Brake of `$invite` (EL11); a running node removes from it what is over (13.3).
@@ -465,6 +467,7 @@ pub fn node_from_config_with(
         key_todo: Arc::new(Mutex::new(load_key_todo(&dir).map_err(|e| e.to_string())?)),
         key_hooks: Arc::default(),
         invite_lock: Arc::new(Mutex::new(())),
+        renewing: Arc::default(),
         invite_waiting: Arc::default(),
         invite_brake: Arc::default(),
         invite: c.invite.clone(),
@@ -547,7 +550,9 @@ pub fn node_from_config_with(
     if setup.invite.is_some() && setup.invite_root.is_some() {
         setup.invite_hook = Some(crate::invites::create_invite_hook(&setup));
     }
-    crate::invites::refresh_known_peers(&crate::invites::invite_shared(&setup));
+    let invites = crate::invites::invite_shared(&setup);
+    crate::invites::refresh_known_peers(&invites);
+    crate::invites::refresh_changed(&invites);
     Ok(setup)
 }
 

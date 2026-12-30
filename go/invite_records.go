@@ -26,6 +26,17 @@ type InviteRedemption struct {
 	Time   uint64
 	Until  uint64
 	Tokens []TokenBundle
+	// Groups are its own, once they were changed (admin.invites.regroup, PLANUNG GR1); nil = those of the
+	// invitation.
+	Groups []string
+}
+
+// redemptionGroups are the groups of a redemption: its own, or those of the invitation.
+func redemptionGroups(r InviteRecord, d InviteRedemption) []string {
+	if d.Groups != nil {
+		return d.Groups
+	}
+	return r.Groups
 }
 
 // InviteRecord is the record of an invitation in invites/<id> (PLANUNG IA2). Never the code,
@@ -62,13 +73,9 @@ func textOrNil(s *string) any {
 }
 
 // EncodeInviteRecord: CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere,
-// created, label / null, net / null, [* [peer, time, 0, until, [* [token, ? seal]]]], ? via].
+// created, label / null, net / null, [* [peer, time, 0, until, [* [token, ? seal]], ? groups]], ? via].
 // The 0 keeps the place of a field that is no longer used.
 func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
-	groups := make([]any, len(r.Groups))
-	for i, g := range r.Groups {
-		groups[i] = g
-	}
 	red := []any{}
 	for _, x := range r.Redeemed {
 		toks := []any{}
@@ -79,9 +86,13 @@ func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
 			}
 			toks = append(toks, e)
 		}
-		red = append(red, []any{x.Peer, x.Time, uint64(0), x.Until, toks})
+		e := []any{x.Peer, x.Time, uint64(0), x.Until, toks}
+		if x.Groups != nil {
+			e = append(e, namesValue(x.Groups))
+		}
+		red = append(red, e)
 	}
-	out := []any{r.CodeHash, groups, r.Uses, r.Expires, r.ValidS, r.Flags, r.Anywhere, r.Created, textOrNil(r.Label), textOrNil(r.Net), red}
+	out := []any{r.CodeHash, namesValue(r.Groups), r.Uses, r.Expires, r.ValidS, r.Flags, r.Anywhere, r.Created, textOrNil(r.Label), textOrNil(r.Net), red}
 	if r.Via != nil {
 		via := make([]any, len(r.Via))
 		for i, p := range r.Via {
@@ -90,6 +101,32 @@ func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
 		out = append(out, via)
 	}
 	return EncodeValue(out)
+}
+
+// namesValue is a list of names as a value.
+func namesValue(names []string) []any {
+	out := make([]any, len(names))
+	for i, x := range names {
+		out[i] = x
+	}
+	return out
+}
+
+// groupNames reads 1 to 4 group names.
+func groupNames(v any) ([]string, bool) {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 || len(list) > MaxInviteGroups {
+		return nil, false
+	}
+	var out []string
+	for _, x := range list {
+		s, ok := x.(string)
+		if !ok || s == "" || !namePattern.MatchString(s) {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
 }
 
 // ErrInviteRecord reports an invalid record file.
@@ -113,7 +150,7 @@ func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 	r := InviteRecord{}
 	var ok1, ok2, ok3, ok4, ok5, ok6, ok7 bool
 	r.CodeHash, ok1 = a[0].([]byte)
-	groups, ok2 := a[1].([]any)
+	r.Groups, ok2 = groupNames(a[1])
 	r.Uses, ok3 = a[2].(uint64)
 	r.Expires, ok4 = a[3].(uint64)
 	r.ValidS, ok5 = a[4].(uint64)
@@ -121,17 +158,10 @@ func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 	r.Anywhere, ok7 = a[6].(bool)
 	created, ok8 := a[7].(uint64)
 	red, ok9 := a[10].([]any)
-	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 || !ok9 || len(r.CodeHash) != 32 || len(groups) == 0 || len(groups) > MaxInviteGroups {
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 || !ok9 || len(r.CodeHash) != 32 {
 		return InviteRecord{}, ErrInviteRecord
 	}
 	r.Created = created
-	for _, g := range groups {
-		s, ok := g.(string)
-		if !ok || s == "" || !namePattern.MatchString(s) {
-			return InviteRecord{}, ErrInviteRecord
-		}
-		r.Groups = append(r.Groups, s)
-	}
 	opt := func(x any) (*string, bool) {
 		if x == nil {
 			return nil, true
@@ -147,7 +177,7 @@ func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 	}
 	for _, x := range red {
 		e, ok := x.([]any)
-		if !ok || len(e) != 5 {
+		if !ok || len(e) != 5 && len(e) != 6 {
 			return InviteRecord{}, ErrInviteRecord
 		}
 		peer, ok1 := e[0].([]byte)
@@ -162,6 +192,11 @@ func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 			return InviteRecord{}, ErrInviteRecord
 		}
 		rd := InviteRedemption{Peer: peer, Time: tm, Until: until}
+		if len(e) == 6 {
+			if rd.Groups, ok = groupNames(e[5]); !ok {
+				return InviteRecord{}, ErrInviteRecord
+			}
+		}
 		for _, t := range toks {
 			te, ok := t.([]any)
 			if !ok || len(te) < 1 || len(te) > 2 {

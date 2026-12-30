@@ -253,7 +253,7 @@ const PRIVACY_EXPORT = struct({
 	"log-total": UINT,
 	connections: listOf({ t: "map" }),
 	keys: listOf(BYTES),
-	invites: listOf(struct({ id: STR, label: orNull(STR), time: UINT, until: UINT })),
+	invites: listOf(struct({ id: STR, label: orNull(STR), time: UINT, until: UINT, groups: { t: "array", items: STR, opt: true } })),
 	devices: listOf(struct({ root: BYTES, lost: { t: "bool" } })),
 	reports: listOf(struct({ to: BYTES, about: BYTES, kind: { t: "enum", enum: ["revoke", "lost", "gone"] } })),
 	from: listOf(struct({ ref: BYTES, peer: BYTES, time: UINT, devices: listOf(BYTES), lost: listOf(BYTES), key: { t: "bool" }, inviter: { ...(BYTES as object), opt: true } as Value, back: { ...(STR as object), opt: true } as Value })),
@@ -308,6 +308,11 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	},
 	"admin.invites.remove": { desc: "remove an open invitation", args: tuple(strS("id")), result: NULL },
 	"admin.invites.close": { desc: "close an invitation: nobody redeems it any more, the tokens stay valid", args: tuple(strS("id")), result: NULL },
+	"admin.invites.regroup": {
+		desc: "give one peer of an invitation other groups; if one is taken away, its tokens so far are revoked and the invitation is closed",
+		args: tuple(strS("id"), bytesS("peer-id"), { t: "array", items: { t: "str" }, min: 1, max: MAX_INVITE_GROUPS, desc: "groups" }),
+		result: { t: "uint" },
+	},
 	"admin.invites.revoke": { desc: "revoke the tokens of an invitation, of all or one peer, and close it", args: tuple(strS("id"), bytesS("peer-id", true)), result: { t: "uint" } },
 	"admin.invites.accept": {
 		desc: "redeem an invitation of another node; the token goes to held/",

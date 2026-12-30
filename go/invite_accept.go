@@ -66,11 +66,11 @@ func backToken(n *NodeSetup, a PeerID, groups []string, now time.Time, device bo
 		flags |= InviteDevice
 	}
 	for _, r := range LoadInviteRecords(dir) {
-		if r.Flags != flags || r.Uses != 0 || !slices.Equal(r.Groups, groups) {
+		if r.Flags != flags || r.Uses != 0 {
 			continue
 		}
 		for _, x := range r.Redeemed {
-			if bytes.Equal(x.Peer, []byte(a)) && x.Until > nowS && len(x.Tokens) > 0 {
+			if bytes.Equal(x.Peer, []byte(a)) && x.Until > nowS && len(x.Tokens) > 0 && slices.Equal(redemptionGroups(r, x), groups) {
 				return r, false, nil
 			}
 		}

@@ -742,6 +742,7 @@ func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	}
 	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
 	go SyncInvites(context.Background(), n.Setup, n.Admin.Conns())
+	tellChanged(n.Setup, []*RPCConn{conn})
 }
 
 // CloseNode stops listening and closes all open connections: running calls of the application

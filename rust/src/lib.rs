@@ -79,6 +79,7 @@ mod invite_create;
 mod invite_devices;
 mod invite_records;
 mod invite_redeem;
+mod invite_regroup;
 mod invite_renew;
 mod invite_via;
 pub mod invites;

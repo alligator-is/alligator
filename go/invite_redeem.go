@@ -417,11 +417,9 @@ func keepBack(n *NodeSetup, b *InviteBack, id string, peer PeerID, nowS uint64) 
 // invitation is closed: who was revoked still knows the code, and a new peer ID costs nothing
 // (PLANUNG IW4). Returns the number of entries. Under n.mu.
 func revokeRedemptions(n *NodeSetup, r *InviteRecord, which func(InviteRedemption) bool) (int, error) {
-	root, store := n.InviteRoot, n.RPC.Revocations
-	if root == nil || store == nil {
+	if n.InviteRoot == nil || n.RPC.Revocations == nil {
 		return 0, nil
 	}
-	_, seq, _ := RevocationsSince(store, root.ID, 0)
 	count := 0
 	if slices.ContainsFunc(r.Redeemed, which) {
 		r.Uses = 0
@@ -432,26 +430,44 @@ func revokeRedemptions(n *NodeSetup, r *InviteRecord, which func(InviteRedemptio
 			keep = append(keep, x)
 			continue
 		}
-		for _, t := range x.Tokens {
-			ids, err := TokenRevocationIDs(t.Token)
-			if err != nil || len(ids) == 0 {
-				continue
-			}
-			seq++
-			entry, err := SignRevocation(root, seq, ids[0], x.Until)
-			if err != nil {
-				return count, err
-			}
-			if res, rev := AddRevocation(store, entry, time.Now()); res == "ok" {
-				RevokeBy(n.Authorizer, revokedBy([]Revocation{rev}))
-			}
-			count++
+		k, err := revokeTokens(n, x.Tokens, x.Until, time.Now())
+		count += k
+		if err != nil {
+			return count, err
 		}
 	}
 	if len(keep) < len(r.Redeemed) {
 		r.Uses = 0
 	}
 	r.Redeemed = keep
+	return count, nil
+}
+
+// revokeTokens revokes these tokens of the invitation root at once, those that are not revoked yet: one entry
+// each (seq after the highest of the root, until as given). Returns the number of entries. Under n.mu.
+func revokeTokens(n *NodeSetup, tokens []TokenBundle, until uint64, now time.Time) (int, error) {
+	root, store := n.InviteRoot, n.RPC.Revocations
+	if root == nil || store == nil || len(tokens) == 0 {
+		return 0, nil
+	}
+	known := RevokedIDs(store)
+	_, seq, _ := RevocationsSince(store, root.ID, 0)
+	count := 0
+	for _, t := range tokens {
+		ids, err := TokenRevocationIDs(t.Token)
+		if err != nil || len(ids) == 0 || hasID(known, ids[0]) {
+			continue
+		}
+		seq++
+		entry, err := SignRevocation(root, seq, ids[0], until)
+		if err != nil {
+			return count, err
+		}
+		if res, rev := AddRevocation(store, entry, now); res == "ok" {
+			RevokeBy(n.Authorizer, revokedBy([]Revocation{rev}))
+		}
+		count++
+	}
 	return count, nil
 }
 
@@ -468,13 +484,17 @@ func storeInviteRecord(dir string, r InviteRecord, now time.Time) error {
 }
 
 // inviteRedemptionsOf: the peer's redemptions for admin.privacy.export (EL19):
-// {id, label, time, until}.
+// {id, label, time, until, ? groups}.
 func inviteRedemptionsOf(dir string, peer []byte) []any {
 	out := []any{}
 	for _, r := range LoadInviteRecords(dir) {
 		for _, x := range r.Redeemed {
 			if bytes.Equal(x.Peer, peer) {
-				out = append(out, map[string]any{"id": r.ID(), "label": textOrNil(r.Label), "time": x.Time, "until": x.Until})
+				e := map[string]any{"id": r.ID(), "label": textOrNil(r.Label), "time": x.Time, "until": x.Until}
+				if x.Groups != nil {
+					e["groups"] = namesValue(x.Groups)
+				}
+				out = append(out, e)
 			}
 		}
 	}
@@ -483,15 +503,24 @@ func inviteRedemptionsOf(dir string, peer []byte) []any {
 
 // forgetInviteRedemptions: deletion for admin.privacy.delete (EL19); the peer's redemptions
 // leave the records, their tokens are revoked first; with via also all that were renewed for this
-// own device (EL24). Returns the number of redemptions and of revocations. Under n.mu.
-func forgetInviteRedemptions(n *NodeSetup, peer []byte, via bool) (found, revoked int, err error) {
+// own device (EL24), and with of only those renewed for that one (PLANUNG GR1). Returns the number of
+// redemptions and of revocations. Under n.mu.
+func forgetInviteRedemptions(n *NodeSetup, peer []byte, via bool, of []byte) (found, revoked int, err error) {
 	dir := filepath.Dir(n.Path)
+	defer func() {
+		if found > 0 {
+			refreshChanged(n)
+		}
+	}()
 	for _, r := range LoadInviteRecords(dir) {
+		if of != nil && !renewedFor(r, of) {
+			continue
+		}
 		all := via && renewedFor(r, peer)
-		of := func(x InviteRedemption) bool { return all || bytes.Equal(x.Peer, peer) }
+		its := func(x InviteRedemption) bool { return all || bytes.Equal(x.Peer, peer) }
 		k := 0
 		for _, x := range r.Redeemed {
-			if of(x) {
+			if its(x) {
 				k++
 			}
 		}
@@ -499,7 +528,7 @@ func forgetInviteRedemptions(n *NodeSetup, peer []byte, via bool) (found, revoke
 			continue
 		}
 		found += k
-		count, err := revokeRedemptions(n, &r, of)
+		count, err := revokeRedemptions(n, &r, its)
 		revoked += count
 		if err != nil {
 			return found, revoked, err

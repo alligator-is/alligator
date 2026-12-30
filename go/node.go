@@ -61,6 +61,8 @@ type NodeSetup struct {
 	OnAccepted func(conn *RPCConn)
 	// waiting: redemptions waiting for confirmation (EL14); hook and admin API share them.
 	waiting *inviteWaiting
+	// renewing: one renewal of the own tokens at a time (renewHeld).
+	renewing sync.Mutex
 	// brake of $invite (EL11); a running node removes from it what is over (13.3)
 	brake *inviteBrake
 
@@ -486,6 +488,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		setup.RPC.Invite = NewInviteHook(setup, time.Now)
 	}
 	refreshKnownPeers(setup)
+	refreshChanged(setup)
 	return setup, nil
 }
 

@@ -63,6 +63,7 @@ async fn a_report_about_a_device_counts_only_for_who_invited() {
             time: now_s(),
             until: now_s() + DAY_S,
             tokens: vec![(t.token.clone(), t.seal.clone())],
+            groups: None,
         });
         save_invite_record(&b.dir.0, &rec).unwrap();
         b.show(who, &t);

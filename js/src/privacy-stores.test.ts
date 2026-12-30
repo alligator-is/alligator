@@ -212,6 +212,7 @@ const STORES: Record<string, string> = {
 	"access.entries": "tokens",
 	"access.conns": CONN,
 	"access.known": "from invites/devices and held/<ref>.from: devices, from",
+	"access.changed": "from invites/<id>: invites",
 	"addrrecord.entries": "records",
 	"authorizer.revoked": "revocations",
 	"authorizer.peers": "the presented ones of tokens, until the connection ends",

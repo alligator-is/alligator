@@ -2,7 +2,7 @@
  * admin.invites.* (EL21): the admin methods of the invitations at the inviting node A.
  */
 
-import { readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type AdminState, ADMIN_DESCRIBE, type Feed, follow, push } from "./admin.ts";
 import { equalBytes } from "./bytes.ts";
@@ -16,19 +16,20 @@ import type { NodeSetup } from "./node.ts";
 import { activeKey } from "./node-keys.ts";
 import { callError, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR } from "./invites.ts";
-import { bad, isName, type InviteRecord, inviteRecordId, decodeInviteRecord, INVITE_ID, loadInviteRecords, inviteRecordDone } from "./invite-records.ts";
+import { bad, isName, type InviteRecord, inviteRecordId, INVITE_ID, recordArg, loadInviteRecords, inviteRecordDone } from "./invite-records.ts";
 import { type InviteCreate, createInvite, inviteInfo, inviteCandidates } from "./invite-create.ts";
 import { revokeRedemptions, storeInviteRecord } from "./invite-redeem.ts";
 import { type InvitePending, inviteLocked, invitePendingValue, confirmInvite } from "./invite-confirm.ts";
 import { type InviteAcceptor, acceptInviteWith } from "./invite-accept.ts";
 import { inviteRenewMethod } from "./invite-renew.ts";
-import { tellRevoked, syncInvites, inviteDeviceMethods, adminDeviceMethods } from "./invite-devices.ts";
+import { inviteChangedMethod, refreshChanged, regroupArg, regroupRedemption, tellChanged } from "./invite-regroup.ts";
+import { DEVICE_OP_RENEWED, tellRevoked, syncInvites, inviteDeviceMethods, adminDeviceMethods } from "./invite-devices.ts";
 
 // ---------------------------------------------------------------------------
 // Admin API (EL21)
 
 /** IDs of admin.invites.* (PLANUNG EL21). */
-export const ADMIN_INVITE_IDS = { renew: 66, ls: 67, create: 68, remove: 69, revoke: 70, pending: 71, confirm: 72, accept: 73, root: 74, devicesRevoke: 75, devicesLost: 76, inviteGone: 77, lost: 78, devices: 79, close: 80 };
+export const ADMIN_INVITE_IDS = { renew: 66, ls: 67, create: 68, remove: 69, revoke: 70, pending: 71, confirm: 72, accept: 73, root: 74, devicesRevoke: 75, devicesLost: 76, inviteGone: 77, lost: 78, devices: 79, close: 80, regroup: 97, changed: 98 };
 
 function inviteCreateArg(v: Value | undefined): InviteCreate {
 	if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array) throw bad("argument must be a map");
@@ -85,24 +86,18 @@ function inviteCreateArg(v: Value | undefined): InviteCreate {
 	return c;
 }
 
-/** Reads the record `invites/<id>` for an admin method: 400 for a bad ID, 404 if missing. */
-function recordArg(dir: string, id: Value | undefined): InviteRecord | undefined {
-	if (typeof id !== "string" || !INVITE_ID.test(id)) throw bad("id must be 16 lowercase hex characters");
-	let b: Uint8Array;
+/** A peer ID as an argument of an admin method. */
+function peerIdArg(v: Value | undefined): PeerId {
+	if (!(v instanceof Uint8Array)) throw bad("peer-id must be bstr");
 	try {
-		b = new Uint8Array(readFileSync(join(dir, INVITE_DIR, id)));
+		return parsePeerId(v);
 	} catch {
-		throw callError(CODE.notFound, "unknown invitation");
-	}
-	try {
-		return decodeInviteRecord(b);
-	} catch {
-		return undefined;
+		throw bad("not a valid peer ID");
 	}
 }
 
 /**
- * admin.invites.ls, .create, .remove, .revoke, .pending, .confirm, .accept and .root of a
+ * admin.invites.ls, .create, .remove, .close, .revoke, .regroup, .pending, .confirm, .accept and .root of a
  * node from node.json, with invite also node.invite.renew (EL17). `dial` is the node's own
  * dialing (D4) for .accept; without it .accept gives 503.
  */
@@ -157,16 +152,7 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 		),
 		method("admin.invites.revoke", ids.revoke, [1, 2], "[id, ? peer-id]", async (a) => {
 			recordArg(dir, a[0]);
-			let peer: Uint8Array | undefined;
-			if (a.length > 1) {
-				if (!(a[1] instanceof Uint8Array)) throw bad("peer-id must be bstr");
-				try {
-					parsePeerId(a[1]);
-				} catch {
-					throw bad("not a valid peer ID");
-				}
-				peer = a[1];
-			}
+			const peer = a.length > 1 ? peerIdArg(a[1]) : undefined;
 			const [count, peers] = await inviteLocked(n.inviteWaiting, a[0] as string, async (): Promise<[number, PeerId[]]> => {
 				const r = recordArg(dir, a[0]);
 				if (!r) throw bad("invalid invite record");
@@ -178,10 +164,23 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 				storeInviteRecord(dir, r, nowS());
 				return [k, who];
 			});
+			refreshChanged(n);
 			// the other own devices revoke them too (EL24)
 			await tellRevoked(n, peers);
 			await syncInvites(n, s.conns.keys());
 			return count;
+		}),
+		method("admin.invites.regroup", ids.regroup, 3, "[id, peer-id, [1*4 group]]", async (a) => {
+			recordArg(dir, a[0]);
+			const peer = peerIdArg(a[1]);
+			const done = await regroupRedemption(n, a[0] as string, peer, regroupArg(n, a[2]), s.conns.keys(), nowS());
+			if (done.changed) tellChanged(n, [...s.conns.keys()].filter((c) => c.peer && equalBytes(c.peer, peer)));
+			if (done.taken) {
+				// what the other own devices renewed for it still has the old groups
+				await tellRevoked(n, [peer], DEVICE_OP_RENEWED);
+				await syncInvites(n, s.conns.keys());
+			}
+			return done.count;
 		}),
 		method("admin.invites.accept", ids.accept, [1, 4], "[invite-text, ? back-groups / null, ? device, ? follow]", async (a) => {
 			const [text, groups, device, follow] = a;
@@ -231,6 +230,7 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 		}),
 		// node.invite.renew only on nodes with invite (EL17)
 		...(n.invite && n.inviteRoot ? [inviteRenewMethod(n, ids.renew)] : []),
+		inviteChangedMethod(n, ids.changed, () => s.conns.keys()),
 		...inviteDeviceMethods(n, ids),
 		...adminDeviceMethods(n, s, ids),
 	];

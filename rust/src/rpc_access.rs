@@ -131,6 +131,10 @@ pub(crate) fn start_access(c: &RpcConn) {
         return;
     };
     access_opened(a, &peer.0);
+    // its groups were changed here: with the revoked token it could not come and fetch the new one (SPEC 2)
+    for b in crate::invites::changed_tokens(a, &peer.0) {
+        add_token(&mut a.authorizer.lock().unwrap(), &peer.0, &b);
+    }
     let refs = c
         .remote_hello
         .as_ref()

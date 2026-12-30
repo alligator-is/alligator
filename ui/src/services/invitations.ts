@@ -46,12 +46,18 @@ export function defaultForm(config: InviteConfig, device = false): InviteForm {
 	}
 }
 
+/** Why these groups can't be given (a text key), or undefined: 1 to 4 from `invite.groups` of the node. */
+export function groupsProblem(groups: string[], config: InviteConfig): string | undefined {
+	if (!config) return "inv.problem.off"
+	if (groups.length === 0) return "inv.problem.noGroup"
+	if (groups.length > 4) return "inv.problem.tooManyGroups"
+	return groups.some((g) => !config.groups.includes(g)) ? "inv.problem.groupScope" : undefined
+}
+
 /** Why the form can't be sent yet (a text key), or undefined. */
 export function formProblem(form: InviteForm, config: InviteConfig): string | undefined {
-	if (!config) return "inv.problem.off"
-	if (form.groups.length === 0) return "inv.problem.noGroup"
-	if (form.groups.length > 4) return "inv.problem.tooManyGroups"
-	if (form.groups.some((g) => !config.groups.includes(g))) return "inv.problem.groupScope"
+	const groups = groupsProblem(form.groups, config)
+	if (groups) return groups
 	if (!Number.isInteger(form.uses) || form.uses < 1 || form.uses > USES_MAX) return "inv.problem.usesRange"
 	if (new TextEncoder().encode(form.label).length > 64) return "inv.problem.labelLong"
 	return undefined
@@ -106,7 +112,11 @@ export function countdown(ms: number): string {
 }
 
 /** One redemption in `admin.invites.ls` (the Rust part gives bytes under `peer` as peer ID text). */
-export type Redemption = { peer: string, time: number, until: number }
+export type Redemption = {
+	peer: string, time: number, until: number
+	/** Its own groups, once they were changed (`admin.invites.regroup`, since SPEC 0.211). */
+	groups?: string[]
+}
 /** One invitation of `admin.invites.ls` (`invite-info`, SPEC Anhang C). */
 export type InviteInfo = {
 	id: string, groups: string[], uses: number, expires: number, "valid-s": number, flags: number, anywhere: boolean,
@@ -149,6 +159,16 @@ export function removable(row: InviteRow): boolean {
 /** Whether `admin.invites.close` makes sense: others could still redeem it, and somebody already has (else delete it). */
 export function closable(row: InviteRow): boolean {
 	return row.state === "open" && row.active.length > 0
+}
+
+/** The groups of a redemption: its own, or those of the invitation. */
+export function redemptionGroups(info: InviteInfo, r: Redemption): string[] {
+	return r.groups ?? info.groups
+}
+
+/** Whether a group is taken away: then the node revokes the tokens so far and closes the invitation (SPEC 2). */
+export function groupsTaken(before: string[], after: string[]): boolean {
+	return before.some((g) => !after.includes(g))
 }
 
 /** Arguments of `admin.invites.accept` (SPEC 11.1); a node before SPEC 0.162 knows only the first two. */

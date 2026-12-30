@@ -37,6 +37,7 @@ func TestInviteRecordVectors(t *testing.T) {
 					Token string `json:"token"`
 					Seal  string `json:"seal"`
 				} `json:"tokens"`
+				Groups []string `json:"groups"`
 			} `json:"redeemed"`
 			Via    []string `json:"via"`
 			Record string   `json:"record"`
@@ -59,7 +60,7 @@ func TestInviteRecordVectors(t *testing.T) {
 		r := InviteRecord{CodeHash: unhexT(t, x.CodeHash), Groups: x.Groups, Uses: x.Uses, Expires: x.Expires, ValidS: x.ValidS, Flags: x.Flags,
 			Anywhere: x.Anywhere, Created: x.Created, Label: x.Label, Net: x.Net}
 		for _, d := range x.Redeemed {
-			rd := InviteRedemption{Peer: unhexT(t, d.Peer), Time: d.Time, Until: d.Until}
+			rd := InviteRedemption{Peer: unhexT(t, d.Peer), Time: d.Time, Until: d.Until, Groups: d.Groups}
 			for _, tk := range d.Tokens {
 				rd.Tokens = append(rd.Tokens, TokenBundle{Token: unhexT(t, tk.Token), Seal: unhexOrNil(t, tk.Seal)})
 			}
@@ -77,6 +78,9 @@ func TestInviteRecordVectors(t *testing.T) {
 			t.Fatalf("%s: %v", x.Name, err)
 		}
 		wantEqual(t, x.Name+": via", back.Via, r.Via)
+		for i, d := range r.Redeemed {
+			wantEqual(t, x.Name+": own groups", back.Redeemed[i].Groups, d.Groups)
+		}
 		again, _ := EncodeInviteRecord(back)
 		if !bytes.Equal(again, b) {
 			t.Fatalf("%s: read back differs", x.Name)

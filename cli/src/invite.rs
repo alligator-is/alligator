@@ -163,6 +163,11 @@ fn invite_error(m: &str, e: CallError) -> Fail {
         (CODE_NOT_FOUND, "peer did not redeem this invitation") => {
             fail("inviteNotRedeemedBy", p!())
         }
+        (CODE_NOT_FOUND, "peer has no running redemption") => fail("inviteNoneRunning", p!()),
+        (CODE_BAD_REQUEST, "an own device has all groups") => fail("inviteDeviceGroups", p!()),
+        (CODE_BAD_REQUEST, "renewed for another device: change it there") => {
+            fail("inviteRegroupThere", p!())
+        }
         (CODE_NOT_FOUND, "no waiting redemption") => fail("inviteNotWaiting", p!()),
         (CODE_NOT_FOUND, "unknown device") => fail("deviceUnknown", p!()),
         (CODE_NOT_FOUND, _) if m == "$invite" || m == "admin.invites.accept" => fail(
@@ -313,7 +318,7 @@ fn create(a: &Args, io: &mut Io) -> R<()> {
     })
 }
 
-// ---------------------------------------------------------------------------- ls, remove, close, revoke, root, devices
+// ---------------------------------------------------------------------------- ls, remove, close, revoke, regroup, root, devices
 
 fn flag_names(flags: i64) -> String {
     let names: Vec<String> = [
@@ -355,13 +360,19 @@ fn ls(a: &Args, io: &mut Io) -> R<()> {
             ));
             if let Some(Value::Array(red)) = get(v, "redeemed") {
                 for x in red {
+                    // its own groups, once they were changed (SPEC 2)
+                    let key = match get(x, "groups") {
+                        Some(_) => "inviteRegroupedLine",
+                        None => "inviteRedeemedLine",
+                    };
                     io.out(&msg(
                         io.lang,
-                        "inviteRedeemedLine",
+                        key,
                         &p!(
                             "peer" => peer_text(&bytes_of(get(x, "peer"))),
                             "time" => iso_s(int_of(get(x, "time")) * 1000),
-                            "until" => iso_s(int_of(get(x, "until")) * 1000)
+                            "until" => iso_s(int_of(get(x, "until")) * 1000),
+                            "groups" => list_or_dash(&texts_of(get(x, "groups")))
                         ),
                     ));
                 }
@@ -413,6 +424,27 @@ fn revoke(a: &Args, io: &mut Io) -> R<()> {
     with_target(tgt, &rest, io, async |c, _, io| {
         let n = int_of(Some(&call(c, "admin.invites.revoke", args).await?));
         io.err(&msg(io.lang, "inviteRevoked", &p!("id" => id, "n" => n)));
+        Ok(())
+    })
+}
+
+/// Other groups for one peer of an invitation (SPEC 2, PLANUNG GR1).
+fn regroup(a: &Args, io: &mut Io) -> R<()> {
+    let [id, peer] = a.positional.as_slice() else {
+        return Err(fail("usageInvite", p!()));
+    };
+    let groups = many(a, "group");
+    if groups.is_empty() {
+        return Err(fail("inviteGroupMissing", p!()));
+    }
+    let peer = peer_arg(peer, io)?.id;
+    let names = groups.iter().map(|g| t(g)).collect();
+    let args = vec![t(id), Value::Bytes(peer.0.clone()), Value::Array(names)];
+    let tgt = invite_target(a, io, None)?;
+    with_target(tgt, a, io, async |c, _, io| {
+        let n = int_of(Some(&call(c, "admin.invites.regroup", args).await?));
+        let parts = p!("id" => id, "peer" => peer_text(&peer.0), "groups" => list_or_dash(&groups), "n" => n);
+        io.err(&msg(io.lang, "inviteRegrouped", &parts));
         Ok(())
     })
 }
@@ -1012,6 +1044,7 @@ pub fn invite_command(name: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
         "remove" => remove,
         "close" => close,
         "revoke" => revoke,
+        "regroup" => regroup,
         "confirm" => confirm,
         "root" => root,
         "devices" => devices,
@@ -1161,5 +1194,11 @@ mod tests {
         assert!(none.contains("without --device"));
         assert!(e(400, "args[0].uses: 1 for an own device").contains("only once"));
         assert!(e(400, "invalid invite record").contains("cannot be read"));
+        // of admin.invites.regroup
+        assert!(e(404, "peer has no running redemption").contains("invite ls"));
+        assert!(e(400, "an own device has all groups").contains("own device"));
+        let there = e(400, "renewed for another device: change it there");
+        assert!(there.contains("the node that invited"), "{there}");
+        assert!(e(400, "args[2][1]: scope").contains("args[2][1]"));
     }
 }

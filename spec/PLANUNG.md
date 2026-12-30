@@ -35,7 +35,7 @@ Methoden in der DHT (DQ6), beide im Archiv. Für die Rechte an Partner (DK) hei�
 **Reihenfolge (Entscheidung des Nutzers, 2026-12-28):** zuerst OF2 und OF8 (`if-addrs` in Rust ist erlaubt). Danach die Rechte an Partner
 (DK), dann OF5 (vor Ablauf eines Tokens warnen, „Verlängern“), GR1 (Gruppen eines Peers ändern), OF3 (Rechte in der App einfacher zeigen) und
 MV1 (Methoden umbenennen). Bei OF3 und OF5 zuerst nachsehen, was die App schon löst. OF2, OF8 und DK sind fertig, ebenso die eigenen
-Durchsichten vom 2026-12-29 (DK33 bis DK44, RE9 bis RE12, RL, QU6; im Archiv) und OF5 (2026-12-30). Als Nächstes kommt GR1.
+Durchsichten vom 2026-12-29 (DK33 bis DK44, RE9 bis RE12, RL, QU6; im Archiv), OF5 und GR1 (beide 2026-12-30). Als Nächstes kommt OF3.
 
 | Kennung | Archiv | Punkt |
 |---|---|---|
@@ -191,47 +191,6 @@ Aufrufer finden die ID über das Manifest, Tokens nennen Namen (`right`, `right_
 
 Gilt auch für die eigenen `admin.*`/`node.*`-Methoden (die Präfixe bleiben, siehe
 Entscheidung 2026-12-21; es geht nur um die Namen dahinter).
-
-### GR1 Gruppen eines einzelnen Peers ändern, ohne Handarbeit (offen, 2026-12-22)
-
-**Befund:** Was eine Gruppe darf, ändert `admin.groups.set` sofort für alle Mitglieder,
-ohne neue Tokens. Wer aber in welcher Gruppe ist, steht im Token. Einen einzelnen Peer
-aus einer Gruppe nehmen oder ihm eine dazugeben heißt heute: Token widerrufen
-(`admin.invites.revoke` bzw. `admin.revocations.put`) und ein neues ausstellen und
-übergeben. `node.invite.renew` gibt immer dieselben Gruppen wie bisher.
-
-**Vorschlag:** `admin.invites.regroup [id, peer-id, [* name]]` ändert die Gruppen einer
-Einlösung im Datensatz und widerruft das laufende Token sofort. Der Peer bekommt beim
-nächsten `node.invite.renew` (auch wenn noch nicht fällig, weil sein Token widerrufen
-ist) ein Token mit den neuen Gruppen; bis dahin ist er ohne diese Rechte. Optional
-meldet A dem Peer über eine offene Verbindung, dass er erneuern soll. Für Tokens ohne
-Einladung bleibt es beim Widerrufen und neu Ausstellen.
-
-**Ergänzung GR1: Einzelrechte je Peer am Knoten (`peer_right`, Vorschlag 2026-12-22).**
-Heute braucht ein dauerhaftes, änderbares Einzelrecht eine „persönliche Gruppe“
-(`group("person-anna")` im Token, Rechte in `access.datalog`). Das funktioniert ohne
-Änderung, ist aber ein Kunstgriff (Gruppe mit einem Mitglied). Vorschlag:
-
-- `access.datalog` erlaubt zusätzlich `peer_right(hex:<peer-id>, "m");` und
-  `peer_prefix(hex:<peer-id>, "p");` (Grammatik 8.4 um `hex:`-Wert erweitern; Peer-ID
-  34 bzw. 68 Byte).
-- Neue Policies in 8.5, nach den Gruppen:
-  `allow if peer($p), holder($p), method($m), peer_right($p, $m);` und
-  `allow if peer($p), holder($p), method($m), peer_prefix($p, $x), $m.starts_with($x);`
-  Sie greifen nur zusammen mit einem gültigen Token des Peers (`holder($p)` aus dem
-  Authority-Block): Ablauf, Widerruf und PQ-Siegel bleiben die Grundlage, die Regel
-  „Rechte nur über Tokens“ (8.1) gilt weiter. Es ist keine Liste von Freunden: Ohne Token
-  bewirkt ein Eintrag nichts.
-- Nie für `admin.roots.*` und `admin.config.set` (Übernahme-Schutz, 11.1), wie Gruppen.
-  Für Roots mit Bereich (ZB1) zählen `peer_*` wie Gruppenrechte nicht für `admin.*`.
-- Admin-API: `admin.peers.rights [peer-id]`, `admin.peers.grant [peer-id, [* methode],
-  [* präfix]]` (ersetzt die Einträge des Peers ganz), `admin.peers.revoke [peer-id]`;
-  IDs nach dem Zusammenführen vergeben. Die App zeigt sie als „Einzelrechte“ bei der
-  Person, nicht als Gruppe.
-- Grenzen: zählt mit den Gruppen-Facts gegen die 10 000 Facts von `access.datalog`.
-- Vektoren: `vectors/authorizer.json` (Recht greift nur mit gültigem Token, nicht nach
-  Widerruf, nicht für fremde Peer-ID, nie für den Übernahme-Schutz), `config.json`
-  (Parser von `access.datalog`).
 
 ### QU1 QUIC ohne doppelte Verschlüsselung (Vorschlag für Phase 7, 2026-12-23)
 
@@ -1105,7 +1064,7 @@ Paketverlust und beim Verbinden zu erwarten (wohl zwei Umläufe bis zur ersten A
 |---|---|---|
 | OF1 | **Behoben 2026-12-22**: Wackelige Tests unter voller Last: `ui/src-tauri/tests/admin.rs` `connect_call_describe` (Start des Knotens) und TS `message.test.ts` „backpressure: the transport is paused while nobody reads“; einzeln grün. **App-Test:** Kein Lastproblem, sondern ein fester Name: Unter Windows lauscht ein Knoten ohne `local` auf `\\.\pipe\alligator-<peer-id>`, und der Test startet mit festem Seed (`22…`). Läuft dieselbe Testdatei zur selben Zeit noch einmal (anderer Worktree, andere Sitzung – also gerade bei voller Last), hält der erste Prozess den Namen und `run_node` scheitert sofort mit „Zugriff verweigert (os error 5)“ (`admin.rs:91`, wie gemeldet). Reproduziert mit einer fremd belegten Pipe und mit zwei gleichzeitigen Läufen (je Runde einer rot). **TS-Test:** Der Test wartete Zeit ab (50 ms, seit WS.8 bis 2 s in 20-ms-Schritten, danach fest 100 ms), die Pause kommt aber aus `setImmediate`. Ein Timer zählt ab seinem Anlegen; die 63 gepufferten Schreibvorgänge laufen erst danach als Microtasks (je 64 KB kopieren). Startet der Test in der Check-Phase – der vorige endet über das `setImmediate` des Test-Transports, gemessen in etwa jedem fünften Lauf –, kommen seine Zustellungen erst in der nächsten Runde nach deren Timer-Phase; dauert der Rest der Phase unter Last länger als die Frist, feuert der Timer zuerst: „paused“. Die gemeldeten Fehlschläge (2781 ms bei WS.8, 2327 ms in `master` um 09:28, beide vor dem Zusammenführen von WS.8) kamen aus der 50-ms-Fassung; diese scheitert mit Test und Last auf einem gemeinsamen Kern 12/12, die Fassung mit 2-s-Schleife 0/12. **Interop WebSocket direkt** (`interop/websocket.ts`, gemeldet auf `1e75ed4`: 3 von 9 Kombinationen rot, während andere Sitzungen bauten, einzeln grün): Der Server lief mit 300 ms Ping- und 300 ms Totzeit und schloss also nach 600 ms Stille. Ein Knoten auf einem ausgelasteten Rechner steht länger still. Ein Frame-Mitschnitt (Rust-Server, Go-Client, 40 rechnende Threads auf 20 Kernen; 6 von 32 Runden rot, ganze Läufe 1 von 5) zeigt Handshake-Nachricht 1 und 2 nach etwa 100 ms, dann Stille, den Ping nach 300 ms und das Ende nach 600 ms. Der erste GC-Zyklus des Go-Clients (`GODEBUG=gctrace=1`: 0,8–1,4 s Wanduhrzeit) fiel genau in den Handshake; der Client meldet danach `connected`, aber Echo scheitert („1/0“). Kein Produktfehler: Der Server erklärt die Verbindung zu Recht für tot, mit den Zeiten der SPEC (je 30 s) tritt das nicht auf. „6/5“ ist ein Ping, der sich mit dem Close des Clients kreuzt: Nach dem eigenen Close sendet keine der drei Implementierungen noch etwas, auch kein Pong, und die Bedingung „Pongs ≥ Pings“ ließ das nicht zu. | **App:** Die Knoten der Tests in `admin.rs` bekommen unter Windows eine Pipe je Testprozess (`local`, Name mit Prozess-ID); 20 Runden mit je zwei gleichzeitigen Läufen unter CPU-Last 40/40 grün. **TS:** Der Test wartet in Runden der Event-Loop (`setImmediate`, höchstens 100) statt in Millisekunden, für die Pause wie für die Daten; mit Last auf einem Kern 20/20, ganze Suite 283/283. Offen als Hinweis: Auch andere Tests mit festem Seed und Standard-Pipe (TS, Go, Rust, `cli/`) können sich zwischen gleichzeitig laufenden Worktrees stören; Tests sollten `local` abschalten oder einen eigenen Namen setzen. **Interop:** Ping- und Totzeit des Servers je 1,5 s (3 s Stille erlaubt), ruhiger Abschnitt 3,5 s: Die Verbindung übersteht ihn nur, wenn der Server die Pongs zählt (Gegenprobe: ein Proxy, der die Pongs verwirft, lässt den Test bei allen drei Servern scheitern). Verlangt werden Pongs des Clients, unbeantwortet bleiben darf höchstens der letzte Ping. Der direkte Teil dauert 9 × 2 s länger. Abwechselnd unter derselben Last (dazu Builds anderer Sitzungen, zuletzt 0,9 GB RAM frei): alt 3 von 24 Runden rot, neu 1 von 24 (Stillstand von 3,8 s). Getrennte Zeiten (Ping 300 ms, Totzeit 5 s) gehen nicht: Alle drei Implementierungen prüfen nach einem Ping erst nach der Totzeit wieder, der nächste Ping kommt also erst dann; das betrifft nur den Test-Hook, die SPEC kennt nur gleiche Zeiten. Offen als Hinweis: Unter extremer Last (ein Knoten 10 s ohne Antwort auf den Upgrade, Aufbau bis 33 s) scheitern auch die Relay-Fälle (`CLOSE_MAX_MS`) und die Dials selbst; dagegen hilft keine feste Frist. |
 | OF2 | **Fehlermeldungen beim Verbinden** in der App (Toasts) zeigen Teile von Adressen bzw. IDs, auch wenn die IDs ausgeblendet sind. | **Erledigt 2026-12-28**: Mit „IDs verdecken“ stehen auch in den eingeblendeten Meldungen, in ihrer Liste unter der Glocke und in den Fehlern der Ansichten Punkte statt der IDs, auch in schon gezeigten. **Befund**: War ein Ticket das Ziel, stand es bei „nicht erreichbar“ ganz in der Meldung und im Protokoll der App, auch ohne diese Einstellung. Tickets, Einladungen und Tokens stehen in Meldungen jetzt nur noch als `alg1…`, `ali1…`, `alt1…`. IP-Adressen und Pfade bleiben lesbar: Ohne sie hilft die Meldung nicht. |
-| OF3 | **Rechte in der App zu technisch**: Roots, Tokens, Bereiche und Gruppen stehen gleichrangig. | Hauptansicht „Geräte, Gruppen, Einladungen“ (ein Recht gehört immer einem Gerät, Peer-ID; die Wahl „Person oder Knoten“ ist seit 2026-12-22 auf Wunsch des Nutzers entfernt, „Person“ nur bei „Jemanden einladen“), je Gerät Gruppen und Einzelrechte (GR1, `peer_right`); Roots, Tokens und Bereiche unter „Erweitert“. |
+| OF3 | **Rechte in der App zu technisch**: Roots, Tokens, Bereiche und Gruppen stehen gleichrangig. | Hauptansicht „Geräte, Gruppen, Einladungen“ (ein Recht gehört immer einem Gerät, Peer-ID; die Wahl „Person oder Knoten“ ist seit 2026-12-22 auf Wunsch des Nutzers entfernt, „Person“ nur bei „Jemanden einladen“), je Gerät seine Gruppen (ändern mit GR1; Einzelrechte je Gerät sind verworfen, siehe dort); Roots, Tokens und Bereiche unter „Erweitert“. |
 | OF4 | **`appKey` wechseln** geht nur von Hand auf jedem Knoten. | Baut auf AK auf (`appKeyFile`: ein Wechsel ändert dann eine Datei). Ablauf planen: neuer `appKey` als zweiter Wert für eine Übergangszeit (beide im Prologue probieren), Verteilung an eigene Geräte und Eingeladene über bestehende Verbindungen, dann alten entfernen. **Erledigt 2026-12-25 mit GS.1 bis GS.4:** `alligator network renew`. |
 | OF5 | **Von Hand ausgestellte Tokens werden nicht erneuert** (z. B. Vollzugriff für ein eigenes Gerät, `right_prefix("")`): Sie laufen nach höchstens 90 Tagen ab. Nur Einladungs-Tokens erneuern sich. | Eigene Geräte über Einladungen mit `device` verbinden (erneuern sich); für übrige Tokens in der App vor Ablauf warnen und „Erneuern“ anbieten. **Erledigt 2026-12-30** (nur die App, keine Änderung zwischen Knoten): „Erneuern“ steht in Zugang ab 7 Tagen vor dem Ende, so lange wie die Warnung in der Übersicht. Der Dialog kreuzt alles an, was das letzte Token erlaubt, auch Methoden und Gruppen, die gerade kein verbundener Knoten hat; unterschrieben wird nur, was dort steht, mit demselben Root und höchstens 90 Tage. Ein verbundener Knoten bekommt das neue Token gleich (`admin.tokens.put`), z. B. für seine Zone; ein Gerät braucht die neue Einladung. Hat der Inhaber schon ein späteres Token desselben Roots mit mindestens denselben Rechten, warnt nichts mehr, und in der Liste steht „durch eine neuere ersetzt“. **Befunde**: (1) Bis zum Ende des alten Tokens gelten zwei. Wer nur das neue entzog, ließ das alte bis zu 7 Tage gelten; „Entziehen“ widerruft darum auch, was das neue ersetzt hat. (2) Tokens mit einem Bereich (`right_prefix`) stellt die App nur als Partner mit einer Vollmacht aus; „Erneuern“ steht dort nicht, sondern der Hinweis, wo man mit der Vollmacht ein neues ausstellt. (3) Die Warnung in der Übersicht zeigte die Peer-ID ganz, auch mit „IDs verdecken“; jetzt den Namen, sonst kurz oder Punkte. (4) Bei Tokens nur mit Gruppen stand in der Übersicht „alle Rechte“; jetzt steht dort, was sie erlauben. |
 | OF6 | **Verbindungen in der App**: Die Liste der Peers zeigt nicht, ob eine Verbindung direkt oder über ein Relay läuft (`via` in `admin.peers`, 4f.2), und bietet kein „dauerhaft halten“ (`keep`, 4f.5). | **Erledigt 2026-12-25**: Spalte „Weg“ (dieser Rechner; direkt, lokales Netz; direkt; über ein Relay) und Schalter „Dauerhaft“ bei jeder Verbindung außer der eigenen der App. Darunter stehen die gehaltenen Peers mit ihrem Zustand aus `admin.status` (`keep`), auch die gerade nicht erreichbaren, und lassen sich dort loslassen. Hat der Knoten den Peer selbst gewählt, trägt die App ihn als Ticket mit dieser Adresse ein, sonst nur mit der Peer-ID; dann muss der Knoten ihn finden, und der Hinweis am Schalter sagt das. Welches Relay es ist, zeigt die App nicht: `admin.peers` nennt es nicht. |
@@ -1608,6 +1567,12 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   der Gegenseite 150 ms zum Antworten, jetzt 1 s. Beides ist in allen drei Sprachen gleich geändert. Im nächsten Lauf kam ein dritter dazu, in TypeScript unter Windows: Ein Peer,
   der jede Verbindung als doppelt ablehnt, soll nur einmal je Sekunde gewählt werden. Der Test zählte die Verbindungen in 2,5 s, und auf dem langsamen Rechner war es erst eine. Jetzt misst er die Zeit
   von der ersten bis zur dritten, mindestens 1,5 s.
+- **CI37 Der Vergleich der Verwaltung zählte einen Aufruf des Knotens mit (2026-12-30, behoben):** `interop/admin.ts` vergleicht die Antworten der drei Sprachen Byte für Byte, auch `open-calls` in
+  `admin.peers`. Nach dem Verbinden fragt ein Knoten die Gegenseite selbst nach Widerrufen; war diese Frage noch offen, standen dort 2 statt 1. Das kann in jeder Sprache vorkommen, zuerst traf es Rust.
+  Die Zahl stimmte, nur der Test war zu genau: Er verlangt jetzt mindestens einen offenen Aufruf.
+- **CI38 Die Prüfung des DHT hing vom Datum ab (2026-12-30, behoben):** Im selben Lauf fand in `interop/dht-verify.ts` niemand den Knoten ohne Token in Rust, 20 s lang, auf jedem Rechner gleich. Er war gestartet,
+  als er erst einen Server kannte, und sein Eintrag lag nur dort. Welche Server einem Eintrag am nächsten sind, wechselt mit dem Tag (blinder Schlüssel, 2.4), und an diesem Tag war der eine der drittletzte von zwölf:
+  Die Suche endet nach den nächsten acht. Das Protokoll sieht das vor, nach einer Minute geht der Eintrag an die nächsten Server. Der Test stellt die Uhr jetzt wie der erste Teil um diese Minute vor.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

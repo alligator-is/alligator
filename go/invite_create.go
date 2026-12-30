@@ -130,15 +130,15 @@ func CreateInvite(dir string, cfg *InviteConfig, peerID PeerID, appKey string, c
 
 // InviteInfo is an invitation in admin.invites.ls (EL18), never with the code.
 func InviteInfo(r InviteRecord) map[string]any {
-	groups := make([]any, len(r.Groups))
-	for i, g := range r.Groups {
-		groups[i] = g
-	}
 	red := []any{}
 	for _, x := range r.Redeemed {
-		red = append(red, map[string]any{"peer": x.Peer, "time": x.Time, "until": x.Until})
+		e := map[string]any{"peer": x.Peer, "time": x.Time, "until": x.Until}
+		if x.Groups != nil {
+			e["groups"] = namesValue(x.Groups)
+		}
+		red = append(red, e)
 	}
-	return map[string]any{"id": r.ID(), "groups": groups, "uses": r.Uses, "expires": r.Expires, "valid-s": r.ValidS, "flags": r.Flags,
+	return map[string]any{"id": r.ID(), "groups": namesValue(r.Groups), "uses": r.Uses, "expires": r.Expires, "valid-s": r.ValidS, "flags": r.Flags,
 		"anywhere": r.Anywhere, "label": textOrNil(r.Label), "created": r.Created, "redeemed": red}
 }
 

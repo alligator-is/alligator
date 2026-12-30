@@ -37,11 +37,11 @@ var inviteRenewDescribe = map[string]any{
 
 // IsFreeMethod: methods every admitted peer may call without a right, the method checks the
 // caller itself: node.nat.* (12.2), node.invite.renew (EL17), node.devices.revoke/lost and
-// node.invite.gone (EL24, EL25), node.conn.hold (PLANUNG VM10), node.dht.info (DH17), node.key.sync
+// node.invite.gone (EL24, EL25), node.invite.changed (GR1), node.conn.hold (PLANUNG VM10), node.dht.info (DH17), node.key.sync
 // (2.6).
 func IsFreeMethod(name string) bool {
 	switch name {
-	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone", HoldName, DHTInfoName, KeySync:
+	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone", InviteChangedMethod, HoldName, DHTInfoName, KeySync:
 		return true
 	}
 	return IsNatMethod(name)
@@ -55,7 +55,8 @@ func inviteRenewDue(until, validS, nowS uint64) bool {
 // inviteRenewMethod is node.invite.renew [? token-ref] (EL17, PLANUNG IR1–IR4): for every
 // admitted peer without a right, only on nodes with invite. The caller needs a redemption in
 // a record that is not over, with the given token (or, without token-ref, the due one that
-// ends first), and at most a third of valid-s left; otherwise 403 (no redemption, not due).
+// ends first), and at most a third of valid-s left; otherwise 403 (no redemption, not due). Who names one that
+// is not the last of its redemption gets the last: the answer was lost, or the groups were changed (PLANUNG GR1).
 // With the token of another own device the caller gets one here (EL24, renewForDevice). Like $invite,
 // the new token counts as presented.
 func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMethod {
@@ -107,8 +108,11 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 			return []any{root.ID, BundleValue(tok)}, nil
 		}
 		if best == nil {
-			// a token of another own device (EL24)
+			// a token of another own device (EL24); one with changed groups goes first, for it is newer (GR1)
 			if ref != nil {
+				if waiting := changedFor(n, q.Peer, q.Conn); len(waiting) > 0 {
+					return answer(waiting[0])
+				}
 				tok, err := renewForDevice(n, q.Peer, ref, t)
 				if err != nil {
 					return nil, err
@@ -116,6 +120,10 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 				return answer(tok)
 			}
 			return nil, NewCallError(CodeForbidden, "no redemption")
+		}
+		tokens := best.Redeemed[bi].Tokens
+		if last := tokens[len(tokens)-1]; ref != nil && !bytes.Equal(TokenRef(last.Token), ref) {
+			return answer(withRootKey(root, last))
 		}
 		tok, err := renewRedemption(n, *best, bi, false, t)
 		if err != nil {
@@ -134,10 +142,10 @@ func redemptionOf(r InviteRecord, peer PeerID, nowS uint64, ref []byte) int {
 	})
 }
 
-// renewRedemption is a new token for the redemption i of the record r, with the same groups, as far as
-// the node still gives them, and checks and a new expiry; the redemption keeps it and the one before
-// (older ones are over), so a revocation hits both. If it is not due yet: 403 not due, or with again
-// its last token. Under n.mu, r as it is stored.
+// renewRedemption is a new token for the redemption i of the record r, with its groups, as far as the node
+// still gives them, the same checks and a new expiry; the redemption keeps all that have not ended, so a
+// revocation hits them. If it is not due yet: 403 not due, or with again its last token. Under n.mu, r as
+// it is stored.
 func renewRedemption(n *NodeSetup, r InviteRecord, i int, again bool, now time.Time) (TokenBundle, error) {
 	root, d, nowS := n.InviteRoot, &r.Redeemed[i], uint64(now.Unix())
 	last := d.Tokens[len(d.Tokens)-1]
@@ -147,7 +155,7 @@ func renewRedemption(n *NodeSetup, r InviteRecord, i int, again bool, now time.T
 		}
 		return TokenBundle{}, NewCallError(CodeForbidden, "not due")
 	}
-	g := InviteGrant{Holder: d.Peer, Groups: inviteGroupsNow(n, r.Groups), ValidS: r.ValidS, Via: r.Via}
+	g := InviteGrant{Holder: d.Peer, Groups: inviteGroupsNow(n, redemptionGroups(r, *d)), ValidS: r.ValidS, Via: r.Via}
 	if len(g.Groups) == 0 {
 		return TokenBundle{}, NewCallError(CodeForbidden, "no redemption")
 	}
@@ -159,10 +167,15 @@ func renewRedemption(n *NodeSetup, r InviteRecord, i int, again bool, now time.T
 		return TokenBundle{}, err
 	}
 	tok := TokenBundle{Token: issued.Token, Seal: issued.Seal}
-	d.Tokens = []TokenBundle{last, tok}
+	if _, err := addRedemptionToken(n, d, tok, now); err != nil {
+		return TokenBundle{}, err
+	}
 	d.Until = nowS + r.ValidS
 	if err := SaveInviteRecord(filepath.Dir(n.Path), r); err != nil {
 		return TokenBundle{}, err
+	}
+	if d.Groups != nil {
+		refreshChanged(n)
 	}
 	if n.RPC.Audit != nil {
 		Audit(n.RPC.Audit, "invite", d.Peer, "", "renew "+r.ID(), now)
@@ -195,8 +208,16 @@ func authorityText(token []byte) (string, error) {
 // token in held/ with held/<ref>.from (the inviting node and when the token came) whose
 // remaining time is at most a third of the time it had, if a connection to that node is in
 // conns; at most once per hour per token (attempts). The new token replaces the old one in
-// held/. Returns how many were renewed.
+// held/ and is shown on the open connections. Returns how many were renewed.
 func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attempts map[string]time.Time, now time.Time) int {
+	return renewHeld(ctx, n, conns, attempts, now, "")
+}
+
+// renewHeld is RenewHeldInvites. With only, a node that says the groups were changed (PLANUNG GR1), it asks
+// there for every token from it, whether due or not. One after the other: two at once would replace the same token.
+func renewHeld(ctx context.Context, n *NodeSetup, conns []*RPCConn, attempts map[string]time.Time, now time.Time, only PeerID) int {
+	n.renewing.Lock()
+	defer n.renewing.Unlock()
 	dir := HeldDir(n.Path)
 	n.mu.Lock()
 	held := slices.Clone(n.held)
@@ -208,7 +229,7 @@ func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attem
 		key := hex.EncodeToString(ref)
 		from, ok := loadHeldFrom(dir, ref)
 		rootID, ok2 := loadHeldRoot(dir, ref)
-		if !ok || !ok2 {
+		if !ok || !ok2 || only != "" && from.Peer != only && inviterOf(from) != only {
 			continue
 		}
 		exp, ok := tokenExpiry(b.Token)
@@ -216,11 +237,13 @@ func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attem
 			continue
 		}
 		e := uint64(exp.Unix())
-		if e <= nowS || e < from.At || !inviteRenewDue(e, e-from.At, nowS) {
-			continue
-		}
-		if last, tried := attempts[key]; tried && now.Sub(last) < InviteRenewRetry {
-			continue
+		if only == "" {
+			if e <= nowS || e < from.At || !inviteRenewDue(e, e-from.At, nowS) {
+				continue
+			}
+			if last, tried := attempts[key]; tried && now.Sub(last) < InviteRenewRetry {
+				continue
+			}
 		}
 		// first the inviting node, then its other own devices (EL24); a counter-token only who gave it
 		group := fromGroup(from)
@@ -230,7 +253,7 @@ func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attem
 		var candidates []*RPCConn
 		for _, p := range group {
 			for _, c := range conns {
-				if c.Peer == p && !Closed(c) {
+				if c.Peer == p && !Closed(c) && (only == "" || p == only) {
 					candidates = append(candidates, c)
 				}
 			}
@@ -238,7 +261,9 @@ func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attem
 		if len(candidates) == 0 {
 			continue
 		}
-		attempts[key] = now
+		if only == "" {
+			attempts[key] = now
+		}
 		for _, c := range candidates {
 			if renewHeldAt(ctx, n, c, ref, rootID, from, nowS) {
 				delete(attempts, key)
@@ -281,11 +306,16 @@ func renewHeldAt(ctx context.Context, n *NodeSetup, c *RPCConn, ref, rootID []by
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	// this node has it already, perhaps for another invitation: then the asked one stays
+	if slices.ContainsFunc(n.held, func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), TokenRef(nb.Token)) }) {
+		return false
+	}
 	if _, err := keepInviteToken(n, got, nb, next); err != nil {
 		return false
 	}
 	removeHeld(n, ref)
 	refreshKnownPeers(n)
+	presentHeld(n, nb)
 	return true
 }
 

@@ -369,6 +369,8 @@ pub(crate) fn adopt_idle(
     });
     meet_keys(&p.share, &conn);
     sync_soon(p.setup.clone(), p.mgr.clone());
+    let invites = crate::invites::invite_shared(&p.setup);
+    crate::invites::tell_changed(&invites, std::slice::from_ref(&conn));
     conn
 }
 
@@ -728,6 +730,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             manager_add(&mgr, &conn);
             meet_keys(&share, &conn);
             sync_soon(setup.clone(), mgr.clone());
+            let invites = crate::invites::invite_shared(&setup);
+            crate::invites::tell_changed(&invites, std::slice::from_ref(&conn));
             meet(&admin, &conn);
         }) as Arc<dyn Fn(RpcConn) + Send + Sync>
     };

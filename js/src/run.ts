@@ -64,7 +64,7 @@ import { startNetWatch } from "./netchange.ts";
 import { reachHeard, reachRecord, startReach, type Heard } from "./reach.ts";
 import { publishRecord, relayUses, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, refreshKnownPeers, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, refreshKnownPeers, renewHeldInvites, sweepInviteBrake, tellChanged, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { createHeldWatch, endingTokens, heldWatchTick, missingToken, type TokenEnd } from "./held-watch.ts";
 import { createNodeSlot, methodWithNode } from "./call-node.ts";
 import { closeRpc, createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
@@ -543,6 +543,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			netConn(conn);
 			meetKeys(share, conn);
 			syncSoon();
+			tellChanged(setup, [conn]);
 			meet(conn);
 		},
 		take: (socket: Socket) => punchTake(punch, socket),
@@ -614,6 +615,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			remoteManifest(conn).catch(() => {});
 			meetKeys(share, conn);
 			syncSoon();
+			tellChanged(setup, [conn]);
 			meet(conn);
 			return conn;
 		};

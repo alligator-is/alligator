@@ -662,6 +662,10 @@ export const en = {
 						title: "Call the service from the laptop",
 						text: "In Terminal 3: `--as laptop` calls with the identity of the laptop and the token in `laptop/held/`. The peer ID of the service is the one after `from` above.",
 					},
+					{
+						title: "Change what a single device may do",
+						text: "`regroup` gives the laptop other groups, without a new invitation. The invitation may only give groups in `invite.groups`, so add the new one there first, give it rights in `access.datalog`, and start the service again. What is taken away ends at once, and the invitation is closed as well. The laptop fetches its new token itself.",
+					},
 					{ title: "Revoke it", text: "The token of the laptop stops working at once: the same call from Terminal 3 now fails." },
 				],
 			},

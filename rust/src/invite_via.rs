@@ -150,6 +150,7 @@ pub(crate) fn renew_for_device(
             time: now,
             until: now + g.valid_s,
             tokens: vec![(b.token.clone(), b.seal.clone())],
+            groups: None,
         }],
         via,
     };

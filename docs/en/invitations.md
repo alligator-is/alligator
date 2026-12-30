@@ -293,6 +293,39 @@ Output:
 "Hello, Anna!"
 ```
 
+### Change what a single device may do
+
+`regroup` gives the laptop other groups, without a new invitation. The invitation may only give groups in `invite.groups`, so add the new one there first, give it rights in `access.datalog`, and start the service again. What is taken away ends at once, and the invitation is closed as well. The laptop fetches its new token itself.
+
+`networks/dev/greeter/node.json`:
+
+```json
+{
+  …
+  "invite": { "groups": ["users", "readers"] }
+}
+```
+
+`networks/dev/greeter/access.datalog`:
+
+```prolog
+…
+group_prefix("users", "greeter.");
+group_right("readers", "greeter.hello");
+```
+
+Terminal 2:
+
+```sh
+alligator invite regroup 8dc2… <laptop-peer-id> --group readers
+```
+
+Output:
+
+```text
+invitation 8dc2…: <laptop-peer-id> has the groups readers now; 1 revocation entries, effective at once
+```
+
 ### Revoke it
 
 The token of the laptop stops working at once: the same call from Terminal 3 now fails.

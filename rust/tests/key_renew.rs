@@ -189,6 +189,7 @@ fn whoever_was_excluded_by_somebody_else_or_invited_again_does_not_wait() {
                 time: s + 1,
                 until: s + 60,
                 tokens: vec![],
+                groups: None,
             }],
             via: vec![],
         };

@@ -11,7 +11,7 @@ use crate::invite::{
 use crate::invite_admin::now_s;
 use crate::invite_devices::{add_device, devices_arg, refresh_known_peers};
 use crate::invite_records::{
-    InviteRecord, InviteRedemption, load_invite_records, save_invite_record,
+    InviteRecord, InviteRedemption, load_invite_records, redemption_groups, save_invite_record,
 };
 use crate::invite_redeem::{
     InviteShared, invite_shared, revoke_redemptions, store_invite_record, with_root_key,
@@ -99,10 +99,12 @@ fn back_token(
     for r in load_invite_records(&x.dir) {
         if r.flags == flags
             && r.uses == 0
-            && r.groups == groups
-            && r.redeemed
-                .iter()
-                .any(|d| d.peer == a.0 && d.until > now && !d.tokens.is_empty())
+            && r.redeemed.iter().any(|d| {
+                d.peer == a.0
+                    && d.until > now
+                    && !d.tokens.is_empty()
+                    && redemption_groups(&r, d) == groups
+            })
         {
             return Ok((r, false));
         }
@@ -138,6 +140,7 @@ fn back_token(
             time: now,
             until: now + valid_s,
             tokens: vec![(b.token, b.seal)],
+            groups: None,
         }],
         via: Vec::new(),
     };
