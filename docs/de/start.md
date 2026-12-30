@@ -28,7 +28,7 @@ Shell:
 cargo binstall alligator-is-cli@2.0.0-alpha.4
 ```
 
-Für Windows und Linux gibt es den Befehl auch fertig, ohne Rust: [Release auf GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.3.0).
+Für Windows und Linux gibt es den Befehl auch fertig, ohne Rust: [Release auf GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.4.0).
 
 Alligator ist noch in Entwicklung, Fehler sind möglich. Das hier ist eine Alpha: Format und API dürfen sich noch ändern. Nimm deshalb für alle Knoten dieselbe Version.
 
@@ -412,7 +412,7 @@ error: greeter.count: 400 args[0]: type
 
 ### Oder mit der Desktop-App
 
-Die App gibt es für Windows und Linux: [Release auf GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.3.0). Damit geht es so:
+Die App gibt es für Windows und Linux: [Release auf GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.4.0). Damit geht es so:
 
 1. Im Arbeitsbereich „Knoten“ auf „Gerät verbinden“ klicken.
 2. Bei „Oder ein Knoten auf diesem Computer (node.json)“ die Datei `networks/dev/greeter/node.json` wählen und „Verbinden“ klicken.

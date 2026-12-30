@@ -5,7 +5,7 @@ export const VERSION = "2.0.0-alpha.4"
  * The app has a number of its own. This is the one that is published, so it changes only once the draft of the
  * release is public.
  */
-export const APP_NUMBER = "0.3.0"
+export const APP_NUMBER = "0.4.0"
 export const APP_RELEASE = `https://github.com/alligator-is/alligator/releases/tag/app/v${APP_NUMBER}`
 
 /** The files of the release of the app (`release.yml`); the systems are named in `lib/i18n`. */

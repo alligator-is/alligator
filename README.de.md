@@ -1124,3 +1124,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Verlorene Geräte (CI39, 2026-12-30): Die Meldung, dass ein Gerät verloren ist, konnte verloren gehen, wenn die Verbindung zum Kontakt gerade zu Ende ging; er vertraute dem Gerät dann weiter.
   Jetzt wartet sie auf die nächste Verbindung, in Rust, Go und TypeScript. Ein Relay wies selten jemanden ab, obwohl noch ein Platz frei wurde (CI40); jetzt wartet es bis zu einer halben Sekunde.
   Alte und neue Knoten verstehen sich. SPEC 0.213.
+- Vierte Alpha veröffentlicht (2026-12-30): `2.0.0-alpha.4` auf crates.io und npm, `v0.1.0-alpha.4` für Go, die App `0.4.0` und der Befehl als fertiges Programm.
+  Wer Knoten betreibt, sollte alle aktualisieren: Viele Fehler bei Widerrufen, Relays und QUIC sind behoben. Neu sind vor allem Vollmachten für Partner, der einfachere Zugang
+  in der App und umbenannte Methoden. Knoten der dritten Alpha und neue verstehen sich; Berechtigungen, die ein Partner ausstellt, lehnt ein alter Knoten aber ab. SPEC 0.213.
