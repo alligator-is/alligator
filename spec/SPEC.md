@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.213)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.214)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2238,6 +2238,20 @@ Platz (6.5), ersetzt ein neues Item das wartende desselben Aufrufs, und ein `NOT
 viele Items, in den Grenzen von oben. Was beim Ende der Richtung noch wartet, verfällt auch. Das Programm bleibt so überall
 gleich; es kann nachsehen, ob eine Verbindung Datagramme hat.
 
+**Fenster ohne Datagramme** (seit 0.214, PLANUNG FQ8): Mit 16 Credits kämen bei 50 ms hin und zurück höchstens rund 320 Items pro
+Sekunde an, gleich wie groß die `queue` ist; der Rest verfiele beim Sender. Darum SOLL der Empfänger eines schnellen Streams
+mit einer `queue` über 16 einmal je Aufruf zusätzlich `CREDIT [id, queue − 16]` vergeben:
+
+- Der **Aufgerufene** tut das für die Eingabe, sobald er den Aufruf angenommen hat.
+- Der **Aufrufer** tut es für die Ausgabe gleich nach dem `CALL`. Kennt er die `queue` da noch nicht, tut er es für die laufenden
+  Aufrufe, sobald `$fast` da ist.
+- Danach gilt 6.3 wie sonst: `CREDIT 8` nach je 8 verarbeiteten Items. Unterwegs und ungelesen beim Empfänger sind so
+  zusammen höchstens `queue` Items; ebenso viele dürfen noch beim Sender warten.
+- Ein Sender DARF sich nie selbst mehr als 16 Credits geben, auch wenn er die `queue` kennt: Ein Empfänger, der sie nicht vergeben hat,
+  bricht den Aufruf mit `ERROR 400` ab. Für den Sender ist der zusätzliche `CREDIT` einer wie jeder andere, darum
+  verstehen ihn auch ältere Knoten.
+- Bei einer `queue` bis 16, bei Streams ohne `delivery` und auf Verbindungen mit Datagrammen ändert sich nichts.
+
 **Rechte** sind die gewohnten: Der Aufruf wird zuverlässig geöffnet und dabei geprüft, seine Datagramme gehören zu ihm. Jedes
 `NOTIFY` wird einzeln geprüft (8.5). **Größe und Takt** verraten mehr als bei Streams, denn jedes Item ist ein eigenes
 Paket. Ab Metadaten-Stufe 1 wird es wie jede Nachricht aufgefüllt.
@@ -2414,14 +2428,18 @@ ERROR [4,5,499]          ──────────▶
   Output-Bit; in der Gegenrichtung zählt jede Seite, wie viele Items sie noch annehmen
   muss.
 - Ohne Credit darf ein Sender kein `ITEM` senden. Nur Items in Datagrammen brauchen keinen (5.7, seit 0.187).
+- Bei einem schnellen Stream mit einer `queue` über 16 vergrößert der Empfänger das Fenster am Anfang einmal auf `queue` (5.7,
+  seit 0.214).
 - Der Empfänger vergibt mit `CREDIT [id, n]` neue Credits. Er SOLL das tun, sobald die
-  Anwendung die Hälfte des Fensters verarbeitet hat (also 8 Items), und nur, solange
+  Anwendung die Hälfte des Fensters vom Anfang verarbeitet hat (also 8 Items, auch bei einem größeren), und nur, solange
   die Richtung offen ist: nach dem `DONE` der Eingabe vergibt der Aufgerufene keine
   mehr. Ein `CREDIT` für eine geschlossene oder nicht vorhandene Richtung wird
   ignoriert.
 - **Verarbeitet** heißt: an die Anwendung übergeben (z. B. vom Iterator geliefert).
   Credits für Items zu vergeben, die nur im Puffer der Bibliothek liegen, ist nicht
-  erlaubt; sonst hätte ein langsamer Leser keinen Gegendruck.
+  erlaubt; sonst hätte ein langsamer Leser keinen Gegendruck. Das größere Fenster aus 5.7 ist keine Ausnahme: Es kommt einmal
+  am Anfang und nicht für Items, die schon da sind. Holt die Anwendung nichts ab, kommen höchstens `queue` Items, danach
+  verfallen beim Sender die ältesten.
 - Credits und erlaubte Items sättigen bei 2^53 − 1. So lässt sich kein Zähler durch
   viele `CREDIT`-Frames zum Überlaufen bringen.
 - Ein Empfänger, der mehr Items erhält als erlaubt, MUSS den Aufruf mit `ERROR 400`
@@ -2503,7 +2521,8 @@ Texte an einer Zeichengrenze, und ein Empfänger ebenso (seit 0.171).
   Ergebnis eines anderen Aufrufs derselben Verbindung wartet, bevor er Items abholt,
   blockiert sich selbst. Items also abholen (oder den Stream abbrechen), bevor man
   auf andere Aufrufe wartet. Ein Stream hält höchstens 16 Items (knapp 1 MB); das
-  Budget erreichen erst mehr als 8 volle, nicht abgeholte Streams.
+  Budget erreichen erst mehr als 8 volle, nicht abgeholte Streams. Ein schneller mit größerem Fenster (5.7) hält
+  höchstens 256 Items zu je 1 KB. Schickt eine Gegenseite dort größere, begrenzt sie das Budget.
 - Über QUIC (5.6, seit 0.160) gilt der Hinweis nicht: Über dem Budget hören nur die Streams auf zu lesen, deren
   Aufruf selbst Items liegen hat. Alle anderen lesen weiter. Das Budget wird damit höchstens um eine Nachricht
   je offenem Aufruf überschritten.
@@ -7678,8 +7697,8 @@ Noch offen:
   Tag, Signatur, Zeit, `seq`, Record), 21 mit falscher Form, 21 Nachrichten mit Paket in
   allen drei Größen, 6 falsch signierte Antworten, 59 ungültige Nachrichten, 21 ungültige
   Pakete.
-- Zustandsautomat (`vectors/call-states.json`, erstellt): 35 Folgen von Ereignissen für
-  Aufrufer und Aufgerufenen in kind 0 bis 3 mit Frames, Meldung an die Anwendung,
+- Zustandsautomat (`vectors/call-states.json`, erstellt): 42 Folgen von Ereignissen für
+  Aufrufer und Aufgerufenen in kind 0 bis 3 (seit 0.214 auch mit größerem Fenster, 5.7) mit Frames, Meldung an die Anwendung,
   Zustand und Credits nach jedem Schritt. Die Erwartungen berechnet ein eigenes Modell
   (`vectors/call-states.py`), nicht eine der drei Implementierungen.
 - Datagramme (5.7, `vectors/datagram.json`, erstellt, seit 0.187): 3 Schlüssel, 5 Datagramme, 11 abgelehnte, 10 Folgen von
@@ -8114,6 +8133,7 @@ die Credits zum Senden und die Zahl der Items, die noch empfangen werden dürfen
 | OFFEN, EINGABE_ZU | empfängt `ITEM` mit Output-Bit | an die Anwendung; mehr als erlaubt → `ERROR 400` senden | unverändert bzw. ABBRUCH |
 | OFFEN, EINGABE_ZU | empfängt `ITEM` ohne Output-Bit | `ERROR 400` senden | ABBRUCH |
 | OFFEN, EINGABE_ZU | empfängt `CREDIT n` | Credit + n (für eine nicht vorhandene Richtung: ignorieren) | unverändert |
+| OFFEN, EINGABE_ZU | kennt eine `queue` über 16 (5.7), einmal je Aufruf mit Output-Bit | `CREDIT queue − 16` senden, erlaubte Items + `queue − 16` | unverändert |
 | OFFEN, EINGABE_ZU | empfängt `DONE`/`ERROR` | Ergebnis bzw. Fehler an die Anwendung, **ID frei**; auch bei noch offener Eingabe | ZU |
 | OFFEN, EINGABE_ZU | Anwendung bricht ab | `ERROR 499` senden | ABBRUCH |
 | ABBRUCH | empfängt `ITEM`/`CREDIT` | verwerfen | ABBRUCH |
@@ -8138,6 +8158,7 @@ die Credits zum Senden und die Zahl der Items, die noch empfangen werden dürfen
 | OFFEN, EINGABE_ZU | Handler sendet `ITEM` (nur mit Output-Bit, Credit > 0) | Credit − 1 | unverändert |
 | OFFEN, EINGABE_ZU | Handler endet | `DONE` mit Ergebnis (auch `null`) bzw. `ERROR 500` oder Anwendungscode senden | ZU |
 | OFFEN | Anwendung hat 8 Items verarbeitet | `CREDIT 8` senden | OFFEN |
+| OFFEN | die Methode hat eine `queue` über 16 (5.7), einmal je Aufruf mit Input-Bit | `CREDIT queue − 16` senden, erlaubte Items + `queue − 16` | OFFEN |
 | ZU | Frames zur ID außer `CALL` | ignorieren | ZU |
 | ZU | Handler endet oder sendet `ITEM` | Ergebnis bzw. Item verwerfen | ZU |
 | jeder | Verbindung endet, über QUIC auch nur der Stream des Aufrufs (5.6) | Handler abbrechen | ZU |

@@ -49,6 +49,7 @@ const (
 	EvConnLost                        // connection ended
 	EvFinish                          // handler returns a result (Value)
 	EvFail                            // handler fails (N = code)
+	EvWiden                           // the receiver of a fast stream lets N more items come at once (5.7)
 )
 
 // CallEvent is an event with its value or its number.
@@ -187,6 +188,10 @@ func stepCaller(s CallState, e CallEvent) (CallState, CallStep) {
 		if active && output {
 			s, r.Send = consumed(s)
 		}
+	case EvWiden:
+		if active && output {
+			s, r.Send = grant(s, e.N)
+		}
 	case EvConnLost:
 		if active {
 			r.App = AppEvent{Type: AppError, Code: CodeConnectionLost}
@@ -275,6 +280,10 @@ func stepCallee(s CallState, e CallEvent) (CallState, CallStep) {
 		if s.Phase == PhaseOpen && input {
 			s, r.Send = consumed(s)
 		}
+	case EvWiden:
+		if s.Phase == PhaseOpen && input {
+			s, r.Send = grant(s, e.N)
+		}
 	case EvConnLost:
 		if active {
 			r.App = AppEvent{Type: AppCancel}
@@ -293,6 +302,10 @@ func consumed(s CallState) (CallState, []Frame) {
 		return s, nil
 	}
 	s.used = 0
-	s.In = addCredit(s.In, StreamRefill)
-	return s, []Frame{{Type: FrameCredit, ID: s.ID, N: StreamRefill}}
+	return grant(s, StreamRefill)
+}
+
+func grant(s CallState, n uint64) (CallState, []Frame) {
+	s.In = addCredit(s.In, n)
+	return s, []Frame{{Type: FrameCredit, ID: s.ID, N: n}}
 }

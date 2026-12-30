@@ -4,7 +4,7 @@
 //! as go/fast.go and js/src/fast.ts. The items that wait: fast_queue.rs.
 
 use crate::bundle::pad_message;
-use crate::callstate::{CallEvent, may_receive_item, may_send_item};
+use crate::callstate::{CallEvent, STREAM_WINDOW, may_receive_item, may_send_item};
 use crate::cbor::Value;
 use crate::datagram::{DatagramOpener, datagram_frame, open_datagram};
 use crate::fast_queue::{MAX_FAST_ITEMS, Rule, fast_entry, fast_rule, keep, make_room, take};
@@ -103,6 +103,22 @@ pub(crate) fn on_fast(st: &mut FastState, args: &[Value]) {
     });
     st.peer = Some(ids.collect());
     st.rules = args.iter().filter_map(fast_entry).collect();
+}
+
+/// Lets the other side of a fast stream send as many items ahead as may wait, if that is more than the initial
+/// window (SPEC 5.7). Otherwise a burst comes in pieces of 16, one for each time there and back. Once per call;
+/// not where the items go in datagrams, which need no credit. At the caller only after the CALL.
+pub(crate) fn widen(c: &RpcConn, e: &EntryRef) {
+    let n = (fast_rule(c, e).queue as u64).saturating_sub(STREAM_WINDOW);
+    if n == 0 || has_datagrams(c) {
+        return;
+    }
+    if std::mem::replace(&mut e.data.lock().unwrap().widened, true) {
+        return;
+    }
+    if let Some(b) = encode_fitting(&Frame::Credit { id: e.id, n }) {
+        step_encoded(c, e, CallEvent::Widen(n), b);
+    }
 }
 
 pub(crate) fn peer_takes_fast(c: &RpcConn, method: u64) -> bool {

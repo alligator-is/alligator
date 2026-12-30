@@ -144,6 +144,12 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 	}
 	call.ID = id
 	sendEncoded(c, l, call, callWithID(b, id), false)
+	if kind&KindOutput != 0 {
+		c.mu.Lock()
+		e.asked = true
+		widen(c, e)
+		c.mu.Unlock()
+	}
 	return e, nil
 }
 

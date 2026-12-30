@@ -19,19 +19,28 @@ func queued(n any) map[string]any { return map[string]any{"delivery": DeliveryFa
 // reads none before hold.
 func queueNode(t *testing.T) (*fastNode, chan any) {
 	n, got := newFastNode(t), make(chan any, 256)
-	burst := func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
-		for i := uint64(1); i <= r.Args[0].(uint64); i++ {
-			if err := out(i); err != nil {
-				return nil, err
+	burst := func(queue uint64) StreamHandler {
+		return func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+			for i := 0; r.Args[0].(uint64) > 0 && !haveCredits(r.Conn, r.Conn.in, queue)(); i++ {
+				if i == 5000 {
+					t.Error("no credits")
+					break
+				}
+				time.Sleep(time.Millisecond)
 			}
+			for i := uint64(1); i <= r.Args[0].(uint64); i++ {
+				if err := out(i); err != nil {
+					return nil, err
+				}
+			}
+			n.sent <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
 		}
-		n.sent <- struct{}{}
-		<-ctx.Done()
-		return nil, ctx.Err()
 	}
 	n.svc = mustService(t, []ServiceMethod{
-		{Name: "burst", ID: 30, Kind: KindOutput, Describe: queued(32), Stream: burst},
-		{Name: "few", ID: 31, Kind: KindOutput, Describe: queued(4), Stream: burst},
+		{Name: "burst", ID: 30, Kind: KindOutput, Describe: queued(32), Stream: burst(32)},
+		{Name: "few", ID: 31, Kind: KindOutput, Describe: queued(4), Stream: burst(4)},
 		{Name: "take", ID: 32, Kind: KindInput, Describe: queued(32), Stream: func(_ context.Context, _ Request, in iter.Seq2[any, error], _ func(any) error) (any, error) {
 			<-n.hold
 			for v, err := range in {
@@ -51,6 +60,20 @@ func numbers(from, to uint64) (all []uint64) {
 		all = append(all, i)
 	}
 	return all
+}
+
+// haveCredits: with as many credits as each of these calls has from a queue where there are no datagrams.
+func haveCredits(c *RPCConn, calls map[uint64]*callEntry, queue uint64) func() bool {
+	return func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, e := range calls {
+			if !c.fast.datagrams && e.st.Out < max(queue, StreamWindow) {
+				return false
+			}
+		}
+		return true
+	}
 }
 
 func knowsQueue(c *RPCConn, method uint64) func() bool {
@@ -98,7 +121,7 @@ func TestFastQueueOfTheOutput(t *testing.T) {
 			if HasDatagrams(c) {
 				waitFor(t, "the newest is missing", func() bool { return newestItem(s) == uint64(100) })
 			} else {
-				want = append(numbers(1, 16), want...) // as many as there were credits
+				want = append(numbers(1, max(queue, StreamWindow)), want...) // as many as there were credits
 			}
 			var got []uint64
 			for len(got) == 0 || got[len(got)-1] != 100 {
@@ -136,6 +159,7 @@ func TestFastQueueOfTheInput(t *testing.T) {
 		if !peerTakesFast(c, 32) {
 			t.Fatal("the ID is missing")
 		}
+		waitFor(t, "no credits", haveCredits(c, c.out, 32))
 		for i := uint64(1); i <= 100; i++ {
 			if err := StreamSend(ctx, s, i); err != nil {
 				t.Fatal(err)
@@ -145,7 +169,7 @@ func TestFastQueueOfTheInput(t *testing.T) {
 		if HasDatagrams(c) {
 			time.Sleep(200 * time.Millisecond) // until all have arrived
 		} else {
-			want = append(numbers(1, 16), want...)
+			want = append(numbers(1, 32), want...)
 		}
 		close(n.hold)
 		for _, w := range want {

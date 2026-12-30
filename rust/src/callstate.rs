@@ -57,6 +57,8 @@ pub enum CallEvent {
     Finish(Value),
     /// The handler fails with a code.
     Fail(u64),
+    /// The receiver of a fast stream lets so many more items come at once (SPEC 5.7).
+    Widen(u64),
 }
 
 /// Notification to the application; `Cancel` = abort the handler.
@@ -219,6 +221,11 @@ fn step_caller(mut s: CallState, e: CallEvent) -> (CallState, CallStep) {
                 return consumed(s);
             }
         }
+        CallEvent::Widen(n) => {
+            if active && output {
+                return grant(s, n);
+            }
+        }
         CallEvent::ConnLost => {
             if active {
                 r.app = Some(AppEvent::Error(CODE_CONNECTION_LOST));
@@ -302,6 +309,11 @@ fn step_callee(mut s: CallState, e: CallEvent) -> (CallState, CallStep) {
                 return consumed(s);
             }
         }
+        CallEvent::Widen(n) => {
+            if s.phase == CallPhase::Open && input {
+                return grant(s, n);
+            }
+        }
         CallEvent::ConnLost => {
             if active {
                 r.app = Some(AppEvent::Cancel);
@@ -320,11 +332,12 @@ fn consumed(mut s: CallState) -> (CallState, CallStep) {
         return (s, CallStep::default());
     }
     s.used = 0;
-    s.inn = add_credit(s.inn, STREAM_REFILL);
-    let send = vec![Frame::Credit {
-        id: s.id,
-        n: STREAM_REFILL,
-    }];
+    grant(s, STREAM_REFILL)
+}
+
+fn grant(mut s: CallState, n: u64) -> (CallState, CallStep) {
+    s.inn = add_credit(s.inn, n);
+    let send = vec![Frame::Credit { id: s.id, n }];
     (
         s,
         CallStep {

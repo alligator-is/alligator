@@ -61,6 +61,8 @@ export type CallEntry = {
 	own?: OwnItem[];
 	/** somebody sends them */
 	flushing?: boolean;
+	/** the other side may send as many items ahead as `queue` says (fast.ts) */
+	widened?: boolean;
 };
 
 /**

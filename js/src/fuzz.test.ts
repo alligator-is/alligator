@@ -178,7 +178,7 @@ fuzz("renewal", vectorHex("renewal.json", "note", "renewals").flatMap((b) => pay
 	return r && encodeValue([r.signer, r.at, r.keys.map((k) => [k.id, k.seq, k.from]), r.marks.map((m) => [m.who, m.at, m.out ? (m.own ? 2 : 1) : 0])]);
 });
 
-const EVENTS = ["send_item", "send_done", "recv_item", "recv_credit", "recv_done", "recv_error", "cancel", "consumed", "conn_lost", "finish", "fail"] as const;
+const EVENTS = ["send_item", "send_done", "recv_item", "recv_credit", "recv_done", "recv_error", "cancel", "consumed", "conn_lost", "finish", "fail", "widen"] as const;
 
 test(`Fuzz state machine (${ITERS} sequences, seed ${SEED})`, () => {
 	const r = rng(SEED);
@@ -190,10 +190,11 @@ test(`Fuzz state machine (${ITERS} sequences, seed ${SEED})`, () => {
 		let delivered = 0;
 		let consumed = 0;
 		let sent = 0;
+		let window = STREAM_WINDOW;
 		const trace: string[] = [];
 		for (let k = r() % 64; k > 0; k--) {
 			const t = EVENTS[r() % EVENTS.length]!;
-			const n = r() % 4 === 0 ? Number.MAX_SAFE_INTEGER : r() % 20;
+			const n = r() % 4 === 0 && t !== "widen" ? Number.MAX_SAFE_INTEGER : r() % 20;
 			if (t === "consumed" && consumed >= delivered) continue;
 			const ev = { type: t, value: k, n, code: n } as CallEvent;
 			trace.push(`${t}:${n}`);
@@ -210,9 +211,10 @@ test(`Fuzz state machine (${ITERS} sequences, seed ${SEED})`, () => {
 			}
 			if (step.app?.type === "item") delivered++;
 			if (t === "consumed") consumed++;
+			if (t === "widen") window += n;
 			assert.ok(delivered <= granted, `more ITEMs accepted than credits granted: ${where}`);
 			assert.ok(sent <= sendable, `more ITEMs sent than credits were available: ${where}`);
-			assert.ok(s.in <= STREAM_WINDOW, `receive window too large: ${where}`);
+			assert.ok(s.in <= window, `receive window too large: ${where}`);
 		}
 	}
 });

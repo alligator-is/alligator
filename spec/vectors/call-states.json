@@ -3,8 +3,8 @@
   "Alligator v2, state machine of a call (SPEC 6.2, 6.3, Appendix E; PLANUNG 4.1). The expectations come from an independent model outside the three implementations.",
   "Each case starts in state open with the initial windows from 6.3 (16 credits per existing stream direction) and call ID 5.",
   "role: caller or callee. kind: bit field from 6 (1 = input, 2 = output).",
-  "Events of the caller: send_item (arg), send_done, recv_item (arg), recv_credit (n), recv_done (result), recv_error (code), cancel, consumed (application has consumed an item), conn_lost.",
-  "Events of the callee: recv_item, recv_done, recv_credit, recv_error, send_item, finish (result), fail (code), consumed, conn_lost.",
+  "Events of the caller: send_item (arg), send_done, recv_item (arg), recv_credit (n), recv_done (result), recv_error (code), cancel, consumed (application has consumed an item), widen (n; the receiver of a fast stream grants n more than the initial window, 5.7), conn_lost.",
+  "Events of the callee: recv_item, recv_done, recv_credit, recv_error, send_item, finish (result), fail (code), consumed, widen (n), conn_lost.",
   "After each step: send = frames as arrays per 6.1 (the callee's DONE always with a result, even null), app = notification to the application (item, result, error with code, cancel = abort the handler, input_done) or null, local = blocked (no credit) / invalid (not allowed in this state or with this kind) or null, state, out = credits for sending, in = items that may still be received.",
   "States: open, input_closed, aborting (caller only), closed. For the caller, closed means: ID free.",
   "A receiver grants CREDIT 8 after 8 consumed items as long as the direction is open. Credits and allowed items saturate at 2^53 − 1."
@@ -1895,6 +1895,651 @@
    ]
   },
   {
+   "name": "kind 2: a wider window from the start, then CREDIT 8 as always",
+   "role": "caller",
+   "kind": 2,
+   "steps": [
+    {
+     "event": "widen",
+     "arg": 4,
+     "send": [
+      [
+       5,
+       5,
+       4
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 20
+    },
+    {
+     "event": "recv_item",
+     "arg": 0,
+     "send": [],
+     "app": [
+      "item",
+      0
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 19
+    },
+    {
+     "event": "recv_item",
+     "arg": 1,
+     "send": [],
+     "app": [
+      "item",
+      1
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 18
+    },
+    {
+     "event": "recv_item",
+     "arg": 2,
+     "send": [],
+     "app": [
+      "item",
+      2
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 17
+    },
+    {
+     "event": "recv_item",
+     "arg": 3,
+     "send": [],
+     "app": [
+      "item",
+      3
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 16
+    },
+    {
+     "event": "recv_item",
+     "arg": 4,
+     "send": [],
+     "app": [
+      "item",
+      4
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 15
+    },
+    {
+     "event": "recv_item",
+     "arg": 5,
+     "send": [],
+     "app": [
+      "item",
+      5
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 14
+    },
+    {
+     "event": "recv_item",
+     "arg": 6,
+     "send": [],
+     "app": [
+      "item",
+      6
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 13
+    },
+    {
+     "event": "recv_item",
+     "arg": 7,
+     "send": [],
+     "app": [
+      "item",
+      7
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 12
+    },
+    {
+     "event": "recv_item",
+     "arg": 8,
+     "send": [],
+     "app": [
+      "item",
+      8
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 11
+    },
+    {
+     "event": "recv_item",
+     "arg": 9,
+     "send": [],
+     "app": [
+      "item",
+      9
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 10
+    },
+    {
+     "event": "recv_item",
+     "arg": 10,
+     "send": [],
+     "app": [
+      "item",
+      10
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 9
+    },
+    {
+     "event": "recv_item",
+     "arg": 11,
+     "send": [],
+     "app": [
+      "item",
+      11
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 8
+    },
+    {
+     "event": "recv_item",
+     "arg": 12,
+     "send": [],
+     "app": [
+      "item",
+      12
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 7
+    },
+    {
+     "event": "recv_item",
+     "arg": 13,
+     "send": [],
+     "app": [
+      "item",
+      13
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 6
+    },
+    {
+     "event": "recv_item",
+     "arg": 14,
+     "send": [],
+     "app": [
+      "item",
+      14
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 5
+    },
+    {
+     "event": "recv_item",
+     "arg": 15,
+     "send": [],
+     "app": [
+      "item",
+      15
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 4
+    },
+    {
+     "event": "recv_item",
+     "arg": 16,
+     "send": [],
+     "app": [
+      "item",
+      16
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 3
+    },
+    {
+     "event": "recv_item",
+     "arg": 17,
+     "send": [],
+     "app": [
+      "item",
+      17
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 2
+    },
+    {
+     "event": "recv_item",
+     "arg": 18,
+     "send": [],
+     "app": [
+      "item",
+      18
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 1
+    },
+    {
+     "event": "recv_item",
+     "arg": 19,
+     "send": [],
+     "app": [
+      "item",
+      19
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [
+      [
+       5,
+       5,
+       8
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 8
+    },
+    {
+     "event": "recv_item",
+     "arg": 20,
+     "send": [],
+     "app": [
+      "item",
+      20
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 7
+    },
+    {
+     "event": "recv_item",
+     "arg": 21,
+     "send": [],
+     "app": [
+      "item",
+      21
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 6
+    },
+    {
+     "event": "recv_item",
+     "arg": 22,
+     "send": [],
+     "app": [
+      "item",
+      22
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 5
+    },
+    {
+     "event": "recv_item",
+     "arg": 23,
+     "send": [],
+     "app": [
+      "item",
+      23
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 4
+    },
+    {
+     "event": "recv_item",
+     "arg": 24,
+     "send": [],
+     "app": [
+      "item",
+      24
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 3
+    },
+    {
+     "event": "recv_item",
+     "arg": 25,
+     "send": [],
+     "app": [
+      "item",
+      25
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 2
+    },
+    {
+     "event": "recv_item",
+     "arg": 26,
+     "send": [],
+     "app": [
+      "item",
+      26
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 1
+    },
+    {
+     "event": "recv_item",
+     "arg": 27,
+     "send": [],
+     "app": [
+      "item",
+      27
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "recv_item",
+     "arg": 28,
+     "send": [
+      [
+       4,
+       5,
+       400
+      ]
+     ],
+     "app": [
+      "error",
+      400
+     ],
+     "local": null,
+     "state": "aborting",
+     "out": 0,
+     "in": 0
+    }
+   ]
+  },
+  {
+   "name": "kind 3: a wider window while the call runs, also after DONE",
+   "role": "caller",
+   "kind": 3,
+   "steps": [
+    {
+     "event": "send_item",
+     "arg": "a",
+     "send": [
+      [
+       2,
+       5,
+       "a"
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 15,
+     "in": 16
+    },
+    {
+     "event": "send_done",
+     "send": [
+      [
+       3,
+       5
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "input_closed",
+     "out": 15,
+     "in": 16
+    },
+    {
+     "event": "recv_item",
+     "arg": "x",
+     "send": [],
+     "app": [
+      "item",
+      "x"
+     ],
+     "local": null,
+     "state": "input_closed",
+     "out": 15,
+     "in": 15
+    },
+    {
+     "event": "widen",
+     "arg": 240,
+     "send": [
+      [
+       5,
+       5,
+       240
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "input_closed",
+     "out": 15,
+     "in": 255
+    },
+    {
+     "event": "recv_done",
+     "arg": "end",
+     "send": [],
+     "app": [
+      "result",
+      "end"
+     ],
+     "local": null,
+     "state": "closed",
+     "out": 15,
+     "in": 255
+    },
+    {
+     "event": "widen",
+     "arg": 1,
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "closed",
+     "out": 15,
+     "in": 255
+    }
+   ]
+  },
+  {
+   "name": "kind 2: no wider window after cancel",
+   "role": "caller",
+   "kind": 2,
+   "steps": [
+    {
+     "event": "cancel",
+     "send": [
+      [
+       4,
+       5,
+       499
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "aborting",
+     "out": 0,
+     "in": 16
+    },
+    {
+     "event": "widen",
+     "arg": 4,
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "aborting",
+     "out": 0,
+     "in": 16
+    },
+    {
+     "event": "recv_error",
+     "arg": 499,
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "closed",
+     "out": 0,
+     "in": 16
+    }
+   ]
+  },
+  {
+   "name": "kind 1: no wider window without the output",
+   "role": "caller",
+   "kind": 1,
+   "steps": [
+    {
+     "event": "widen",
+     "arg": 4,
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 16,
+     "in": 0
+    },
+    {
+     "event": "recv_done",
+     "arg": 1,
+     "send": [],
+     "app": [
+      "result",
+      1
+     ],
+     "local": null,
+     "state": "closed",
+     "out": 16,
+     "in": 0
+    }
+   ]
+  },
+  {
    "name": "kind 0: handler returns result",
    "role": "callee",
    "kind": 0,
@@ -3428,6 +4073,589 @@
      "local": null,
      "state": "open",
      "out": 9007199254740990,
+     "in": 0
+    }
+   ]
+  },
+  {
+   "name": "kind 1: a wider window from the start, then CREDIT 8 as always",
+   "role": "callee",
+   "kind": 1,
+   "steps": [
+    {
+     "event": "widen",
+     "arg": 4,
+     "send": [
+      [
+       5,
+       5,
+       4
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 20
+    },
+    {
+     "event": "recv_item",
+     "arg": 0,
+     "send": [],
+     "app": [
+      "item",
+      0
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 19
+    },
+    {
+     "event": "recv_item",
+     "arg": 1,
+     "send": [],
+     "app": [
+      "item",
+      1
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 18
+    },
+    {
+     "event": "recv_item",
+     "arg": 2,
+     "send": [],
+     "app": [
+      "item",
+      2
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 17
+    },
+    {
+     "event": "recv_item",
+     "arg": 3,
+     "send": [],
+     "app": [
+      "item",
+      3
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 16
+    },
+    {
+     "event": "recv_item",
+     "arg": 4,
+     "send": [],
+     "app": [
+      "item",
+      4
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 15
+    },
+    {
+     "event": "recv_item",
+     "arg": 5,
+     "send": [],
+     "app": [
+      "item",
+      5
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 14
+    },
+    {
+     "event": "recv_item",
+     "arg": 6,
+     "send": [],
+     "app": [
+      "item",
+      6
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 13
+    },
+    {
+     "event": "recv_item",
+     "arg": 7,
+     "send": [],
+     "app": [
+      "item",
+      7
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 12
+    },
+    {
+     "event": "recv_item",
+     "arg": 8,
+     "send": [],
+     "app": [
+      "item",
+      8
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 11
+    },
+    {
+     "event": "recv_item",
+     "arg": 9,
+     "send": [],
+     "app": [
+      "item",
+      9
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 10
+    },
+    {
+     "event": "recv_item",
+     "arg": 10,
+     "send": [],
+     "app": [
+      "item",
+      10
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 9
+    },
+    {
+     "event": "recv_item",
+     "arg": 11,
+     "send": [],
+     "app": [
+      "item",
+      11
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 8
+    },
+    {
+     "event": "recv_item",
+     "arg": 12,
+     "send": [],
+     "app": [
+      "item",
+      12
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 7
+    },
+    {
+     "event": "recv_item",
+     "arg": 13,
+     "send": [],
+     "app": [
+      "item",
+      13
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 6
+    },
+    {
+     "event": "recv_item",
+     "arg": 14,
+     "send": [],
+     "app": [
+      "item",
+      14
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 5
+    },
+    {
+     "event": "recv_item",
+     "arg": 15,
+     "send": [],
+     "app": [
+      "item",
+      15
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 4
+    },
+    {
+     "event": "recv_item",
+     "arg": 16,
+     "send": [],
+     "app": [
+      "item",
+      16
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 3
+    },
+    {
+     "event": "recv_item",
+     "arg": 17,
+     "send": [],
+     "app": [
+      "item",
+      17
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 2
+    },
+    {
+     "event": "recv_item",
+     "arg": 18,
+     "send": [],
+     "app": [
+      "item",
+      18
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 1
+    },
+    {
+     "event": "recv_item",
+     "arg": 19,
+     "send": [],
+     "app": [
+      "item",
+      19
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "consumed",
+     "send": [
+      [
+       5,
+       5,
+       8
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 8
+    },
+    {
+     "event": "recv_item",
+     "arg": 20,
+     "send": [],
+     "app": [
+      "item",
+      20
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 7
+    },
+    {
+     "event": "recv_item",
+     "arg": 21,
+     "send": [],
+     "app": [
+      "item",
+      21
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 6
+    },
+    {
+     "event": "recv_item",
+     "arg": 22,
+     "send": [],
+     "app": [
+      "item",
+      22
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 5
+    },
+    {
+     "event": "recv_item",
+     "arg": 23,
+     "send": [],
+     "app": [
+      "item",
+      23
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 4
+    },
+    {
+     "event": "recv_item",
+     "arg": 24,
+     "send": [],
+     "app": [
+      "item",
+      24
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 3
+    },
+    {
+     "event": "recv_item",
+     "arg": 25,
+     "send": [],
+     "app": [
+      "item",
+      25
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 2
+    },
+    {
+     "event": "recv_item",
+     "arg": 26,
+     "send": [],
+     "app": [
+      "item",
+      26
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 1
+    },
+    {
+     "event": "recv_item",
+     "arg": 27,
+     "send": [],
+     "app": [
+      "item",
+      27
+     ],
+     "local": null,
+     "state": "open",
+     "out": 0,
+     "in": 0
+    },
+    {
+     "event": "recv_item",
+     "arg": 28,
+     "send": [
+      [
+       4,
+       5,
+       400
+      ]
+     ],
+     "app": [
+      "cancel"
+     ],
+     "local": null,
+     "state": "closed",
+     "out": 0,
+     "in": 0
+    }
+   ]
+  },
+  {
+   "name": "kind 3: no wider window after DONE of the input",
+   "role": "callee",
+   "kind": 3,
+   "steps": [
+    {
+     "event": "recv_item",
+     "arg": "a",
+     "send": [],
+     "app": [
+      "item",
+      "a"
+     ],
+     "local": null,
+     "state": "open",
+     "out": 16,
+     "in": 15
+    },
+    {
+     "event": "recv_done",
+     "send": [],
+     "app": [
+      "input_done"
+     ],
+     "local": null,
+     "state": "input_closed",
+     "out": 16,
+     "in": 15
+    },
+    {
+     "event": "widen",
+     "arg": 4,
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "input_closed",
+     "out": 16,
+     "in": 15
+    },
+    {
+     "event": "finish",
+     "arg": "ok",
+     "send": [
+      [
+       3,
+       5,
+       "ok"
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "closed",
+     "out": 16,
+     "in": 15
+    },
+    {
+     "event": "widen",
+     "arg": 4,
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "closed",
+     "out": 16,
+     "in": 15
+    }
+   ]
+  },
+  {
+   "name": "kind 2: no wider window without the input",
+   "role": "callee",
+   "kind": 2,
+   "steps": [
+    {
+     "event": "widen",
+     "arg": 4,
+     "send": [],
+     "app": null,
+     "local": null,
+     "state": "open",
+     "out": 16,
+     "in": 0
+    },
+    {
+     "event": "finish",
+     "arg": 1,
+     "send": [
+      [
+       3,
+       5,
+       1
+      ]
+     ],
+     "app": null,
+     "local": null,
+     "state": "closed",
+     "out": 16,
      "in": 0
     }
    ]

@@ -70,6 +70,10 @@ def step(s, ev, arg=None):
                     s["used"] = 0
                     s["inn"] = min(MAXU, s["inn"] + REFILL)
                     send.append([5, ID, REFILL])
+        elif ev == "widen":
+            if active and outp:
+                s["inn"] = min(MAXU, s["inn"] + arg)
+                send.append([5, ID, arg])
         elif ev == "conn_lost":
             if active:
                 app = ["error", 502]
@@ -126,6 +130,10 @@ def step(s, ev, arg=None):
                     s["used"] = 0
                     s["inn"] = min(MAXU, s["inn"] + REFILL)
                     send.append([5, ID, REFILL])
+        elif ev == "widen":
+            if st == "open" and inp:
+                s["inn"] = min(MAXU, s["inn"] + arg)
+                send.append([5, ID, arg])
         elif ev == "conn_lost":
             if active:
                 app = ["cancel"]
@@ -180,6 +188,12 @@ cases = [
          [("send_item", "a"), "send_done", ("recv_item", "x")] + rep("consumed", 1) + [("recv_item", i) for i in range(15)] + rep("consumed", 7) + [("recv_item", "y"), ("recv_error", 1002)]),
     case("kind 3: connection ends after cancel without error to the application", C, 3, [("send_item", "a"), "cancel", "conn_lost"]),
     case("kind 1: credits saturate at 2^53 − 1", C, 1, [("recv_credit", MAXU), ("recv_credit", MAXU), ("send_item", "a")]),
+    case("kind 2: a wider window from the start, then CREDIT 8 as always", C, 2,
+         [("widen", 4)] + [("recv_item", i) for i in range(20)] + rep("consumed", 8) + [("recv_item", i) for i in range(20, 28)] + [("recv_item", 28)]),
+    case("kind 3: a wider window while the call runs, also after DONE", C, 3,
+         [("send_item", "a"), "send_done", ("recv_item", "x"), ("widen", 240), ("recv_done", "end"), ("widen", 1)]),
+    case("kind 2: no wider window after cancel", C, 2, ["cancel", ("widen", 4), ("recv_error", 499)]),
+    case("kind 1: no wider window without the output", C, 1, [("widen", 4), ("recv_done", 1)]),
     # callee
     case("kind 0: handler returns result", R, 0, [("finish", "x"), ("finish", "y"), ("recv_error", 499)]),
     case("kind 0: handler with application code", R, 0, [("fail", 1001)]),
@@ -200,6 +214,10 @@ cases = [
     case("kind 3: duplex, output after DONE of the input", R, 3, [("recv_item", "a"), "recv_done", ("send_item", "x"), ("recv_credit", 1), ("finish", "ok")]),
     case("kind 3: connection ends", R, 3, [("recv_item", "a"), "conn_lost", ("recv_item", "b"), ("send_item", "x")]),
     case("kind 2: credits saturate at 2^53 − 1", R, 2, [("recv_credit", MAXU), ("recv_credit", MAXU), ("send_item", "a")]),
+    case("kind 1: a wider window from the start, then CREDIT 8 as always", R, 1,
+         [("widen", 4)] + [("recv_item", i) for i in range(20)] + rep("consumed", 8) + [("recv_item", i) for i in range(20, 28)] + [("recv_item", 28)]),
+    case("kind 3: no wider window after DONE of the input", R, 3, [("recv_item", "a"), "recv_done", ("widen", 4), ("finish", "ok"), ("widen", 4)]),
+    case("kind 2: no wider window without the input", R, 2, [("widen", 4), ("finish", 1)]),
 ]
 
 doc = {
@@ -207,8 +225,8 @@ doc = {
         "Alligator v2, state machine of a call (SPEC 6.2, 6.3, Appendix E; PLANUNG 4.1). The expectations come from an independent model outside the three implementations.",
         "Each case starts in state open with the initial windows from 6.3 (16 credits per existing stream direction) and call ID 5.",
         "role: caller or callee. kind: bit field from 6 (1 = input, 2 = output).",
-        "Events of the caller: send_item (arg), send_done, recv_item (arg), recv_credit (n), recv_done (result), recv_error (code), cancel, consumed (application has consumed an item), conn_lost.",
-        "Events of the callee: recv_item, recv_done, recv_credit, recv_error, send_item, finish (result), fail (code), consumed, conn_lost.",
+        "Events of the caller: send_item (arg), send_done, recv_item (arg), recv_credit (n), recv_done (result), recv_error (code), cancel, consumed (application has consumed an item), widen (n; the receiver of a fast stream grants n more than the initial window, 5.7), conn_lost.",
+        "Events of the callee: recv_item, recv_done, recv_credit, recv_error, send_item, finish (result), fail (code), consumed, widen (n), conn_lost.",
         "After each step: send = frames as arrays per 6.1 (the callee's DONE always with a result, even null), app = notification to the application (item, result, error with code, cancel = abort the handler, input_done) or null, local = blocked (no credit) / invalid (not allowed in this state or with this kind) or null, state, out = credits for sending, in = items that may still be received.",
         "States: open, input_closed, aborting (caller only), closed. For the caller, closed means: ID free.",
         "A receiver grants CREDIT 8 after 8 consumed items as long as the direction is open. Credits and allowed items saturate at 2^53 − 1.",

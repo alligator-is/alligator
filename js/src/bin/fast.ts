@@ -12,8 +12,9 @@
  * | 25 | scraps | the same, ordered: false | returns every item |
  *
  * The client reads or sends until number 100 is through. What arrives grows; some may be missing. To `pieces` it
- * sends bursts of 24, more than the 16 credits at the start, and says how many of one came back. From `scraps`
- * they may come back in any order, but none twice; it says how many were overtaken.
+ * sends bursts and says how many of one came back: 24 items in datagrams, more than wait without "queue", and 56
+ * where there are none, more than the 16 credits of the start and the 32 that wait. From `scraps` they may come
+ * back in any order, but none twice; it says how many were overtaken.
  */
 import { call, duplex, notify, source } from "../api.ts";
 import { KIND } from "../manifest.ts";
@@ -23,7 +24,6 @@ const describe = { delivery: "fast" };
 const marks = [0, 0];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LAST = 100;
-const PIECES = 24;
 const LAST_SCRAP = 500;
 
 export function fastMethods(): ServiceMethod[] {
@@ -119,13 +119,14 @@ export async function fastClient(c: RpcConn): Promise<string> {
  */
 async function pieces(c: RpcConn): Promise<number> {
 	const d = duplex(c, "pieces");
+	const burst = hasDatagrams(c) ? 24 : 56;
 	let last = -1;
 	let count = 0;
 	let whole = 0;
 	const end = Date.now() + 20_000;
 	const sending = (async () => {
 		for (let n = 0; !whole && Date.now() < end; ) {
-			for (let i = 0; i < PIECES; i++) await d.send(n++);
+			for (let i = 0; i < burst; i++) await d.send(n++);
 			// if its last item is lost, the next burst follows after 500 ms
 			for (const next = Date.now() + 500; !whole && last !== n - 1 && Date.now() < next; ) await sleep(1);
 		}
@@ -133,10 +134,10 @@ async function pieces(c: RpcConn): Promise<number> {
 	})();
 	for await (const v of d) {
 		if (typeof v !== "number" || v <= last) throw new Error(`pieces: ${v} after ${last}`);
-		if (Math.floor(v / PIECES) !== Math.floor(Math.max(last, 0) / PIECES)) count = 0;
+		if (Math.floor(v / burst) !== Math.floor(Math.max(last, 0) / burst)) count = 0;
 		last = v;
 		count++;
-		if (v % PIECES === PIECES - 1 && v > PIECES && !whole) whole = count;
+		if (v % burst === burst - 1 && v > burst && !whole) whole = count;
 	}
 	await sending;
 	return whole;

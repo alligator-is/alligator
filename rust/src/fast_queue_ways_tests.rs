@@ -25,6 +25,7 @@ fn queued() -> Queued {
         let send = move |c: Call, _: Input, out: Output| {
             let done = done.clone();
             async move {
+                until("no credits", || have_credits(&c.conn, queue)).await;
                 for i in 1..=number(c.args.first().cloned()) {
                     output_send(&out, int(i)).await?;
                 }
@@ -60,6 +61,16 @@ fn queued() -> Queued {
     }
 }
 
+/// With as many credits as each call has from a `queue` where there are no datagrams.
+fn have_credits(c: &RpcConn, queue: u64) -> bool {
+    let st = c.state.lock().unwrap();
+    let most = queue.max(STREAM_WINDOW);
+    let sends = |e: &EntryRef| may_send_item(&e.data.lock().unwrap().st);
+    let has = |e: &EntryRef| e.data.lock().unwrap().st.out >= most;
+    let mut calls = st.inbound.values().chain(st.out.values());
+    has_datagrams(c) || calls.all(|e| !sends(e) || has(e))
+}
+
 fn knows_queue(c: &RpcConn, method: u64) -> bool {
     c.fast.lock().unwrap().rules.contains_key(&method)
 }
@@ -84,7 +95,8 @@ async fn queue_of_the_output() {
                 let newest = || s.e.data.lock().unwrap().items.back() == Some(&int(100));
                 until("the newest is missing", newest).await;
             } else {
-                want = (1..=16).chain(want).collect(); // as many as there were credits
+                let credits = queue.max(STREAM_WINDOW);
+                want = (1..=credits).chain(want).collect(); // as many as there were credits
             }
             let mut got = vec![];
             while got.last() != Some(&100) {
@@ -111,6 +123,7 @@ async fn queue_of_the_input() {
         let s = open_stream_name(&c, "take", vec![]).await.unwrap();
         until("no $fast", || knows_queue(&c, TAKE)).await;
         assert!(peer_takes_fast(&c, TAKE));
+        until("no credits", || have_credits(&c, 32)).await;
         for i in 1..=100 {
             stream_send(&s, int(i)).await.unwrap();
         }
@@ -118,7 +131,7 @@ async fn queue_of_the_input() {
         if way == Way::Quic {
             sleep(Duration::from_millis(200)).await; // until all have arrived
         } else {
-            want = (1..=16).chain(want).collect();
+            want = (1..=32).chain(want).collect();
         }
         q.hold.send_replace(true);
         for n in want {

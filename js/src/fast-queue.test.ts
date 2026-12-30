@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
+import { STREAM_WINDOW } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { dropOwn, fastArgs, keepOwn, MAX_FAST_BYTES } from "./fast-queue.ts";
 import { MAX_FAST_FRAME, MAX_FAST_METHODS, onFast } from "./fast.ts";
@@ -10,6 +11,7 @@ import { serveNode } from "./limits.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { closeRpc, createService, openStreamName, serveRpc, streamCancel, streamRecv, streamSend, type RpcConn, type ServiceMethod, type Stream } from "./rpc.ts";
+import type { CallEntry } from "./rpc-calls.ts";
 import { MAX_FAST_QUEUE } from "./schema.ts";
 import { connectHello } from "./transport.ts";
 
@@ -23,6 +25,9 @@ async function until(what: string, ready: () => boolean): Promise<void> {
 	for (const end = Date.now() + 5_000; !ready(); await sleep(1)) assert.ok(Date.now() < end, what);
 }
 
+/** With as many credits as each of these calls has from a `queue`. */
+const haveCredits = (calls: Map<number, CallEntry>, queue: number) => () => [...calls.values()].every((e) => e.st.out >= Math.max(queue, STREAM_WINDOW));
+
 type Probe = { sent: number; got: Value[]; release: () => void };
 
 /** `burst` and `few` send the numbers up to their argument; `take` reads none of its items before the release. */
@@ -33,6 +38,7 @@ function methods(p: Probe, hold: Promise<void>): ServiceMethod[] {
 		kind: KIND.output,
 		describe: queued(queue),
 		stream: async (c, _input, output, signal) => {
+			await until("no credits", haveCredits(c.conn.in, queue)); // the caller says how many may come
 			for (let i = 1; i <= (c.args[0] as number); i++) await output(i);
 			p.sent++;
 			await new Promise((r) => signal.addEventListener("abort", r));
@@ -89,7 +95,7 @@ test("the newest few items of the output wait", async (t) => {
 		const s = await openStreamName(c, name, [100]);
 		await until("the sender waits", () => p.sent === 1); // although nobody reads
 		// first as many as there were credits
-		assert.deepEqual(await readUpTo(s, 100), [...numbers(1, 16), ...numbers(101 - queue, 100)], name);
+		assert.deepEqual(await readUpTo(s, 100), [...numbers(1, Math.max(queue, STREAM_WINDOW)), ...numbers(101 - queue, 100)], name);
 		streamCancel(s);
 	}
 	assert.ok(c.peerFast && !c.peerFast.has(30), "a queue alone makes no input fast");
@@ -100,10 +106,11 @@ test("the newest few items of the input wait", async (t) => {
 	const { c, p } = await connected(t);
 	const s = await openStreamName(c, "take");
 	await until("no $fast", () => !!c.peerFast?.has(32));
+	await until("no credits", haveCredits(c.out, 32));
 	for (let i = 1; i <= 100; i++) await streamSend(s, i);
 	p.release();
 	await until("the newest is missing", () => p.got.at(-1) === 100);
-	assert.deepEqual(p.got, [...numbers(1, 16), ...numbers(69, 100)]);
+	assert.deepEqual(p.got, [...numbers(1, 32), ...numbers(69, 100)]);
 });
 
 test("queue in a description", () => {

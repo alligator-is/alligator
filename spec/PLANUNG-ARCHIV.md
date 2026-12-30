@@ -8279,6 +8279,41 @@ Tests: `go/fast_queue_test.go`, `go/fast_order_test.go`, `rust/src/fast_queue_te
 über alle Sprachen die Methoden `pieces` und `scraps` der Test-Peers (`interop/run.ts`, `interop/quic.ts`, dort auch über eine schlechte Leitung). `alligator node methods` zeigt
 `source fast queue 32 unordered`. Die Anleitung zu QUIC hat dafür einen Schritt.
 
+### FQ8 Schnelle Streams ohne Datagramme: das Fenster (gemeldet aus einer Anwendung, umgesetzt 2026-12-30, SPEC 0.214)
+
+**Befund:** Eine Anwendung sendete Video über einen schnellen Stream mit `queue`. Über TCP und über ein Relay kam ein großer Teil nie an, obwohl die Leitung frei war; dieselben
+Daten als `NOTIFY` kamen durch. Ohne Datagramme braucht jedes Item einen Credit, und davon gab es wie bei jedem Stream 16. Mehr als 16 Items je Hin- und Rückweg gingen also nicht
+hinaus, und die `queue` half nur gegen kurze Schübe, nicht auf Dauer. Bei FQ1 bis FQ7 fiel das nicht auf, weil dort nur ohne Verzögerung gemessen wurde.
+
+Gemessen in Go: Video mit 2,6 Mbit/s, Schübe bis 160 Items, `queue` 128. Angekommen, in Klammern das mittlere Alter:
+
+| Hin und zurück, Leitung | Weg | vorher | jetzt | `NOTIFY` |
+|---|---|---|---|---|
+| 50 ms, 10 Mbit/s | TCP | 56 % (269 ms) | 99 bis 100 % (42 ms) | 96 % (39 ms) |
+| 50 ms, 10 Mbit/s | Relay | 52 bis 53 % | 99 bis 100 % (43 ms) | 96 % |
+| 100 ms, 6 Mbit/s | TCP | 30 % | 98 bis 100 % (bis 92 ms) | 95 bis 96 % (77 ms) |
+| 100 ms, 6 Mbit/s | Relay | 28 bis 30 % | 98 bis 100 % | 95 bis 96 % |
+
+| Nr. | Frage | Entscheid |
+|---|---|---|
+| FQ8 | Wer vergrößert das Fenster? | Der Empfänger, mit einem zusätzlichen `CREDIT queue − 16` am Anfang. Nähme sich der Sender die Credits selbst, weil er die `queue` kennt, bräche ein alter Empfänger den Aufruf mit `400` ab. So braucht es kein neues Feld und keine Aushandlung: Für einen alten Sender ist es ein `CREDIT` wie jeder andere. |
+| FQ9 | Wie groß? | So groß wie `queue`, ohne eine zweite Zahl. Sie sagt schon, wie viele Items der Empfänger aufhebt, und mehr darf er nicht erlauben, sonst fehlte ihm der Platz. Nachgefüllt wird wie bisher 8 je 8 verarbeitete. |
+| FQ10 | Was kostet das? | Höchstens 256 Items zu 1 KB je Aufruf, und das Byte-Budget (6.5) gilt weiter. Auf einer zu langsamen Leitung liegen bis zu `queue` Items auf dem Weg und ebenso viele beim Sender; so alt können sie bei der Ankunft sein. Bei `NOTIFY` ist es bis zu 1 MiB. Darum steht in der Anleitung, wie groß die Zahl sein soll. |
+| FQ11 | Wann erfährt es der Aufrufer? | Aus `$fast`, wie bei FQ3. Beim ersten Aufruf einer Verbindung kommt es nach dem `CALL`; dann vergrößert er das Fenster der laufenden Aufrufe. Nie vor dem `CALL`: Ein `CREDIT` zu einer ID, die es noch nicht gibt, ginge verloren. |
+
+**Nicht geändert:** normale Streams, eine `queue` bis 16 und Verbindungen mit Datagrammen; dort braucht ein Item keinen Credit. Das Relay selbst: Es bündelt die Bytes eines Tunnels in Items bis
+16 KiB, sein eigenes Fenster von 16 ist damit nicht im Weg.
+
+**Mit alten Knoten:** Ausprobiert gegen `2.0.0-alpha.4`, in beide Richtungen, über eine Leitung mit 100 ms hin und zurück. Die Test-Peers aller drei Sprachen
+verstehen sich in beiden Rollen. Es kommt nur auf den Empfänger an: Von 600 Items pro Sekunde (gemessen in TypeScript) kommen bei einem neuen alle an, auch von einem alten Sender; bei einem
+alten 28 bis 29 % wie bisher, auch von einem neuen Sender. Ein altes Relay dazwischen ändert nichts.
+
+**Grenze von `NOTIFY`:** Beim Wiederholen unter Last fehlten in Go einzelne `NOTIFY`s, nie ein Item. Kommen mehrere Schübe zusammen an, sind es mehr als die 64 offenen Aufrufe einer
+Verbindung (6.5), und die übrigen verfallen. Das ist so gewollt. Die 96 % in der Tabelle kommen vermutlich auch daher. Ein Stream mit `queue` hat diese Grenze nicht.
+
+Tests: `go/fast_window_test.go`, `js/src/fast-window.test.ts`, `rust/tests/fast_window.rs` (Grenze des Fensters in beide Richtungen mit Frames von Hand; 1200 Items mit 100 ms hin und zurück über TCP und
+durch ein Relay, neben einem `NOTIFY`), sieben neue Folgen in `vectors/call-states.json`; über alle Sprachen `pieces` mit Schüben von 56 Items (`interop/run.ts`).
+
 ### RL Relay und Router: eigene Durchsicht (angenommen und umgesetzt 2026-12-29, SPEC 0.209)
 
 Das Relay und das Hole Punching noch einmal ganz durchgesehen, mit der Frage: Was kann ein einzelner Peer, ein Inhaber einer Reservierung oder ein Relay anderen antun?

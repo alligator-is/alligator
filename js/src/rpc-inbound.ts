@@ -8,7 +8,7 @@ import { decodeFrames, encodeFrames, type Frame } from "./frames.ts";
 import type { Value } from "./cbor.ts";
 import { isAlligatorError, alligatorError } from "./errors.ts";
 import { queueOf, tellsFast } from "./fast-queue.ts";
-import { isFast, onFast, tellFast } from "./fast.ts";
+import { isFast, onFast, tellFast, widen } from "./fast.ts";
 import { FIRST_APP_METHOD_ID, KIND, METHOD } from "./manifest.ts";
 import { MAX_PLAINTEXT, recv } from "./secure.ts";
 import { callActive, CODE, newCallState, sendableCode, type CallEvent } from "./callstate.ts";
@@ -186,6 +186,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	e.sendTimeoutMs = own ?? 0;
 	c.in.set(id, e);
 	if (e.fast && tellsFast(m)) tellFast(c);
+	widen(c, e);
 	if (limit > 0 && (own !== undefined || !m.stream)) {
 		const t = setTimeout(() => {
 			stepEntry(c, e, { type: "fail", code: CODE.timeout }); // too long: ERROR 504 (SPEC 4)
@@ -253,7 +254,11 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
  */
 function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	if (method === METHOD.goaway) return onGoaway(c, args); // protocol: always, also before admission
-	if (method === METHOD.fast) return onFast(c, args);
+	if (method === METHOD.fast) {
+		onFast(c, args);
+		for (const e of c.out.values()) widen(c, e); // those that did not wait for it
+		return;
+	}
 	if (c.goawaySent !== undefined) return; // after the own $goaway nothing more runs (VM11)
 	const m = c.service.handlers.get(method);
 	if (!m?.handler || m.kind !== KIND.notify || c.in.size + c.notes.size >= c.maxInbound) return;

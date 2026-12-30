@@ -48,8 +48,8 @@ export type CallState = {
 /**
  * Events of a call: the application sends an item or closes the input, frames are received
  * (`ITEM`, `CREDIT`, `DONE`, `ERROR`), the caller cancels, the application has processed a
- * received item (`consumed`), the connection ends, or the handler returns a result
- * (`finish`) or fails (`fail`).
+ * received item (`consumed`), the receiver of a fast stream lets `n` more items come at once
+ * (`widen`, 5.7), the connection ends, or the handler returns a result (`finish`) or fails (`fail`).
  */
 export type CallEvent =
 	| { type: "send_item"; value: Value }
@@ -60,6 +60,7 @@ export type CallEvent =
 	| { type: "recv_error"; code: number }
 	| { type: "cancel" }
 	| { type: "consumed" }
+	| { type: "widen"; n: number }
 	| { type: "conn_lost" }
 	| { type: "finish"; value?: Value }
 	| { type: "fail"; code: number };
@@ -134,6 +135,8 @@ function stepCaller(s: CallState, e: CallEvent): [CallState, CallStep] {
 			return [{ ...s, phase: "aborting" }, { send: [{ type: "error", id: s.id, code: CODE.canceled }] }];
 		case "consumed":
 			return active && output ? consumed(s) : [s, none];
+		case "widen":
+			return active && output ? grant(s, e.n) : [s, none];
 		case "conn_lost":
 			return [{ ...s, phase: "closed" }, active ? { send: [], app: { type: "error", code: CODE.connectionLost } } : none];
 		default:
@@ -176,6 +179,8 @@ function stepCallee(s: CallState, e: CallEvent): [CallState, CallStep] {
 			return [{ ...s, phase: "closed" }, { send: [{ type: "error", id: s.id, code: sendableCode(e.code) ? e.code : CODE.internal }] }];
 		case "consumed":
 			return s.phase === "open" && input ? consumed(s) : [s, none];
+		case "widen":
+			return s.phase === "open" && input ? grant(s, e.n) : [s, none];
 		case "conn_lost":
 			return [{ ...s, phase: "closed" }, active ? { send: [], app: { type: "cancel" } } : none];
 		default:
@@ -186,5 +191,7 @@ function stepCallee(s: CallState, e: CallEvent): [CallState, CallStep] {
 /** Counts processed ITEMs and grants new credits after STREAM_REFILL (SPEC 6.3). */
 function consumed(s: CallState): [CallState, CallStep] {
 	if (s.used + 1 < STREAM_REFILL) return [{ ...s, used: s.used + 1 }, { send: [] }];
-	return [{ ...s, used: 0, in: addCredit(s.in, STREAM_REFILL) }, { send: [{ type: "credit", id: s.id, n: STREAM_REFILL }] }];
+	return grant({ ...s, used: 0 }, STREAM_REFILL);
 }
+
+const grant = (s: CallState, n: number): [CallState, CallStep] => [{ ...s, in: addCredit(s.in, n) }, { send: [{ type: "credit", id: s.id, n }] }];

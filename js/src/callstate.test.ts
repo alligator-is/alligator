@@ -16,6 +16,7 @@ function event(name: string, arg: unknown): CallEvent {
 		case "finish":
 			return { type: name, value: arg as Value };
 		case "recv_credit":
+		case "widen":
 			return { type: name, n: arg as number };
 		case "recv_error":
 		case "fail":

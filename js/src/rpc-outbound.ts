@@ -5,7 +5,7 @@
 import { callWithId, encodeFrames } from "./frames.ts";
 import { encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
-import { notifyFast } from "./fast.ts";
+import { notifyFast, widen } from "./fast.ts";
 import { EMPTY_MANIFEST_HASH } from "./hello.ts";
 import { cacheGet, cachePut, findMethod, KIND, METHOD, verifyManifest, type Method } from "./manifest.ts";
 import { MAX_PLAINTEXT, mayInitiate } from "./secure.ts";
@@ -102,6 +102,7 @@ export async function openCall(c: RpcConn, method: number, kind: number, args: V
 	const e: CallEntry = { id, method, callee: false, st: newCallState(false, kind, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
 	c.out.set(id, e);
 	sendEncoded(c, callWithId(b, id));
+	widen(c, e);
 	return e;
 }
 

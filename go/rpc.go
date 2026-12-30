@@ -154,6 +154,8 @@ type callEntry struct {
 	own          []fastItem // the own items that wait for the way out (fast_queue.go)
 	turns        int        // how often the call is in fastState.waiting
 	flushing     bool       // without datagrams: somebody sends own
+	asked        bool       // caller: the CALL is on its way, so a CREDIT may follow
+	widened      bool       // the other side may send as many items ahead as queue says (widen)
 	viaDatagram  bool       // an item came in a datagram, the last with the counter lastDatagram
 	lastDatagram uint64
 }

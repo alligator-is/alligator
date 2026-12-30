@@ -5,9 +5,9 @@
  * connection like all others. Same behaviour as go/fast.go and rust/src/fast.rs. The items that wait: fast-queue.ts.
  */
 import { isUint, type Value } from "./cbor.ts";
-import { maySendItem } from "./callstate.ts";
+import { maySendItem, STREAM_WINDOW } from "./callstate.ts";
 import { alligatorError } from "./errors.ts";
-import { dropOwn, isFastEntry, keepOwn, takeOwn } from "./fast-queue.ts";
+import { dropOwn, fastQueue, isFastEntry, keepOwn, takeOwn } from "./fast-queue.ts";
 import { METHOD } from "./manifest.ts";
 import { roomToSend, SEND_HIGH, sendEncoded, sendFrame } from "./outbox.ts";
 import type { RpcConn } from "./rpc.ts";
@@ -42,6 +42,18 @@ export function onFast(c: { peerFast?: Set<number>; peerQueues?: Map<number, num
 	const said = args.slice(0, MAX_FAST_METHODS);
 	c.peerFast = new Set(said.filter(isUint));
 	c.peerQueues = new Map(said.filter(isFastEntry).map(([id, queue]) => [id, queue]));
+}
+
+/**
+ * Lets the other side of a fast stream send as many items ahead as may wait, if that is more than the initial
+ * window (SPEC 5.7). Otherwise a burst comes in pieces of 16, one for each time there and back. Once per call;
+ * not where the items go in datagrams, which need no credit. At the caller only after the CALL.
+ */
+export function widen(c: RpcConn, e: CallEntry): void {
+	const n = fastQueue(c, e) - STREAM_WINDOW;
+	if (n <= 0 || e.widened || hasDatagrams(c)) return;
+	e.widened = true;
+	stepEntry(c, e, { type: "widen", n });
 }
 
 /** Do the own items of this call go fast? */

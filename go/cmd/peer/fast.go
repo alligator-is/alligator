@@ -19,7 +19,6 @@ import (
 
 const (
 	lastFast  = 100
-	pieces    = 24 // more than the 16 credits at the start
 	lastScrap = 500
 )
 
@@ -245,6 +244,10 @@ func fastPieces(ctx context.Context, c *alligator.RPCConn) (int, error) {
 	p, err := alligator.Duplex(ctx, c, "pieces")
 	if err != nil {
 		return 0, err
+	}
+	pieces := uint64(56) // more than the 16 credits of the start and the 32 that wait
+	if alligator.HasDatagrams(c) {
+		pieces = 24 // more than wait without "queue"
 	}
 	next, through := make(chan struct{}, 1), make(chan struct{})
 	sending := make(chan error, 1)

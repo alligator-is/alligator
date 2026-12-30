@@ -5,14 +5,14 @@ use crate::access::Access;
 use crate::callstate::{CallEvent, call_active};
 use crate::cbor::Value;
 use crate::describe_text::STANDARD_LANG;
-use crate::fast::{notify_fast, peer_takes_fast};
+use crate::fast::{notify_fast, peer_takes_fast, widen};
 use crate::frames::{Frame, MAX_FRAME_UINT, call_with_id};
 use crate::goaway::going_away;
 use crate::identity::PeerId;
 use crate::lanes::{end_lane, lane_for_call, own_lanes, start_call};
 use crate::manifest::{
-    KIND_CALL, METHOD_DESCRIBE, METHOD_MANIFEST, Method, cache_get, cache_put, find_method,
-    verify_manifest,
+    KIND_CALL, KIND_OUTPUT, METHOD_DESCRIBE, METHOD_MANIFEST, Method, cache_get, cache_put,
+    find_method, verify_manifest,
 };
 use crate::outbox::{encode_fitting, queue_encoded, queue_failed, queue_frame, room_to_send};
 use crate::rpc::{
@@ -144,6 +144,9 @@ pub(crate) async fn open_call_with(
     };
     if !sent {
         queue_failed(c);
+    }
+    if kind & KIND_OUTPUT != 0 {
+        widen(c, &e);
     }
     Ok(e)
 }

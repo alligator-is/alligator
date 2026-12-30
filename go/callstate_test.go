@@ -31,7 +31,7 @@ var eventNames = map[string]CallEventType{
 	"send_item": EvSendItem, "send_done": EvSendDone, "recv_item": EvRecvItem,
 	"recv_credit": EvRecvCredit, "recv_done": EvRecvDone, "recv_error": EvRecvError,
 	"cancel": EvCancel, "consumed": EvConsumed, "conn_lost": EvConnLost,
-	"finish": EvFinish, "fail": EvFail,
+	"finish": EvFinish, "fail": EvFail, "widen": EvWiden,
 }
 
 var phaseNames = map[CallPhase]string{

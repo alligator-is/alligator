@@ -6,8 +6,6 @@ use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::time::Duration;
 
 const LAST: i128 = 100;
-/// more than the 16 credits at the start
-const BURST: i128 = 24;
 const LAST_SCRAP: i128 = 500;
 const MS: Duration = Duration::from_millis(1);
 
@@ -202,11 +200,15 @@ async fn flow(c: &RpcConn) -> Result<String, String> {
 /// does not count: datagrams may overtake the call.
 async fn pieces(c: &RpcConn) -> Result<u64, String> {
     let p = duplex(c, "pieces", vec![]).await.map_err(e("pieces"))?;
+    let burst = match has_datagrams(c) {
+        true => 24,  // more than wait without "queue"
+        false => 56, // more than the 16 credits of the start and the 32 that wait
+    };
     let (whole, news) = (AtomicU64::new(0), tokio::sync::Notify::new());
     let send = async {
         let mut n = 0;
         while whole.load(SeqCst) == 0 {
-            for _ in 0..BURST {
+            for _ in 0..burst {
                 stream_send(&p, Value::Int(n))
                     .await
                     .map_err(e("pieces send"))?;
@@ -220,13 +222,13 @@ async fn pieces(c: &RpcConn) -> Result<u64, String> {
     let read = async {
         let (mut last, mut count) = (-1, 0);
         while let Some(v) = stream_recv(&p).await.map_err(e("pieces"))? {
-            if number(&v) / BURST != last.max(0) / BURST {
+            if number(&v) / burst != last.max(0) / burst {
                 count = 0;
             }
             grows("pieces", &mut last, &v)?;
             count += 1;
-            if last % BURST == BURST - 1 && whole.load(SeqCst) == 0 {
-                if last > BURST {
+            if last % burst == burst - 1 && whole.load(SeqCst) == 0 {
+                if last > burst {
                     whole.store(count, SeqCst);
                 }
                 news.notify_one();

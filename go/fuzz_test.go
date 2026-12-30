@@ -411,7 +411,8 @@ func FuzzDHTPacket(f *testing.F) {
 // other side are arbitrary, those of the application as a library produces them.
 // Invariants: never more ITEMs arrive at the application than credits were
 // granted; never more ITEMs go out than credits were there; CLOSED stays CLOSED and sends
-// nothing more; all frames carry the ID of the call; the receive window stays ≤ 16.
+// nothing more; all frames carry the ID of the call; the receive window stays
+// at 16 and what it was widened by.
 func FuzzCallState(f *testing.F) {
 	f.Add([]byte{0x03, 0, 1, 2, 1, 7, 1, 2, 0, 9, 0})
 	f.Add([]byte{0x13, 0, 0, 0, 0, 3, 3, 4, 0, 10, 0})
@@ -423,9 +424,10 @@ func FuzzCallState(f *testing.F) {
 		callee, kind := data[0]&0x10 != 0, data[0]&3
 		s := NewCallState(callee, kind, 42)
 		granted, sendable := s.In, s.Out // credits for receiving and sending
+		window := uint64(StreamWindow)
 		var delivered, consumed, sent uint64
 		for i := 1; i+1 < len(data); i += 2 {
-			ev := CallEvent{Type: CallEventType(data[i] % 11), N: uint64(data[i+1])}
+			ev := CallEvent{Type: CallEventType(data[i] % 12), N: uint64(data[i+1])}
 			switch ev.Type {
 			case EvSendItem, EvRecvItem, EvRecvDone, EvFinish:
 				ev.Value = uint64(i)
@@ -465,14 +467,17 @@ func FuzzCallState(f *testing.F) {
 			if ev.Type == EvConsumed {
 				consumed++
 			}
+			if ev.Type == EvWiden {
+				window += ev.N
+			}
 			if delivered > granted {
 				t.Fatalf("more ITEMs accepted (%d) than credits granted (%d)", delivered, granted)
 			}
 			if sent > sendable {
 				t.Fatalf("more ITEMs sent (%d) than credits were there (%d)", sent, sendable)
 			}
-			if s.In > StreamWindow {
-				t.Fatalf("receive window %d > %d", s.In, StreamWindow)
+			if s.In > window {
+				t.Fatalf("receive window %d > %d", s.In, window)
 			}
 		}
 	})

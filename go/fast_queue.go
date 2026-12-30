@@ -83,6 +83,23 @@ func fastQueue(c *RPCConn, e *callEntry) int {
 	return max(c.fast.queues[e.method], 1)
 }
 
+// widen lets the other side of a fast stream send as many items ahead as may wait, if that is more than the
+// initial window (SPEC 5.7). Otherwise a burst comes in pieces of 16, one for each time there and back. Once
+// per call; not where the items go in datagrams, which need no credit. At the caller only after the CALL.
+// c.mu is locked.
+func widen(c *RPCConn, e *callEntry) {
+	more := fastQueue(c, e) - StreamWindow
+	if more <= 0 || e.widened || c.fast.datagrams {
+		return
+	}
+	e.widened = true
+	for _, f := range stepEntry(c, e, CallEvent{Type: EvWiden, N: uint64(more)}).Send {
+		if b, err := EncodeFrames(f); err == nil {
+			queueEncoded(c, e.lane, f, b, true)
+		}
+	}
+}
+
 // fastOrdered: does the other side of a call drop what was overtaken? At both of its ends; c.mu is locked.
 func fastOrdered(c *RPCConn, e *callEntry) bool {
 	if e.callee {

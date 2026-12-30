@@ -43,9 +43,12 @@ export function fastArgs(methods: ServiceMethod[]): Value[] {
 type Queues = Pick<RpcConn, "peerQueues" | "fastBytes">;
 type Own = Pick<CallEntry, "callee" | "method" | "queue" | "own">;
 
+/** `queue` of the method of a call, at both of its ends. */
+export const fastQueue = (c: Queues, e: Own): number => (e.callee ? e.queue : c.peerQueues?.get(e.method)) ?? 1;
+
 /** Puts an own item behind those of its call that wait. */
 export function keepOwn(c: Queues, e: Own, item: OwnItem): void {
-	const queue = (e.callee ? e.queue : c.peerQueues?.get(e.method)) ?? 1;
+	const queue = fastQueue(c, e);
 	e.own ??= [];
 	while (e.own.length > 0 && (e.own.length >= queue || (c.fastBytes ?? 0) + item.frame.length > MAX_FAST_BYTES)) takeOwn(c, e);
 	e.own.push(item);

@@ -96,6 +96,11 @@ func onFast(c *RPCConn, args []any) {
 			c.fast.queues[id], c.fast.unordered[id] = queue, !ordered
 		}
 	}
+	for _, e := range c.out { // those that did not wait for it
+		if e.asked {
+			widen(c, e)
+		}
+	}
 }
 
 func peerTakesFast(c *RPCConn, method uint64) bool {

@@ -111,7 +111,7 @@ Die Befunde aus Phase 1b (PLANUNG.md, Abschnitt 19) stehen in SPEC 0.12.
 
 Phase 2 (Streams, Credits, `notify`):
 - 2.1 Zustandsautomat eines Aufrufs nach Anhang E als reine Funktion, mit Credits
-  (`callstate`), geprüft gegen `vectors/call-states.json` (35 Fälle). Die Befunde
+  (`callstate`), geprüft gegen `vectors/call-states.json` (42 Fälle). Die Befunde
   (PLANUNG.md, Abschnitt 21) stehen in SPEC 0.13.
 - 2.2 Credits in der Verbindung: Jeder Aufruf läuft über den Automaten; Streams mit
   kind 1 bis 3 und vorläufigen Funktionen (`OpenStream`/`openStream`/`open_stream`,
@@ -1127,3 +1127,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Vierte Alpha veröffentlicht (2026-12-30): `2.0.0-alpha.4` auf crates.io und npm, `v0.1.0-alpha.4` für Go, die App `0.4.0` und der Befehl als fertiges Programm.
   Wer Knoten betreibt, sollte alle aktualisieren: Viele Fehler bei Widerrufen, Relays und QUIC sind behoben. Neu sind vor allem Vollmachten für Partner, der einfachere Zugang
   in der App und umbenannte Methoden. Knoten der dritten Alpha und neue verstehen sich; Berechtigungen, die ein Partner ausstellt, lehnt ein alter Knoten aber ab. SPEC 0.213.
+- Schnelle Streams über TCP und Relays nicht mehr gebremst (FQ8 bis FQ11, 2026-12-30): Auch mit einer großen `queue` durften nur 16 Items zugleich unterwegs sein. Von einem Video mit
+  2,6 Mbit/s kam bei 50 ms hin und zurück darum nur gut die Hälfte an, während `NOTIFY` durchkam. Jetzt dürfen so viele Items unterwegs sein, wie `queue` sagt, und es kommt an, was
+  gesendet wird, auch über ein Relay. Mit Datagrammen, ohne `queue` und bei normalen Streams ändert sich nichts. Alte und neue Knoten verstehen sich; schneller wird es, sobald
+  der Empfänger neu ist. SPEC 0.214.

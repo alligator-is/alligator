@@ -335,6 +335,11 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 	if e.fast && tellsFast(m) {
 		tellFast(c)
 	}
+	if e.queue > StreamWindow {
+		c.mu.Lock()
+		widen(c, e)
+		c.mu.Unlock()
+	}
 	sendAll(c, l, answer)
 	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c, guest: guest})
 	return true

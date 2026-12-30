@@ -38,6 +38,7 @@ fn event(name: &str, arg: Option<&J>) -> CallEvent {
         "conn_lost" => CallEvent::ConnLost,
         "finish" => CallEvent::Finish(value()),
         "fail" => CallEvent::Fail(n()),
+        "widen" => CallEvent::Widen(n()),
         _ => panic!("unknown event {name}"),
     }
 }

@@ -3,7 +3,7 @@
 use crate::callstate::{CallEvent, call_active, new_call_state};
 use crate::cbor::Value;
 use crate::describe_text::{describe_lang, descriptions_in};
-use crate::fast::{Own, on_fast, tell_fast};
+use crate::fast::{Own, on_fast, tell_fast, widen};
 use crate::fast_queue::{late_item, tells_fast};
 use crate::frames::{Frame, decode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
@@ -222,6 +222,7 @@ pub(crate) fn new_entry(
             load: false,
             own: Own::default(),
             last_datagram: None,
+            widened: false,
         }),
         changed: watch::Sender::new(0),
     })
@@ -470,6 +471,7 @@ pub(crate) fn handle_call(
     if e.fast && tells_fast(kind, e.rule) {
         tell_fast(c);
     }
+    widen(c, &e);
     for (r, message) in steps {
         step_done(c, &e, &r, message);
     }
@@ -588,7 +590,10 @@ pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         return on_goaway(c, &args); // protocol: always, also before admission
     }
     if method == METHOD_FAST {
-        return on_fast(&mut c.fast.lock().unwrap(), &args);
+        on_fast(&mut c.fast.lock().unwrap(), &args);
+        // an own call is there once its CALL is on its way
+        let calls: Vec<_> = c.state.lock().unwrap().out.values().cloned().collect();
+        return calls.iter().for_each(|e| widen(c, e)); // those that did not wait for it
     }
     let Some((name, Handler::Notify(f))) = c.service.handlers.get(&method).cloned() else {
         return;

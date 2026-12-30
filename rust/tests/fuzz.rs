@@ -332,7 +332,7 @@ fn fuzz_dht_packet() {
 
 /// Event sequences on the state machine (Appendix E). Invariants as in Go and TS: never more
 /// ITEMs accepted than credits granted, never more sent than credits available, CLOSED
-/// stays CLOSED, all frames with the call's ID, receive window ≤ 16.
+/// stays CLOSED, all frames with the call's ID, receive window at most 16 and what it was widened by.
 #[test]
 fn fuzz_state_machine() {
     let mut r = Rng(seed());
@@ -341,10 +341,11 @@ fn fuzz_state_machine() {
         let mut s = new_call_state(callee, (r.next() % 4) as u8, 42);
         let (mut granted, mut sendable) = (s.inn, s.out);
         let (mut delivered, mut consumed, mut sent) = (0u64, 0u64, 0u64);
+        let mut window = STREAM_WINDOW;
         let mut trace = Vec::new();
         for k in 0..r.below(64) {
-            let t = r.next() % 11;
-            let n = if r.next().is_multiple_of(4) {
+            let t = r.next() % 12;
+            let n = if r.next().is_multiple_of(4) && t != 11 {
                 MAX_FRAME_UINT
             } else {
                 (r.next() % 20) as u64
@@ -362,7 +363,8 @@ fn fuzz_state_machine() {
                 7 => CallEvent::Consumed,
                 8 => CallEvent::ConnLost,
                 9 => CallEvent::Finish(v),
-                _ => CallEvent::Fail(n),
+                10 => CallEvent::Fail(n),
+                _ => CallEvent::Widen(n),
             };
             trace.push(format!("{ev:?}"));
             let before = s.clone();
@@ -410,6 +412,9 @@ fn fuzz_state_machine() {
             if t == 7 {
                 consumed += 1;
             }
+            if t == 11 {
+                window += n;
+            }
             assert!(
                 delivered <= granted,
                 "more ITEMs accepted than credits granted: {}",
@@ -420,7 +425,7 @@ fn fuzz_state_machine() {
                 "more ITEMs sent than credits available: {}",
                 at()
             );
-            assert!(s.inn <= STREAM_WINDOW, "receive window too large: {}", at());
+            assert!(s.inn <= window, "receive window too large: {}", at());
         }
     }
 }

@@ -239,6 +239,8 @@ pub(crate) struct EntryData {
     pub(crate) own: Own,
     /// counter of the last datagram with an item for this call
     pub(crate) last_datagram: Option<u64>,
+    /// the other side may send as many items ahead as `queue` says (`widen`)
+    pub(crate) widened: bool,
 }
 
 /// A call on one side. Always lock `State` first, then `data`.
