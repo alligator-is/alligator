@@ -17,6 +17,7 @@ import { isAppError } from "../services/connection-service.ts"
 import { errorText } from "../services/network-service.ts"
 import { openLive, type LiveState, type Reducer } from "../services/live.ts"
 import { MASK, maskIds, maskSecret } from "../services/privacy.ts"
+import { nodeName } from "../services/run-forms.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 
@@ -179,6 +180,14 @@ export function MessageText({ text }: { text: string }) {
 /** An ID for a short label (notification, palette, graph): its nickname, else short, or dots when hidden. */
 export function idLabel(id: string, hidden: boolean, names: Record<string, string> = {}, keep = 6): string {
 	return names[id] ?? (hidden ? MASK : shortId(id, keep))
+}
+
+/** A node's name: its nickname, else the folder of `node.json`, else the shortened peer ID. */
+export function useNodeName(): (n: NodeEntry) => string {
+	const nicknames = useOptionalService(NicknameServiceIdentity)
+	const names = useStore(nicknames?.names ?? NO_NAMES)
+	const hidden = useHideIds()
+	return (n) => names[n.peer] ?? (n.kind === "local" ? nodeName(n.to) : idLabel(n.peer, hidden, names))
 }
 
 /** Shortened ID for lists (full one in the tooltip). */

@@ -1114,3 +1114,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Gruppen eines einzelnen Geräts ändern (GR1, 2026-12-30): Einem Gerät, das eine Einladung eingelöst hat, kann man andere Gruppen geben, ohne es neu einzuladen, mit
   `alligator invite regroup` oder in der App mit „Gruppen ändern“. Was wegfällt, gilt sofort nicht mehr; das neue Token holt sich das Gerät selbst. Geht beim Erneuern eines
   Tokens die Antwort verloren, bekommt das Gerät sie jetzt noch einmal, bisher verlor es später den Zugang. Alte und neue Knoten verstehen sich. SPEC 0.211.
+- Zugang in der App einfacher (OF3, 2026-12-30): Vorne stehen Geräte, Einladungen und Gruppen, alles Technische liegt unter „Erweitert“. Jedes Gerät steht einmal da, darunter
+  alle seine Rechte, woher sie kommen und bis wann sie gelten. Behält ein Gerät beim Entziehen andere Rechte, sagt es der Dialog, und eine Zeile nennt, wer sonst noch Zugang
+  geben kann. Behoben: In Netzen mit Hauptschlüssel fehlte der Knopf, der den Netzschlüssel erneuert (OF11). Zwischen Knoten ändert sich nichts.

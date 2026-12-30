@@ -1110,7 +1110,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Knoten von Personen, ohne Projekt",
-						text: "Wo jemand mit Einladungen einlädt, gibt es keinen Root für das Netz. Dort erneuert der Knoten, der einlädt: mit `node key` oder in der App unter „Zugang“, „Netzschlüssel“. Meldest du ein eigenes Gerät als verloren, macht er es von selbst, und der neue Schlüssel gilt nach einer Stunde. Melde es schnell und auf jedem deiner Geräte: Bis dahin kann ein Dieb damit alles, was du kannst, auch deine anderen Geräte ausschließen. Hat er das bei einem deiner Gäste schon getan, braucht der eine neue Einladung und einen neuen Ordner.",
+						text: "Wo jemand mit Einladungen einlädt, gibt es keinen Root für das Netz. Dort erneuert der Knoten, der einlädt: mit `node key` oder in der App unter „Zugang“, „Erweitert“, „Netzschlüssel“. Meldest du ein eigenes Gerät als verloren, macht er es von selbst, und der neue Schlüssel gilt nach einer Stunde. Melde es schnell und auf jedem deiner Geräte: Bis dahin kann ein Dieb damit alles, was du kannst, auch deine anderen Geräte ausschließen. Hat er das bei einem deiner Gäste schon getan, braucht der eine neue Einladung und einen neuen Ordner.",
 					},
 				],
 				test: [

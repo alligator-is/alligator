@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Button, Caption1, Checkbox, Field, Input, makeStyles, Radio, RadioGroup, Text, ToggleButton, tokens } from "@fluentui/react-components"
 import { ArrowCounterclockwiseRegular, BuildingRegular, ProhibitedRegular, SignatureRegular } from "@fluentui/react-icons"
 import { NetworkServiceIdentity, NotificationServiceIdentity, SettingsServiceIdentity, SigningServiceIdentity, type MandateInfo } from "../core/identities.ts"
+import { oncePerNode } from "../services/device-list.ts"
 import { words } from "../services/admin-forms.ts"
 import { MANDATE_DAYS, scopeText, tokenDays, TOKEN_DAYS } from "../services/partners.ts"
 import { LAST_ROOT_KEY } from "../services/signing-forms.ts"
@@ -14,6 +15,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { useAction } from "./access-panels.tsx"
 import { HelpButton } from "./help-view.tsx"
+import { changed } from "./node-answers.ts"
 import { ConfirmButton, CopyButton, IdInput, IdText, LongText, timeText, useHideIds } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
 import { PathInput } from "./path-input.tsx"
@@ -74,19 +76,20 @@ function GivePart() {
 	const path = settings?.get<string>(LAST_ROOT_KEY, "") || roots[0]?.path || ""
 	const load = useCallback((root: string) => void signing.partners(root).then(setList, () => setList([])), [signing])
 	useEffect(() => { if (path) load(path) }, [path, load])
+	const again = (root: string) => { load(root); changed() }
 	const ready = partner.trim() !== "" && (words(prefixes).length > 0 || words(groups).length > 0)
 	const allow = () => signer.withRoot((root) => void action.run("partner.allowed", async () => {
 		setGiven(undefined)
 		setGiven(await signing.allowPartner({ root: root.path, partner: partner.trim(), prefixes: words(prefixes), groups: words(groups), days, maxDays }))
-	}, () => load(root.path)))
+	}, () => again(root.path)))
 	const revoke = (id: string, issuer?: string) => signer.withRoot((root) => void (async () => {
 		try {
 			const { file } = await signing.revokePartner(root.path, id)
 			// handed to every connected node; the others get it from them, or from the files
-			const nodes = network.nodes.get()
+			const nodes = oncePerNode(network.nodes.get())
 			const done = await Promise.all(nodes.map((n) => network.admin(n.id, "revocations.put", [file], true).then(() => 1, () => 0)))
 			notifications?.notify({ intent: "success", title: t("partner.revoked"), body: t("access.revokedNodes", { n: done.reduce<number>((a, b) => a + b, 0), m: nodes.length }) })
-			load(root.path)
+			again(root.path)
 		} catch {
 			// reported by the signing service
 		}

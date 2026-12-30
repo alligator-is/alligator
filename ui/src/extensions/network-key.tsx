@@ -1,16 +1,16 @@
 /**
- * The network key and the own devices in the area "Access" (SPEC 2.6, 2; PLANUNG GS.7): since when the key
- * applies and who renews it, renew it, exclude somebody and admit again; report an own device lost; and
- * the question when revoking whether the device goes out of the network, too. The node does it (`admin.key.*`,
- * `admin.invites.devices` and `.lost`); in a network with a master key the Rust part of the app signs with that
- * one and a node on this computer passes it on. No key ever comes to the UI.
+ * The network key in the area "Access" (SPEC 2.6, 2; PLANUNG GS.7): since when it applies and who renews it, renew
+ * it, exclude somebody and admit again; report an own device lost; and the question when revoking whether the
+ * device goes out of the network, too. The node does it (`admin.key.*`, `admin.invites.lost`); in a network with
+ * a master key the Rust part of the app signs with that one and a node on this computer passes it on. No key ever
+ * comes to the UI.
  */
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import {
-	Badge, Body1, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, makeStyles,
+	Body1, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, makeStyles,
 	mergeClasses, Text, tokens,
 } from "@fluentui/react-components"
-import { ArrowSyncRegular, KeyMultipleRegular, PhoneDismissRegular, PhoneLaptopRegular, ProhibitedRegular } from "@fluentui/react-icons"
+import { ArrowSyncRegular, KeyMultipleRegular, ProhibitedRegular } from "@fluentui/react-icons"
 import {
 	I18nServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, SigningServiceIdentity,
 	type INetworkService, type ISigningService, type NodeEntry,
@@ -19,11 +19,12 @@ import { createStore } from "../core/store.ts"
 import { rootInfos } from "../services/admin-forms.ts"
 import { peerArg } from "../services/invitations.ts"
 import { invites } from "../services/invite-watch.ts"
-import { deviceRows, excluded, isPeerId, keyLines, renewArg, renewed, type DeviceInfo, type KeyStatus } from "../services/network-key.ts"
+import { alreadyLost, excluded, isPeerId, keyLines, renewArg, renewed, type KeyStatus } from "../services/network-key.ts"
 import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { ConfirmButton, IdText, idLabel, timeText, useHideIds } from "./node-view.tsx"
+import { changed, useAnswers, useNodes, valueOf } from "./node-answers.ts"
+import { ConfirmButton, IdText, idLabel, timeText, useHideIds, useNodeName } from "./node-view.tsx"
 import { HelpButton } from "./help-view.tsx"
 import { useSigner } from "./signer.tsx"
 
@@ -33,7 +34,6 @@ const useStyles = makeStyles({
 	row: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
 	grow: { flexGrow: 1, minWidth: 0 },
 	hint: { color: tokens.colorNeutralForeground3 },
-	dim: { opacity: 0.6 },
 	card: {
 		display: "flex", flexDirection: "column", borderRadius: tokens.borderRadiusXLarge, border: `1px solid ${tokens.colorNeutralStroke2}`,
 		backgroundColor: tokens.colorNeutralBackground1, padding: "4px 16px",
@@ -42,9 +42,6 @@ const useStyles = makeStyles({
 })
 
 const NO_NAMES = createStore<Record<string, string>>({})
-/** Counts the changes: what shows the key or the devices loads them again. */
-const changes = createStore(0)
-const changed = () => changes.set(changes.get() + 1)
 
 /** Other devices of somebody just excluded that are still in the network: whether they go too is a question of its own. */
 const more = createStore<{ node: NodeEntry, peers: string[], later: boolean } | undefined>(undefined)
@@ -57,25 +54,8 @@ function heard(node: NodeEntry, r: unknown): number | null {
 	return from
 }
 
-/** The answer of a method without arguments, again every 10 s and after a change; `undefined` while there is none. */
-function useAnswer<T>(node: NodeEntry, method: string, wanted = true): T | undefined {
-	const network = useService(NetworkServiceIdentity)
-	const n = useStore(changes)
-	const [value, setValue] = useState<T>()
-	const can = wanted && invites(node, method)
-	useEffect(() => {
-		if (!can) return
-		let live = true
-		const load = () => void network.call(node.id, method, []).then((v) => { if (live) setValue(v as T) }, () => { if (live) setValue(undefined) })
-		load()
-		const timer = setInterval(load, 10_000)
-		return () => { live = false; clearInterval(timer) }
-	}, [network, node.id, method, can, n])
-	return can ? value : undefined
-}
-
 /** `admin.key.status` of a node; `undefined` for one that does not know it (before SPEC 0.156). */
-export const useKeyStatus = (node: NodeEntry): KeyStatus | undefined => useAnswer<KeyStatus>(node, "admin.key.status")
+export const useKeyStatus = (node: NodeEntry): KeyStatus | undefined => valueOf(useAnswers<KeyStatus>([node], "admin.key.status"), node.id)
 
 /** Calls a method that changes something and says how it went. */
 function useAct(node: NodeEntry) {
@@ -101,13 +81,15 @@ function useAct(node: NodeEntry) {
 type Renewer = { can: boolean, renew: (o: { fast?: boolean, out?: string[], back?: string[] }, done: (from: number | null) => string) => Promise<unknown>, dialog?: ReactNode }
 
 function useRenewer(node: NodeEntry, status: KeyStatus | undefined): Renewer {
+	const network = useService(NetworkServiceIdentity)
 	const signing = useService(SigningServiceIdentity)
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	const known = useStore(signing.knownRoots)
 	const signer = useSigner()
 	const act = useAct(node)
 	const bySigning = status?.role === "right" && node.kind === "local"
-	const roots = useAnswer<unknown>(node, "admin.roots.info", bySigning)
+	// the IDs as text, like the ones the app knows
+	const roots = valueOf(useAnswers<unknown>(bySigning ? [node] : [], "admin.roots.info", (n) => network.admin(n, "roots.info", [], true)), node.id)
 	if (status?.role === "leads") {
 		// exclusions are collected: at most one new key in 7 days
 		return {
@@ -184,16 +166,21 @@ function Ask({ title, action, disabled, onDo, onClose, children }: {
 	)
 }
 
-/** Revoking the rights of a device: out of the network, too? Only where the node renews the key itself. */
-export function RevokeDialog({ name, preset = true, onRevoke, onClose }: {
-	name: string, preset?: boolean, onRevoke: (exclude: boolean) => Promise<unknown> | unknown, onClose: () => void,
+/**
+ * Revoking a right of a device: out of the network, too? Only where the node renews the key itself. `rest`: how many
+ * other rights it keeps (`own`: it stays an own device); then it is not excluded unless the user says so.
+ */
+export function RevokeDialog({ name, preset = true, rest = 0, own = false, onRevoke, onClose }: {
+	name: string, preset?: boolean, rest?: number, own?: boolean, onRevoke: (exclude: boolean) => Promise<unknown> | unknown, onClose: () => void,
 }) {
 	const styles = useStyles()
 	const t = useText()
-	const [exclude, setExclude] = useState(preset)
+	const [exclude, setExclude] = useState(preset && rest === 0 && !own)
 	return (
-		<Ask title={t("netkey.revokeTitle", { name })} action={t("inv.revoke")} onDo={() => onRevoke(exclude)} onClose={onClose}>
-			<Body1>{t("netkey.revokeHint")}</Body1>
+		<Ask title={t(rest > 0 || own ? "netkey.revokeOneTitle" : "netkey.revokeTitle", { name })} action={t("access.revoke")} onDo={() => onRevoke(exclude)} onClose={onClose}>
+			{rest === 0 && !own ? <Body1>{t("netkey.revokeHint")}</Body1> : null}
+			{rest > 0 ? <Body1 data-revoke-rest={rest}>{t("netkey.revokeRest", { n: rest })}</Body1> : null}
+			{own ? <Body1>{t("netkey.revokeOwn")}</Body1> : null}
 			<div>
 				<Checkbox checked={exclude} label={t("netkey.exclude")} onChange={(_, d) => setExclude(d.checked === true)} data-netkey-exclude="" />
 				<Caption1 className={styles.hint} block style={{ paddingLeft: 32 }}>{t("netkey.excludeHint")}</Caption1>
@@ -299,79 +286,56 @@ function NodeKey({ node, title }: { node: NodeEntry, title?: string }) {
 	)
 }
 
-/** Section "Network key" of the area "Access": every connected node that knows it. */
-export function NetworkKeySection({ name }: { name: (n: NodeEntry) => string }) {
+/** "Network key" under "Advanced" in the area "Access": every connected node that knows it. */
+export function NetworkKeyPanel() {
 	const styles = useStyles()
 	const t = useText()
-	const nodes = useStore(useService(NetworkServiceIdentity).nodes).filter((n) => invites(n, "admin.key.status"))
-	const asked = useStore(more)
-	if (nodes.length === 0) return null
+	const name = useNodeName()
+	const nodes = useNodes().filter((n) => invites(n, "admin.key.status"))
 	return (
-		<div className={styles.section} data-access-section="netkey">
-			<div className={styles.row}>
-				<Text weight="semibold" className={styles.grow}>{t("netkey.title")}</Text>
-				<HelpButton guide="revoke" />
-			</div>
-			<Caption1 className={styles.hint}>{t("netkey.hint")}</Caption1>
+		<div className={styles.section} data-network-key="">
+			<div className={styles.row} style={{ flexWrap: "nowrap" }}><Caption1 className={mergeClasses(styles.hint, styles.grow)}>{t("netkey.hint")}</Caption1><HelpButton guide="revoke" /></div>
+			{nodes.length === 0 ? <Caption1 className={styles.hint}>{t("netkey.noNode")}</Caption1> : null}
 			{nodes.map((n) => <NodeKey key={n.id} node={n} title={nodes.length > 1 ? name(n) : undefined} />)}
-			{asked ? <MoreDialog key={asked.peers.join()} {...asked} /> : null}
 		</div>
 	)
 }
 
-function LostDialog({ node, device, onClose }: { node: NodeEntry, device: DeviceInfo, onClose: () => void }) {
+/** The question after an exclusion, whatever else is open: whether the other devices of the same person go, too. */
+export function MoreExcluded() {
+	const asked = useStore(more)
+	return asked ? <MoreDialog key={asked.peers.join()} {...asked} /> : null
+}
+
+/** Reports an own device lost at every node that takes it as one; a node that has heard of it already is fine. */
+export function LostDialog({ nodes, peer, onClose }: { nodes: NodeEntry[], peer: string, onClose: () => void }) {
 	const t = useText()
-	const act = useAct(node)
+	const network = useService(NetworkServiceIdentity)
+	const notifications = useOptionalService(NotificationServiceIdentity)
+	const i18n = useOptionalService(I18nServiceIdentity)
 	const nicknames = useOptionalService(NicknameServiceIdentity)
 	const names = useStore(nicknames?.names ?? NO_NAMES)
 	const hidden = useHideIds()
-	const role = useKeyStatus(node)?.role
-	const lost = () => act("admin.invites.lost", [peerArg(device.peer)], "devices.failed", (r) => t("devices.lostDone", { n: (r as { waiting: number }).waiting }))
+	const roles = [...useAnswers<KeyStatus>(nodes, "admin.key.status").values()].flatMap((a) => "value" in a ? [a.value.role] : [])
+	const lost = async () => {
+		let waiting = 0
+		let failed: unknown
+		for (const n of nodes) {
+			try {
+				waiting += (await network.call(n.id, "admin.invites.lost", [peerArg(peer)]) as { waiting: number }).waiting
+			} catch (e) {
+				if (!alreadyLost(e)) failed ??= e
+			}
+		}
+		changed()
+		if (failed === undefined) notifications?.notify({ intent: "success", title: t("devices.lostDone", { n: waiting }) })
+		else notifications?.notify({ intent: "error", title: t("devices.failed"), body: errorText(failed, i18n) })
+		return failed === undefined
+	}
 	return (
-		<Ask title={t("devices.lostTitle", { name: idLabel(device.peer, hidden, names) })} action={t("devices.lost")} onDo={lost} onClose={onClose}>
+		<Ask title={t("devices.lostTitle", { name: idLabel(peer, hidden, names) })} action={t("devices.lost")} onDo={lost} onClose={onClose}>
 			<Body1>{t("devices.lostHint")}</Body1>
-			{role === "leads" ? <Body1>{t("devices.lostKey")}</Body1> : role ? <Body1>{t("devices.lostTell")}</Body1> : null}
+			{roles.includes("leads") ? <Body1>{t("devices.lostKey")}</Body1> : roles.length > 0 ? <Body1>{t("devices.lostTell")}</Body1> : null}
 		</Ask>
-	)
-}
-
-function NodeDevices({ node, title }: { node: NodeEntry, title?: string }) {
-	const styles = useStyles()
-	const t = useText()
-	const list = useAnswer<DeviceInfo[]>(node, "admin.invites.devices")
-	const [lost, setLost] = useState<DeviceInfo>()
-	if (!list?.length) return null
-	return (
-		<div className={styles.section} data-node-devices={node.peer}>
-			{title ? <Caption1 className={styles.hint}>{title}</Caption1> : null}
-			<div className={styles.card}>
-				{deviceRows(list).map((d) => (
-					<div key={d.peer} className={mergeClasses(styles.item, d.lost ? styles.dim : undefined)} data-device={d.lost ? "lost" : "own"}>
-						<div className={styles.row}>
-							<PhoneLaptopRegular />
-							<span className={styles.grow}><IdText id={d.peer} peer size={200} /></span>
-							{d.lost ? <Badge size="small" appearance="tint" color="danger">{t("devices.isLost")}</Badge>
-								: <Button size="small" icon={<PhoneDismissRegular />} onClick={() => setLost(d)} data-device-lost="">{t("devices.lost")}</Button>}
-						</div>
-					</div>
-				))}
-			</div>
-			{lost ? <LostDialog node={node} device={lost} onClose={() => setLost(undefined)} /> : null}
-		</div>
-	)
-}
-
-/** Section "Own devices" of the area "Access": those that were added with an invitation; nothing without one. */
-export function DevicesSection({ name }: { name: (n: NodeEntry) => string }) {
-	const styles = useStyles()
-	const t = useText()
-	const nodes = useStore(useService(NetworkServiceIdentity).nodes).filter((n) => invites(n, "admin.invites.devices"))
-	if (nodes.length === 0) return null
-	return (
-		<div className={styles.section} data-access-section="devices">
-			<Text weight="semibold">{t("devices.title")}</Text>
-			<Caption1 className={styles.hint}>{t("devices.hint")}</Caption1>
-			{nodes.map((n) => <NodeDevices key={n.id} node={n} title={nodes.length > 1 ? name(n) : undefined} />)}
-		</div>
 	)
 }

@@ -1,33 +1,38 @@
 /**
- * The middle of the area "Access" in plain terms (wish of the user: "Zugang ist noch sehr unverständlich"):
- * who may do what, with "revoke" and "extend", inviting someone in three steps (for whom, what, how long),
- * and one line for the master key. The passphrase is asked for in a small dialog only when signing; keys
- * stay in the Rust part. The detailed panels are in the expert view.
+ * The middle of the area "Access" in plain terms (wish of the user: "Zugang ist noch sehr unverständlich"; PLANUNG OF3):
+ * the devices with what they may do (devices-view.tsx), the open invitations (invites-list.tsx), the groups; master
+ * keys, the network key and partners are folded under "Advanced". Here also: signing a permission by hand in
+ * three steps (for whom, what, how long). The passphrase is asked for in a small dialog only when signing; keys
+ * stay in the Rust part.
  */
 import { useEffect, useState } from "react"
 import {
-	Avatar, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input,
-	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, mergeClasses, Option, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
+	Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, makeStyles, Menu,
+	MenuItem, MenuList, MenuPopover, MenuTrigger, mergeClasses, Option, Subtitle1, Text, tokens, ToggleButton,
 } from "@fluentui/react-components"
-import { AddRegular, ArrowClockwiseRegular, ArrowCounterclockwiseRegular, ChevronDownRegular, ChevronRightRegular, DeleteRegular, EditRegular, KeyRegular, PeopleTeamRegular, MoreHorizontalRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, QrCodeRegular, ServerRegular, SignatureRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
+import {
+	KeyRegular, PeopleTeamRegular, MoreHorizontalRegular, PersonAddRegular, PhoneLaptopRegular, QrCodeRegular, ServerRegular, SignatureRegular,
+	TicketDiagonalRegular,
+} from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
 import {
 	NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity,
-	ShellServiceIdentity, SigningServiceIdentity, type IssuedEntry, type NodeEntry, type RootInfo, type RunNode, type TicketInfo,
+	ShellServiceIdentity, SigningServiceIdentity, type IssuedEntry, type NodeEntry, type RunNode, type TicketInfo,
 } from "../core/identities.ts"
 import { groups as readGroups } from "../services/admin-forms.ts"
-import { accessRows, grantable, holderKind, invitationText, type AccessRow, ticketAddrs } from "../services/invite.ts"
+import { oncePerNode } from "../services/device-list.ts"
+import { grantable, invitationText, ticketAddrs } from "../services/invite.ts"
 import { invites } from "../services/invite-watch.ts"
+import type { InviteInfo } from "../services/invitations.ts"
 import { samePath } from "../services/node-rows.ts"
-import { allowsText, alsoRevoked, DURATIONS, handOver, sameDuration, withOwn } from "../services/renew.ts"
+import { DURATIONS, handOver, sameDuration, withOwn } from "../services/renew.ts"
 import { nodeName } from "../services/run-forms.ts"
 import { LAST_ROOT_KEY, svgDataUrl } from "../services/signing-forms.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { useAction } from "./access-panels.tsx"
 import { GroupsEditor } from "./groups-editor.tsx"
-import { ConfirmButton, CopyButton, IdInput, idLabel, useHideIds } from "./node-view.tsx"
+import { CopyButton, IdInput, idLabel, useHideIds, useNodeName } from "./node-view.tsx"
 import { useSigner } from "./signer.tsx"
 import { RootBackupButton } from "./root-backup.tsx"
 import { PartnersPanel } from "./partners-panel.tsx"
@@ -35,21 +40,17 @@ import { KeysPanel, useOwnPeers } from "./signing-panels.tsx"
 import { TokenCheck } from "./token-check.tsx"
 import { Details } from "./details.tsx"
 import { HelpButton } from "./help-view.tsx"
-import { acceptOpen, InvitesSection, inviteOpen, NetworkSections } from "./invites-view.tsx"
-import { excludeAt, RevokeDialog } from "./network-key.tsx"
+import { DevicesSection } from "./devices-view.tsx"
+import { InvitesSection } from "./invites-list.tsx"
+import { acceptOpen, inviteOpen, pendingList } from "./invites-view.tsx"
+import { changed, useAnswers, useNodes } from "./node-answers.ts"
+import { MoreExcluded, NetworkKeyPanel } from "./network-key.tsx"
 
 const useStyles = makeStyles({
 	page: { padding: "20px 24px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "12px", maxWidth: "860px" },
 	head: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
 	grow: { flexGrow: 1, minWidth: 0 },
-	card: {
-		display: "flex", flexDirection: "column", borderRadius: tokens.borderRadiusXLarge, border: `1px solid ${tokens.colorNeutralStroke2}`,
-		backgroundColor: tokens.colorNeutralBackground1, padding: "4px 16px",
-	},
-	row: { display: "flex", alignItems: "center", gap: "12px", padding: "10px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, ":last-child": { borderBottom: "none" } },
-	dim: { opacity: 0.6 },
 	hint: { color: tokens.colorNeutralForeground3 },
-	empty: { padding: "18px 0", color: tokens.colorNeutralForeground3 },
 	rootLine: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", color: tokens.colorNeutralForeground3, padding: "4px 2px" },
 	step: { display: "flex", flexDirection: "column", gap: "6px" },
 	stepTitle: { fontWeight: tokens.fontWeightSemibold },
@@ -58,8 +59,6 @@ const useStyles = makeStyles({
 	result: { display: "flex", flexDirection: "column", gap: "8px", paddingTop: "10px", borderTop: `1px solid ${tokens.colorNeutralStroke2}` },
 	invite: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, wordBreak: "break-all", maxHeight: "90px", overflow: "auto" },
 	error: { color: tokens.colorPaletteRedForeground1 },
-	form: { display: "flex", flexDirection: "column", gap: "8px" },
-	item: { display: "flex", alignItems: "center", gap: "10px", padding: "6px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
 })
 
 /** The node an invitation is for: the selected one if it runs here, else the first one here. */
@@ -249,13 +248,10 @@ function InviteDialog({ open, renewing, onClose }: { open: boolean, renewing?: I
 function GroupsSection() {
 	const styles = useStyles()
 	const t = useText()
-	const network = useService(NetworkServiceIdentity)
-	const nicknames = useOptionalService(NicknameServiceIdentity)
-	const names = useStore(nicknames?.names ?? NO_NAMES)
-	const hidden = useHideIds()
-	// only own nodes: connected with admin rights (a node of someone else does not answer admin.groups.*)
-	const answering = useStore(network.nodes).filter((n) => n.problem === undefined)
-	const label = (n: NodeEntry) => names[n.peer] ?? (n.kind === "local" ? nodeName(n.to) : idLabel(n.peer, hidden, names))
+	const label = useNodeName()
+	// only own nodes: connected with admin rights (a node of someone else does not answer admin.groups.*); each once,
+	// or two connections of one node would save the same group at the same time
+	const answering = oncePerNode(useStore(useService(NetworkServiceIdentity).nodes).filter((n) => n.problem === undefined))
 	return (
 		<div className={styles.step} data-access-section="groups">
 			<div className={styles.head}><Text weight="semibold" className={styles.grow}>{t("groups.title")}</Text><HelpButton guide="groups" /></div>
@@ -285,90 +281,28 @@ function RootLine() {
 	)
 }
 
-/** One person or device in "who may do what". */
-function AccessItem({ entry, state, daysLeft, replaced, renew, kind, onExtend, onRevoke }: AccessRow & { kind: "device" | "node", onExtend: () => void, onRevoke: () => void }) {
-	const styles = useStyles()
-	const t = useText()
-	const nicknames = useOptionalService(NicknameServiceIdentity)
-	const names = useStore(nicknames?.names ?? NO_NAMES)
-	const hidden = useHideIds()
-	const label = idLabel(entry.holder, hidden, names)
-	const what = allowsText(entry, t("overview.tokenAll"), (name) => t("access.group", { name }))
-	const when = state === "valid" ? t("access.daysLeft", { n: daysLeft }) : state === "expired" ? t("access.expired") : t("access.revoked")
-	return (
-		<div className={`${styles.row} ${state === "valid" ? "" : styles.dim}`} data-access={state}>
-			<Avatar icon={kind === "node" ? <ServerRegular /> : <PhoneLaptopRegular />} size={32} color={state === "valid" ? "brand" : "neutral"} />
-			<div className={styles.grow}>
-				<Text weight="semibold" block truncate wrap={false}>{label}</Text>
-				<Caption1 className={styles.hint} block>{t("access.may", { what })} · {when}{replaced ? ` · ${t("access.replaced")}` : ""}</Caption1>
-				{renew === "partner" ? <Caption1 className={styles.hint} block>{t("access.renewPartner", { section: t("details.partners") })}</Caption1> : null}
-			</div>
-			{renew === "button" ? <Button size="small" icon={<ArrowCounterclockwiseRegular />} onClick={onExtend} data-access-renew="">{t("access.extend")}</Button> : null}
-			{state === "valid" ? (
-				<Tooltip content={entry.revocationId ? t("access.revokeHint") : t("access.cannotRevoke")} relationship="description">
-					<Button size="small" icon={<ProhibitedRegular />} disabled={!entry.revocationId} onClick={onRevoke}>{t("access.revoke")}</Button>
-				</Tooltip>
-			) : null}
-		</div>
-	)
-}
-
-/** More about access, folded: the master keys, checking a permission someone gave you, and partners. */
+/** "Advanced", each folded: the master keys, the network key, checking a permission someone gave you, and partners. */
 const ACCESS_SECTIONS = [
 	{ key: "keys", title: "details.keys", content: KeysPanel },
+	{ key: "netkey", title: "netkey.title", content: NetworkKeyPanel },
 	{ key: "inspect", title: "details.inspect", content: TokenCheck },
 	{ key: "partners", title: "details.partners", content: PartnersPanel },
 ]
 
-/** The middle of "Access": who may do what, invite, the master key. */
+/** The middle of "Access": the devices with what they may do, the open invitations, the groups; the technical parts below under "Advanced". */
 export function AccessView() {
 	const styles = useStyles()
 	const t = useText()
-	const signing = useService(SigningServiceIdentity)
-	const network = useService(NetworkServiceIdentity)
-	const notifications = useOptionalService(NotificationServiceIdentity)
-	const nicknames = useOptionalService(NicknameServiceIdentity)
-	const names = useStore(nicknames?.names ?? NO_NAMES)
-	const hidden = useHideIds()
-	const issued = useStore(signing.issued)
-	const run = useOptionalService(RunServiceIdentity)
-	const connected = useStore(network.nodes)
-	const started = useStore(run?.nodes ?? NO_RUN)
-	const nodePeers = [...connected.map((n) => n.peer), ...started.map((n) => n.peer).filter((p): p is string => !!p)]
-	const kindOf = (r: AccessRow) => holderKind(r.entry.holder, nodePeers)
-	const [all, setAll] = useState(false)
-	const [inviting, setInviting] = useState<IssuedEntry | null>()
-	const signer = useSigner()
-	const everything = accessRows(issued, Date.now())
-	const rows = everything.filter((r) => all || r.state === "valid")
-	const hiddenCount = everything.filter((r) => r.state !== "valid").length
-	const [revoking, setRevoking] = useState<{ entry: IssuedEntry, kind: "device" | "node" }>()
-	// the question about the network key only where a node knows it
-	const keyNodes = connected.some((n) => invites(n, "admin.key.renew"))
-	const revoke = (e: IssuedEntry, exclude: boolean) => signer.withRoot((root) => void (async () => {
-		try {
-			const nodes = network.nodes.get()
-			let done = nodes.map(() => 1)
-			// the ones it has replaced too: they would still let the holder in
-			for (const x of [e, ...alsoRevoked(e, signing.issued.get(), Date.now())]) {
-				const r = await signing.revoke(root.path, x.revocationId!, 0)
-				// handed to every connected node; a node that refuses keeps the file for later
-				const took = await Promise.all(nodes.map((n) => network.admin(n.id, "revocations.put", [r.out], true).then(() => 1, () => 0)))
-				done = done.map((d, i) => d & took[i]!)
-			}
-			notifications?.notify({ intent: "success", title: t("access.revokedDone"), body: t("access.revokedNodes", { n: done.reduce<number>((a, b) => a + b, 0), m: nodes.length }) })
-			// only nodes that took the revocation belong to this network
-			if (exclude && !await excludeAt(network, signing, root.path, nodes.filter((_, i) => done[i] === 1), e.holder)) notifications?.notify({ intent: "warning", title: t("netkey.notHere") })
-		} catch {
-			// reported by the signing service
-		}
-	})(), e.rootId)
+	const nodes = useNodes()
+	const pending = useStore(pendingList).length
+	const answers = useAnswers<InviteInfo[]>(nodes, "admin.invites.ls")
+	const [signing, setSigning] = useState<IssuedEntry | null>()
+	// a decided redemption changes the devices
+	useEffect(changed, [pending])
 	return (
 		<div className={styles.page} data-center="access">
 			<div className={styles.head}>
 				<Subtitle1 className={styles.grow}>{t("issued.title")}</Subtitle1>
-				<HelpButton guide="revoke" />
-				{hiddenCount > 0 ? <Switch checked={all} label={t("access.showOld", { n: hiddenCount })} onChange={(_, d) => setAll(d.checked)} /> : null}
 				<Button appearance="primary" icon={<PersonAddRegular />} onClick={() => inviteOpen.set({})} data-invite-open="">{t("inv.title")}</Button>
 				<Menu>
 					<MenuTrigger disableButtonEnhancement><Button icon={<MoreHorizontalRegular />} aria-label={t("access.moreInvite")} title={t("access.moreInvite")} /></MenuTrigger>
@@ -376,39 +310,22 @@ export function AccessView() {
 						<MenuList>
 							<MenuItem icon={<PhoneLaptopRegular />} onClick={() => inviteOpen.set({ device: true })}>{t("inv.deviceTitle")}</MenuItem>
 							<MenuItem icon={<TicketDiagonalRegular />} onClick={() => acceptOpen.set({})}>{t("accept.title")}</MenuItem>
-							<MenuItem icon={<SignatureRegular />} onClick={() => setInviting(null)} data-manual-invite-open="">{t("access.manualInvite")}</MenuItem>
+							<MenuItem icon={<SignatureRegular />} onClick={() => setSigning(null)} data-manual-invite-open="">{t("access.manualInvite")}</MenuItem>
 						</MenuList>
 					</MenuPopover>
 				</Menu>
 			</div>
-			{(["device", "node"] as const).map((k) => {
-				const list = rows.filter((r) => kindOf(r) === k)
-				return (
-					<div key={k} className={styles.step} data-access-section={k}>
-						<Text weight="semibold">{t(`access.section.${k}`)}</Text>
-						<div className={styles.card}>
-							{list.length === 0
-								? <Caption1 className={styles.empty}>{t(`access.none.${k}`)}</Caption1>
-								: list.map((r, i) => (
-									<AccessItem key={`${r.entry.holder}:${r.entry.issuedMs}:${i}`} {...r} kind={k}
-										onRevoke={() => { if (keyNodes) setRevoking({ entry: r.entry, kind: k }); else revoke(r.entry, false) }}
-										onExtend={() => setInviting(r.entry)} />
-								))}
-						</div>
-					</div>
-				)
-			})}
-			<InvitesSection />
-			<NetworkSections />
+			<DevicesSection answers={answers} onExtend={setSigning} />
+			<InvitesSection answers={answers} />
 			<GroupsSection />
-			<RootLine />
-			<Caption1 className={styles.hint}><ArrowClockwiseRegular style={{ verticalAlign: "-2px" }} /> {t("access.listHint")}</Caption1>
-			<Details sections={ACCESS_SECTIONS} />
-			{/* mounted only while inviting: a closed Fluent dialog mounted with the view showed up in the preview */}
-			{inviting !== undefined ? <InviteDialog open renewing={inviting ?? undefined} onClose={() => setInviting(undefined)} /> : null}
-			{revoking ? <RevokeDialog name={idLabel(revoking.entry.holder, hidden, names)} preset={revoking.kind === "device"}
-				onRevoke={(out) => revoke(revoking.entry, out)} onClose={() => setRevoking(undefined)} /> : null}
-			{signer.dialog}
+			<div className={styles.step} data-access-section="advanced">
+				<Text weight="semibold">{t("wizard.advanced")}</Text>
+				<RootLine />
+				<Details sections={ACCESS_SECTIONS} />
+			</div>
+			<MoreExcluded />
+			{/* mounted only while signing: a closed Fluent dialog mounted with the view showed up in the preview */}
+			{signing !== undefined ? <InviteDialog open renewing={signing ?? undefined} onClose={() => setSigning(undefined)} /> : null}
 		</div>
 	)
 }

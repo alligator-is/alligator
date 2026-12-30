@@ -1,46 +1,44 @@
 /**
  * Invitations `ali1…` in the app (PLANUNG 68.6, step 4c.8; SPEC 2, 11.1): invite someone (groups, uses,
  * validity, mutual, own device) with QR code and link and how to pass them on; confirm a waiting redemption, if
- * the node asks for it; the list with remove and revoke; accept an invitation (pasted, or opened as link
- * `alligator://invite/…`) with one's own node; and join a network with a new node from an invitation. The
- * node does all of it (`admin.invites.*`); the text of a new invitation is shown once and never kept here.
+ * the node asks for it; accept an invitation (pasted, or opened as link `alligator://invite/…`) with one's own
+ * node; and join a network with a new node from an invitation. The node does all of it (`admin.invites.*`); the
+ * text of a new invitation is shown once and never kept here. The list is in invites-list.tsx, what the invited
+ * devices may do in devices-view.tsx.
  */
 import { useEffect, useState } from "react"
 import {
 	Badge, Body1, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input,
-	makeStyles, mergeClasses, Option, Spinner, Switch, Text, tokens, ToggleButton,
+	makeStyles, Option, Spinner, Switch, Text, tokens, ToggleButton,
 } from "@fluentui/react-components"
 import {
-	CheckmarkCircleFilled, CheckmarkCircleRegular, ChevronDownRegular, ChevronRightRegular, CircleRegular, DeleteRegular, DismissCircleRegular, LinkRegular, LockClosedRegular,
-	PeopleTeamRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, ShieldCheckmarkRegular, TicketDiagonalRegular,
+	CheckmarkCircleFilled, CheckmarkCircleRegular, ChevronDownRegular, ChevronRightRegular, CircleRegular, DismissCircleRegular, LinkRegular,
+	PeopleTeamRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, ShieldCheckmarkRegular,
 } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
 import {
-	CommandServiceIdentity, I18nServiceIdentity, InviteServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity,
+	CommandServiceIdentity, I18nServiceIdentity, InviteServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity,
 	RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
 	type ICommandService, type IInviteService, type INetworkService, type INotificationService, type II18nService, type IShellService, type NodeEntry,
 	type RunNode, type TicketInfo,
 } from "../core/identities.ts"
 import { groupHelp, groups as readGroups, words, type Group } from "../services/admin-forms.ts"
 import {
-	acceptArgs, acceptProblem, closable, countdown, createArg, defaultForm, EXPIRY_CHOICES, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, olderAccept, omittedWarning, peerArg, peerText, pendingLeft,
-	qrText, removable, USES_MAX, VALID_CHOICES,
-	type AcceptResult, type Created, type HeldInfo, type InviteConfig, type InviteForm, type InviteInfo, type InviteInspect, type InviteRow, type Redemption,
+	acceptArgs, acceptProblem, countdown, createArg, defaultForm, EXPIRY_CHOICES, formProblem, inviteConfig, inviteLink, looksLikeInvite, olderAccept, omittedWarning, peerArg, peerText, pendingLeft,
+	qrText, USES_MAX, VALID_CHOICES,
+	type AcceptResult, type Created, type HeldInfo, type InviteConfig, type InviteForm, type InviteInspect,
 } from "../services/invitations.ts"
 import { invites, readInviteConfig, watchPending, type NodePending } from "../services/invite-watch.ts"
 import { errorText } from "../services/network-service.ts"
 import { nextListen, samePath } from "../services/node-rows.ts"
-import { nodeName } from "../services/run-forms.ts"
 import { svgDataUrl } from "../services/signing-forms.ts"
 import { withLan } from "../services/lan.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { ConfirmButton, CopyButton, IdText, idLabel, LongText, MessageText, SecretArea, timeText, useHideIds } from "./node-view.tsx"
+import { CopyButton, IdText, LongText, MessageText, SecretArea, timeText, useNodeName } from "./node-view.tsx"
 import { HelpButton } from "./help-view.tsx"
-import { GroupsDialog } from "./invite-groups.tsx"
 import { PathInput } from "./path-input.tsx"
-import { DevicesSection, NetworkKeySection, RevokeDialog, useExclude, useKeyStatus } from "./network-key.tsx"
 
 /** Opens the dialog "Jemanden einladen" (`device`: an own device). */
 export const inviteOpen = createStore<{ device?: boolean } | undefined>(undefined)
@@ -50,7 +48,7 @@ export const acceptOpen = createStore<{ text?: string } | undefined>(undefined)
 export const joinOpen = createStore<{ text?: string } | undefined>(undefined)
 
 /** The waiting redemptions of all inviting nodes (filled by the extension). */
-const pendingList = createStore<NodePending[]>([])
+export const pendingList = createStore<NodePending[]>([])
 /** Looks at the nodes again after invitations were switched on (set by the extension). */
 let recheck: () => void = () => {}
 
@@ -69,15 +67,6 @@ const useStyles = makeStyles({
 		borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground2,
 	},
 	qr: { width: "280px", height: "280px", imageRendering: "pixelated", borderRadius: "4px", alignSelf: "center", backgroundColor: "#ffffff" },
-	card: {
-		display: "flex", flexDirection: "column", borderRadius: tokens.borderRadiusXLarge, border: `1px solid ${tokens.colorNeutralStroke2}`,
-		backgroundColor: tokens.colorNeutralBackground1, padding: "4px 16px",
-	},
-	item: { display: "flex", flexDirection: "column", gap: "4px", padding: "10px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, ":last-child": { borderBottom: "none" } },
-	redeemed: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", paddingLeft: "28px" },
-	/** the buttons of a line wrap together */
-	pair: { display: "flex", gap: "8px" },
-	dim: { opacity: 0.6 },
 	steps: { display: "flex", flexDirection: "column", gap: "10px", padding: "8px 0" },
 	step: { display: "flex", alignItems: "center", gap: "10px" },
 	// the actions keep their text on one line
@@ -95,14 +84,6 @@ function useNow(ms = 1000): number {
 		return () => clearInterval(timer)
 	}, [ms])
 	return now
-}
-
-/** A node's name: its nickname, else the folder of `node.json`, else the shortened peer ID. */
-function useNodeName(): (n: NodeEntry) => string {
-	const nicknames = useOptionalService(NicknameServiceIdentity)
-	const names = useStore(nicknames?.names ?? NO_NAMES)
-	const hidden = useHideIds()
-	return (n) => names[n.peer] ?? (n.kind === "local" ? nodeName(n.to) : idLabel(n.peer, hidden, names))
 }
 
 /**
@@ -448,139 +429,6 @@ function ConfirmLayer() {
 			</DialogSurface>
 		</Dialog>
 	)
-}
-
-// -------------------------------------------------------------------------------------------------
-// List
-
-function RedemptionLine({ r, asks, onGroups, onRevoke }: { r: Redemption, asks: boolean, onGroups?: () => void, onRevoke: () => void }) {
-	const styles = useStyles()
-	const t = useText()
-	return (
-		<div className={styles.redeemed} data-redemption="">
-			<span title={t("inv.peerTip")}><IdText id={peerText(r.peer)} peer size={200} /></span>
-			<Caption1 className={styles.hint}>{t("inv.redeemedAt", { time: timeText(r.time * 1000), until: timeText(r.until * 1000) })}</Caption1>
-			{r.groups?.map((g) => <Badge key={g} size="small" appearance="outline" title={t("inv.ownGroups")} data-own-group={g}>{g}</Badge>)}
-			<div className={styles.pair}>
-				{onGroups ? <Button className={styles.action} size="small" icon={<PeopleTeamRegular />} onClick={onGroups} data-groups="">{t("inv.regroup")}</Button> : null}
-				{asks ? <Button size="small" icon={<ProhibitedRegular />} onClick={onRevoke} data-revoke="">{t("inv.revoke")}</Button>
-					: <ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={onRevoke}>{t("inv.revoke")}</ConfirmButton>}
-			</div>
-		</div>
-	)
-}
-
-/** `asks`: revoking opens a question (exclude from the network, too?), so the button needs no second press. */
-function InviteItem({ row, asks, onRemove, onClose, onGroups, onRevoke }: {
-	row: InviteRow, asks: boolean, onRemove: () => void, onClose?: () => void, onGroups?: (r: Redemption) => void, onRevoke: (peer?: string) => void,
-}) {
-	const styles = useStyles()
-	const t = useText()
-	const i = row.info
-	const flags = [row.device ? t("inv.flag.device") : "", row.confirm ? t("inv.flag.confirm") : "", row.mutual && !row.device ? t("inv.flag.mutual") : "", i.anywhere ? t("inv.flag.anywhere") : ""].filter(Boolean)
-	const state = row.state === "open" ? t("inv.state.open", { n: i.uses, time: timeText(i.expires * 1000) }) : t(`inv.state.${row.state}`)
-	return (
-		<div className={mergeClasses(styles.item, row.state !== "open" && row.active.length === 0 ? styles.dim : undefined)} data-invite={i.id} data-invite-state={row.state}>
-			<div className={styles.row}>
-				{row.device ? <PhoneLaptopRegular /> : <TicketDiagonalRegular />}
-				<Text weight="semibold" className={styles.grow} truncate wrap={false}>{i.label ?? t("inv.unnamed", { id: i.id.slice(0, 6) })}</Text>
-				{i.groups.map((g) => <Badge key={g} size="small" appearance="tint">{g}</Badge>)}
-				{closable(row) && onClose ? <Button size="small" icon={<LockClosedRegular />} onClick={onClose} data-close="">{t("inv.close")}</Button> : null}
-				{row.active.length > 1 ? <ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={() => onRevoke()}>{t("inv.revokeAll")}</ConfirmButton> : null}
-				{removable(row) ? <ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} onConfirm={onRemove}>{t("inv.remove")}</ConfirmButton> : null}
-			</div>
-			<Caption1 className={styles.hint} style={{ paddingLeft: 28 }}>{[state, ...flags].join(" · ")}</Caption1>
-			{closable(row) ? <Caption1 className={styles.hint} style={{ paddingLeft: 28 }}>{t("inv.revokeCloses")}</Caption1> : null}
-			{row.active.map((r) => <RedemptionLine key={r.peer} r={r} asks={asks} onGroups={onGroups && !row.device ? () => onGroups(r) : undefined} onRevoke={() => onRevoke(r.peer)} />)}
-		</div>
-	)
-}
-
-/** The invitations of one node: open, used, expired; redemptions with revoke. */
-function NodeInvites({ node, title }: { node: NodeEntry, title?: string }) {
-	const styles = useStyles()
-	const t = useText()
-	const network = useService(NetworkServiceIdentity)
-	const notifications = useOptionalService(NotificationServiceIdentity)
-	const i18n = useOptionalService(I18nServiceIdentity)
-	const pending = useStore(pendingList)
-	const [list, setList] = useState<InviteInfo[]>()
-	const [error, setError] = useState<unknown>()
-	const [n, setN] = useState(0)
-	const [asked, setAsked] = useState<{ id: string, peer: string }>()
-	const [regroup, setRegroup] = useState<{ info: InviteInfo, r: Redemption }>()
-	const nicknames = useOptionalService(NicknameServiceIdentity)
-	const names = useStore(nicknames?.names ?? NO_NAMES)
-	const hidden = useHideIds()
-	const leads = useKeyStatus(node)?.role === "leads"
-	const exclude = useExclude(node)
-	const reload = () => setN((x) => x + 1)
-	useEffect(() => {
-		let live = true
-		const load = () => void network.call(node.id, "admin.invites.ls", []).then((l) => { if (live) { setList(l as InviteInfo[]); setError(undefined) } }, (e: unknown) => { if (live) setError(e) })
-		load()
-		const timer = setInterval(load, 10_000)
-		return () => { live = false; clearInterval(timer) }
-		// a decided redemption changes the list: loaded again when the waiting ones change
-	}, [network, node.id, n, pending.length])
-	const act = async (method: string, args: unknown[], done: string) => {
-		try {
-			const r = await network.call(node.id, method, args)
-			notifications?.notify({ intent: "success", title: t(done, { n: typeof r === "number" ? r : 0 }) })
-		} catch (e) {
-			notifications?.notify({ intent: "error", title: t("inv.actionFailed"), body: errorText(e, i18n) })
-		}
-		reload()
-	}
-	const revoke = (id: string, peer?: string) => act("admin.invites.revoke", peer ? [id, peerArg(peer)] : [id], "inv.revoked")
-	const rows = inviteRows(list ?? [], Date.now() / 1000)
-	return (
-		<div className={styles.form} style={{ gap: 6 }} data-node-invites={node.peer}>
-			{title ? <Caption1 className={styles.hint}>{title}</Caption1> : null}
-			<div className={styles.card}>
-				{error !== undefined ? <Caption1 className={styles.error} style={{ padding: "10px 0" }}><MessageText text={errorText(error, i18n)} /></Caption1>
-					: list === undefined ? <Spinner size="tiny" style={{ padding: 10 }} />
-						: rows.length === 0 ? <Caption1 className={styles.hint} style={{ padding: "18px 0" }}>{t("inv.none")}</Caption1>
-							: rows.map((r) => (
-								<InviteItem key={r.info.id} row={r} asks={leads}
-									onRemove={() => void act("admin.invites.remove", [r.info.id], "inv.removed")}
-									onClose={invites(node, "admin.invites.close") ? () => void act("admin.invites.close", [r.info.id], "inv.closed") : undefined}
-									onGroups={invites(node, "admin.invites.regroup") ? (x) => setRegroup({ info: r.info, r: x }) : undefined}
-									onRevoke={(peer) => { if (leads && peer) setAsked({ id: r.info.id, peer: peerText(peer) }); else void revoke(r.info.id, peer) }} />
-							))}
-			</div>
-			{regroup ? <GroupsDialog node={node} {...regroup} onDone={reload} onClose={() => setRegroup(undefined)} /> : null}
-			{asked ? <RevokeDialog name={idLabel(asked.peer, hidden, names)} onClose={() => setAsked(undefined)}
-				onRevoke={async (out) => { await revoke(asked.id, asked.peer); if (out) await exclude(asked.peer) }} /> : null}
-		</div>
-	)
-}
-
-/** Section "Einladungen" of the area "Access": the invitations of every node that invites. */
-export function InvitesSection() {
-	const styles = useStyles()
-	const t = useText()
-	const network = useService(NetworkServiceIdentity)
-	const name = useNodeName()
-	const nodes = useStore(network.nodes).filter((n) => invites(n, "admin.invites.ls"))
-	return (
-		<div className={styles.form} style={{ gap: 6 }} data-access-section="invites">
-			<div className={styles.row}>
-				<Text weight="semibold" className={styles.grow}>{t("inv.listTitle")}</Text>
-				<HelpButton guide="invite" />
-				<Button size="small" icon={<TicketDiagonalRegular />} onClick={() => acceptOpen.set({})}>{t("accept.title")}</Button>
-				<Button size="small" icon={<PhoneLaptopRegular />} onClick={() => inviteOpen.set({ device: true })}>{t("inv.deviceTitle")}</Button>
-			</div>
-			{nodes.length === 0 ? <Caption1 className={styles.hint}>{t("inv.noNode")}</Caption1> : null}
-			{nodes.map((n) => <NodeInvites key={n.id} node={n} title={nodes.length > 1 ? name(n) : undefined} />)}
-		</div>
-	)
-}
-
-/** The sections "Own devices" and "Network key" of the area "Access". */
-export function NetworkSections() {
-	const name = useNodeName()
-	return <><DevicesSection name={name} /><NetworkKeySection name={name} /></>
 }
 
 // -------------------------------------------------------------------------------------------------

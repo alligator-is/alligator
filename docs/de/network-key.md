@@ -147,7 +147,7 @@ Whoever was not connected to any of them by 2027-01-01T18:18:47Z needs the file,
 
 ### 5. Knoten von Personen, ohne Projekt
 
-Wo jemand mit Einladungen einlädt, gibt es keinen Root für das Netz. Dort erneuert der Knoten, der einlädt: mit `node key` oder in der App unter „Zugang“, „Netzschlüssel“. Meldest du ein eigenes Gerät als verloren, macht er es von selbst, und der neue Schlüssel gilt nach einer Stunde. Melde es schnell und auf jedem deiner Geräte: Bis dahin kann ein Dieb damit alles, was du kannst, auch deine anderen Geräte ausschließen. Hat er das bei einem deiner Gäste schon getan, braucht der eine neue Einladung und einen neuen Ordner.
+Wo jemand mit Einladungen einlädt, gibt es keinen Root für das Netz. Dort erneuert der Knoten, der einlädt: mit `node key` oder in der App unter „Zugang“, „Erweitert“, „Netzschlüssel“. Meldest du ein eigenes Gerät als verloren, macht er es von selbst, und der neue Schlüssel gilt nach einer Stunde. Melde es schnell und auf jedem deiner Geräte: Bis dahin kann ein Dieb damit alles, was du kannst, auch deine anderen Geräte ausschließen. Hat er das bei einem deiner Gäste schon getan, braucht der eine neue Einladung und einen neuen Ordner.
 
 <details>
 <summary>Begriffe: Root</summary>

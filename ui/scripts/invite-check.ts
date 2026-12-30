@@ -215,30 +215,42 @@ async function check(base: string): Promise<void> {
 		await page(`A.click(${q(t("settings.close"))}, ${dialog("data-accept-dialog")})`)
 	})
 
-	await step("Zugang → Einladungen: beide eingelöst; die zweite widerrufen (danach weg)", async () => {
+	const peerB = peerIdText(createIdentity(new Uint8Array(Buffer.from(readFileSync(join(dirB, "node.seed"), "utf8").trim(), "hex")), "pq").peerId)
+	/** The entry of B among the devices, and its line from the invitation with this note. */
+	const deviceB = `document.querySelector(${q(`[data-access-section=devices] [data-device="${peerB}"]`)})`
+	const line = (label: string) => `${deviceB}?.querySelector("[data-redemption=${label}]")`
+
+	await step("Zugang → Geräte: B einmal mit drei Rechten; das zweite entziehen, die anderen bleiben (OF3)", async () => {
 		await workspace("workspace.access")
-		const item = (label: string) => `[...document.querySelectorAll("[data-access-section=invites] [data-invite]")].find((e) => e.innerText.includes(${q(label)}))`
-		await page(`A.until(() => ${item("Bea")}?.querySelector("[data-redemption]") && ${item("Link")}?.querySelector("[data-redemption]"), "both redeemed", 30000).then(() => true)`)
-		await page(`(${item("Bea")}.scrollIntoView(), 1)`)
+		await page(`A.until(() => ["Bea", "Link", "Frage"].every((l) => ${deviceB}?.querySelector("[data-redemption=" + l + "]")), "one device with three rights", 30000).then(() => true)`)
+		assert.equal(await page<number>(`document.querySelectorAll(${q(`[data-device="${peerB}"]`)}).length`), 1, "B stands there once")
+		// all three are used up: they only show on request
+		assert.equal(await page<number>(`document.querySelectorAll("[data-access-section=invites] [data-invite]").length`), 0, "no open invitation")
+		await page(`(${deviceB}.scrollIntoView(), 1)`)
+		await shot("geraete")
+		await page(`document.querySelector("[data-invites-all]").click()`)
+		await page(`A.until(() => document.querySelectorAll("[data-access-section=invites] [data-invite]").length === 3, "the used-up ones on request").then(() => true)`)
 		await shot("list")
-		await page(`A.click(${q(t("inv.revoke"))}, ${item("Link")})`)
-		// B keeps its rights from the first invitation, so it stays in the network
-		await page(`(async () => { const b = await A.until(() => document.querySelector("input[data-netkey-exclude]"), "question about the network"); if (b.checked) b.click(); return true })()`)
+		await page(`${line("Link")}.querySelector("[data-revoke]").click()`)
+		// B keeps the rights of the two others: the dialog says so, and B stays in the network unless the user wants otherwise
+		await page(`A.until(() => document.querySelector("[data-revoke-rest='2']"), "two rights stay").then(() => true)`)
+		assert.equal(await page<boolean>(`document.querySelector("input[data-netkey-exclude]").checked`), false, "not excluded while it keeps rights")
 		await shot("entziehen")
-		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, head("inv.revoked"))
+		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, t("access.revokedDone"))
+		await page(`A.until(() => ${deviceB} && !${line("Link")}, "this right is gone").then(() => true)`)
+		assert.ok(await page<boolean>(`!!${line("Bea")} && !!${line("Frage")}`), "the two others stay")
 		// a used-up invitation without redemptions is gone at the node by itself; else "Löschen"
-		await page(`A.until(() => !${item("Link")}?.querySelector("[data-redemption]"), "redemption gone").then(() => true)`)
-		if (await page<boolean>(`!!${item("Link")}`)) {
-			await page(`A.click(${q(t("inv.remove"))}, ${item("Link")})`)
-			await act(`A.click(${q(t("view.sure"))}, ${item("Link")})`, t("inv.removed"))
-			await page(`A.until(() => !${item("Link")}, "invitation deleted").then(() => true)`)
+		const item = `[...document.querySelectorAll("[data-access-section=invites] [data-invite]")].find((e) => e.innerText.includes("Link"))`
+		if (await page<boolean>(`!!${item}`)) {
+			await page(`A.click(${q(t("inv.remove"))}, ${item})`)
+			await act(`A.click(${q(t("view.sure"))}, ${item})`, t("inv.removed"))
+			await page(`A.until(() => !${item}, "invitation deleted").then(() => true)`)
 		}
-		assert.ok(await page<boolean>(`!!${item("Bea")}.querySelector("[data-redemption]")`), "the first one stays")
 		await shot("widerrufen")
 	})
 
-	await step("Zugang → Einladungen: andere Gruppen für B aus der dritten, B holt die neue Berechtigung", async () => {
-		const third = `[...document.querySelectorAll("[data-access-section=invites] [data-invite]")].find((e) => e.innerText.includes("Frage"))`
+	await step("Zugang → Geräte: andere Gruppen für B aus der dritten Einladung, B holt die neue Berechtigung", async () => {
+		const third = line("Frage")
 		const held = () => readdirSync(join(dirB, "held")).filter((f) => /^[0-9a-f]{32}$/.test(f)).sort()
 		const before = held()
 		await page(`(async () => { (await A.until(() => ${third}?.querySelector("[data-groups]"), "change groups")).click(); return true })()`)
@@ -257,27 +269,27 @@ async function check(base: string): Promise<void> {
 		assert.equal(after.filter((f) => !before.includes(f)).length, 1, "B has fetched the new one")
 	})
 
-	await step("Zugang → Netzschlüssel: B ausgeschlossen (neuer Schlüssel) und wieder zugelassen", async () => {
-		const b = peerIdText(createIdentity(new Uint8Array(Buffer.from(readFileSync(join(dirB, "node.seed"), "utf8").trim(), "hex")), "pq").peerId)
-		const leads = `document.querySelector("[data-access-section=netkey] [data-netkey=leads]")`
+	await step("Zugang → Erweitert → Netzschlüssel: B ausgeschlossen (neuer Schlüssel) und wieder zugelassen", async () => {
+		const leads = `document.querySelector("[data-details=netkey] [data-netkey=leads]")`
+		await page(`A.details(${q(t("netkey.title"))})`)
 		await page(`A.until(() => ${leads}, "A renews the key", 30000).then(() => true)`)
 		assert.ok(!existsSync(join(dirA, "renewals.key")), "never renewed")
 		const failures = [t("netkey.failed")]
 		await page(`(${leads}.scrollIntoView(), 1)`)
 		await page(`A.click(${q(t("netkey.excludeOpen"))}, ${leads})`)
-		await page(`A.set(${q(t("netkey.peer"))}, ${q(b)})`)
+		await page(`A.set(${q(t("netkey.peer"))}, ${q(peerB)})`)
 		await shot("ausschliessen")
 		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "exclude")).click() })()`, head("netkey.excludedDone"), failures)
-		const line = `${leads}?.querySelector(${q(`[data-netkey-out="${b}"]`)})`
-		await page(`A.until(() => ${line}, "B in the list").then(() => true)`)
+		const out = `${leads}?.querySelector(${q(`[data-netkey-out="${peerB}"]`)})`
+		await page(`A.until(() => ${out}, "B in the list").then(() => true)`)
 		assert.ok(existsSync(join(dirA, "renewals.key")), "A has the new key")
 		const text = await page<string>(`${leads}.innerText`)
 		assert.ok(text.includes(head("netkey.next")), `from when the new key applies: ${text}`)
 		await shot("ausgeschlossen")
 		// the others hear of it with the next key, which A makes at once
-		await page(`A.click(${q(t("netkey.back"))}, ${line})`)
-		await act(`A.click(${q(t("view.sure"))}, ${line})`, t("netkey.backDone"), failures)
-		await page(`A.until(() => !${line}, "B admitted again", 30000).then(() => true)`)
+		await page(`A.click(${q(t("netkey.back"))}, ${out})`)
+		await act(`A.click(${q(t("view.sure"))}, ${out})`, t("netkey.backDone"), failures)
+		await page(`A.until(() => !${out}, "B admitted again", 30000).then(() => true)`)
 	})
 
 	await step("Eigenes Gerät hinzufügen: alle Gruppen, 15 min, Hinweis zum Root-Tausch", async () => {

@@ -1100,7 +1100,7 @@ export const en = {
 					},
 					{
 						title: "Nodes of people, without a project",
-						text: "Where somebody invites others with invitations, the network has no root. There the node that invites renews the key: with `node key`, or in the app under “Access”, “Network key”. If you report an own device lost, it does so by itself, and the new key applies after one hour. Report it quickly and on each of your devices: until then a thief can do everything with it that you can, including excluding your other devices. If that has already happened at one of your guests, they need a new invitation and a new folder.",
+						text: "Where somebody invites others with invitations, the network has no root. There the node that invites renews the key: with `node key`, or in the app under “Access”, “Advanced”, “Network key”. If you report an own device lost, it does so by itself, and the new key applies after one hour. Report it quickly and on each of your devices: until then a thief can do everything with it that you can, including excluding your other devices. If that has already happened at one of your guests, they need a new invitation and a new folder.",
 					},
 				],
 				test: [

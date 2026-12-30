@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { deviceRows, excluded, isPeerId, keyLines, type KeyStatus, renewArg, renewed } from "./network-key.ts"
+import { alreadyLost, excluded, isPeerId, keyLines, type KeyStatus, renewArg, renewed } from "./network-key.ts"
 import { peerArg } from "./invitations.ts"
 
 const A = `b${"a".repeat(55)}`
@@ -36,7 +36,8 @@ test("network key: a peer ID has 34 or 68 bytes", () => {
 	for (const t of ["", "b", A.slice(0, -2), `${A}aaa`, `x${A}`, "Anna"]) assert.ok(!isPeerId(t), t)
 })
 
-test("network key: lost devices last", () => {
-	const d = (peer: string, lost: boolean) => ({ peer, lost, waiting: 0 })
-	assert.deepEqual(deviceRows([d(A, true), d(`${A.slice(0, -1)}b`, false)]).map((x) => x.lost), [false, true])
+test("network key: only a node that has heard of the loss already counts as done", () => {
+	const failed = (text: string) => ({ code: "callFailed", params: { code: 400, text } })
+	assert.ok(alreadyLost(failed("device already lost")))
+	for (const e of [failed("no such device"), { code: "timeout" }, new Error("device already lost"), undefined]) assert.ok(!alreadyLost(e))
 })

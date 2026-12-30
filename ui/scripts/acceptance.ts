@@ -541,6 +541,9 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.until(() => document.querySelector("[data-partners] [data-partner=holds]")?.innerText.includes("hello*"), "the mandate in the list")`)
 		const mandate = readdirSync(dir).find((f) => f.endsWith(".mandate"))
 		assert.ok(mandate, "the file for the partner next to the master key")
+		// the devices of a partner are not in the list: a line says that there may be some (OF3)
+		await page(`A.until(() => document.querySelector("[data-access-others=partners]"), "a partner can give access, too", 15000)`)
+		assert.equal(await page<number>(`document.querySelectorAll("[data-access-others^=roots-]").length`), 0, "every master key the nodes trust is one of this app")
 
 		await helpShot(profile, "partner", `document.querySelector("[data-partners-panel]")`)
 
@@ -565,18 +568,30 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.click(${q(t("partner.revoke"))}, document.querySelector("[data-partners]"))`)
 		await act(`A.click(${q(t("view.sure"))}, document.querySelector("[data-partners]"))`, t("partner.revoked"))
 		await page(`A.until(() => document.querySelector("[data-partners] [data-partner=revoked]") && !document.querySelector("[data-partners] [data-partner=holds]"), "taken back in the list")`)
+		await page(`A.until(() => !document.querySelector("[data-access-others=partners]"), "no partner can give access any more", 15000)`)
 
 		// the partner takes its own permission back as well; it is the newest one in the list
-		const issued = `document.querySelector("[data-access-section=node]")`
-		await page(`A.until(() => ${issued}?.innerText.includes("hello*"), "the partner's permission in the list")`)
+		const issued = `[...document.querySelectorAll("[data-device-kind=node] [data-access=valid]")].find((r) => r.innerText.includes("hello*"))`
+		await page(`A.until(() => ${issued}, "the partner's permission in the list")`)
 		await page(`A.click(${q(t("access.revoke"))}, ${issued})`)
 		await page(`(async () => { const b = await A.until(() => document.querySelector("input[data-netkey-exclude]"), "question about the network"); if (b.checked) b.click(); return true })()`)
 		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, t("access.revokedDone"))
-		await page(`A.until(() => !${issued}?.innerText.includes("hello*"), "only the zone is left")`)
+		await page(`A.until(() => !${issued}, "only the zone is left")`)
 
 		// only the master key of the network stays open
 		const row = `A.until(() => [...document.querySelectorAll("div")].filter((d) => A.visible(d) && d.innerText.includes("partner.root") && d.querySelector("button[aria-label=" + CSS.escape(${q(t("signing.lock"))}) + "]")).at(-1), "row of partner.root")`
 		await act(`(async () => A.click(${q(t("signing.lock"))}, await ${row}))()`, t("signing.locked"))
+	})
+
+	await step("Netzschlüssel mit dem Hauptschlüssel erneuern (Zugang → Erweitert → Netzschlüssel): der Knoten übernimmt ihn (OF11)", async () => {
+		await workspace("workspace.access")
+		await page(`A.details(${q(t("netkey.title"))})`)
+		const right = `document.querySelector("[data-details=netkey] [data-netkey=right]")`
+		await page(`A.until(() => ${right}?.querySelector("[data-netkey-renew]"), "the app knows the master key and can renew", 15000)`)
+		assert.ok((await page<string>(`${right}.innerText`)).includes(t("netkey.role.root")), "says that the master key renews it")
+		await page(`${right}.querySelector("[data-netkey-renew]").click()`)
+		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "renew")).click() })()`, head("netkey.renewed"), [t("netkey.failed")])
+		await page(`A.until(() => ${right}?.innerText.includes(${q(head("netkey.next"))}), "the node says from when the new key applies", 30000)`)
 	})
 
 	await step("Bald ablaufende Berechtigung erneuern: alle Rechte gezeigt, der Knoten bekommt sie gleich, keine Warnung mehr (OF5)", async () => {
@@ -596,7 +611,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await soon(true)
 
 		await workspace("workspace.access")
-		const rows = `[...document.querySelectorAll("[data-access-section=node] [data-access]")].filter((r) => r.innerText.includes("zone:soon"))`
+		const rows = `[...document.querySelectorAll("[data-device-kind=node] [data-access]")].filter((r) => r.innerText.includes("zone:soon"))`
 		await page(`A.until(() => ${rows}.length === 1, "one permission for the zone")`)
 		await page(`${rows}[0].querySelector("[data-access-renew]").click()`)
 		const dialog = `document.querySelector("[data-manual-invite=renew]")`
@@ -606,7 +621,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.click(${q(t("access.days.30"))}, ${dialog})`)
 		await act(`A.click(${q(t("signing.sign"))}, ${dialog})`, head("access.renewed"))
 		await page(`A.until(() => !${dialog} && ${rows}.length === 2 && ${rows}[0].innerText.includes(${q(t("access.replaced"))}), "the old one is replaced")`)
-		assert.equal(await page<number>(`document.querySelectorAll("[data-access-section=node] [data-access-renew]").length`), 0, "nothing left to renew")
+		assert.equal(await page<number>(`document.querySelectorAll("[data-device-kind=node] [data-access-renew]").length`), 0, "nothing left to renew")
 		await soon(false)
 
 		// revoking the new one ends the old one too
@@ -667,21 +682,23 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	// 5. revoke: "Entziehen" in Access signs the revocation and hands it to every connected node
 	await step("Zone des Knotens und die drei Rechte dieser App entziehen (Zugang → Entziehen)", async () => {
 		await workspace("workspace.access")
-		await page(`A.until(() => document.querySelector("[data-access-section=device]"), "who may do what")`)
+		await page(`A.until(() => document.querySelector("[data-device-kind=device] [data-access=valid]"), "who may do what")`)
 		await helpShot(profile, "revoke")
 		// the zone of the TypeScript node too: in the next profile it would stand among the devices
 		for (const section of ["node", ...nodes.map(() => "device")]) {
-			await page(`A.click(${q(t("access.revoke"))}, document.querySelector("[data-access-section=${section}]"))`)
+			await page(`A.click(${q(t("access.revoke"))}, document.querySelector("[data-device-kind=${section}]"))`)
 			// only the rights: this app stays in the network, the next steps still call the nodes
 			await page(`(async () => { const b = await A.until(() => document.querySelector("input[data-netkey-exclude]"), "question about the network"); if (b.checked) b.click(); return true })()`)
 			await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, t("access.revokedDone"))
 			await sleep(300)
 		}
-		const left = await page<number>(`[...document.querySelectorAll("[data-access-section=device] button")].filter((b) => A.visible(b) && b.innerText.includes(${q(t("access.revoke"))})).length`)
+		const left = await page<number>(`[...document.querySelectorAll("[data-access-section=devices] button")].filter((b) => A.visible(b) && b.innerText.includes(${q(t("access.revoke"))})).length`)
 		assert.equal(left, 0, "still something to revoke")
+		// each node is connected twice, here and over the network: it counts once, and here it tells its master keys
+		assert.equal(await page<number>(`document.querySelectorAll("[data-access-others]").length`), 0, "nobody else gives access")
 		// the revoked ones on request
 		await page(`(() => { const s = [...document.querySelectorAll("input[role=switch]")].find((i) => A.visible(i) && i.closest("label, div")?.innerText.includes(${q(head("access.showOld"))})); if (s && !s.checked) s.click(); return true })()`)
-		await page(`A.until(() => document.querySelector("[data-access-section=device]")?.innerText.includes(${q(t("access.revoked"))}), "revoked in the list")`)
+		await page(`A.until(() => document.querySelector("[data-access-section=devices]")?.innerText.includes(${q(t("access.revoked"))}), "revoked in the list")`)
 	})
 	for (const n of nodes) {
 		await step(`Knoten ${n.lang} nach dem Entziehen über das Netz: 403`, async () => {

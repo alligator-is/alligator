@@ -3,6 +3,7 @@
  * in plain terms, the own devices of `admin.invites.devices`, and what goes to `admin.key.renew`. The node
  * renews the key and keeps it; the app never sees one.
  */
+import type { AppError } from "../core/identities.ts"
 import { peerArg, peerText } from "./invitations.ts"
 import { peerToHex } from "./token-view.ts"
 
@@ -64,7 +65,8 @@ export function renewed(r: unknown): { from: number | null, also: string[] } {
 /** One entry of `admin.invites.devices` (`invite-device-info`, SPEC Anhang C). */
 export type DeviceInfo = { peer: string, lost: boolean, waiting: number }
 
-/** The own devices, the lost ones last. */
-export function deviceRows(list: DeviceInfo[]): DeviceInfo[] {
-	return [...list].map((d) => ({ ...d, peer: peerText(d.peer) })).sort((a, b) => Number(a.lost) - Number(b.lost))
+/** Whether a node refused `admin.invites.lost` only because it has heard of it already. */
+export function alreadyLost(e: unknown): boolean {
+	const err = e as AppError | undefined
+	return err?.code === "callFailed" && err.params?.text === "device already lost"
 }
