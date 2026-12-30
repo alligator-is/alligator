@@ -168,6 +168,7 @@ async fn nodes_talk_over_quic() {
 
 /// What a handler of NOTIFY does before it waits for the first time happens in the order in which they came,
 /// also in a node, where each one gets `c.node` first (PLANUNG NO1), and also in its future (NO5).
+/// Only the first datagrams of a connection may overtake the last fast NOTIFYs on the stream, once (NO3, CI42).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn notifies_begin_in_order() {
     const BURSTS: u64 = 30;
@@ -217,7 +218,7 @@ async fn notifies_begin_in_order() {
         echo_over(&c).await; // a NOTIFY before the admission is dropped (8.10)
         for name in ["note", "note.fast", "note.future"] {
             let mut newest = 0;
-            let mut overtaken = 0;
+            let mut overtaken = vec![];
             for i in 0..=BURSTS * BURST {
                 notify(&c, name, vec![Value::Int(i.into())]).await.unwrap();
                 if i % BURST > 0 {
@@ -229,7 +230,9 @@ async fn notifies_begin_in_order() {
                     let Ok(Some(Value::Int(n))) = v else {
                         panic!("{way} {name}: {v:?}");
                     };
-                    overtaken += u32::from(n < newest);
+                    if n < newest {
+                        overtaken.push(n);
+                    }
                     newest = newest.max(n);
                 }
             }
@@ -237,7 +240,13 @@ async fn notifies_begin_in_order() {
         }
         hang_up(&a.n, &c).await;
     }
-    assert!(late.iter().all(|(_, _, n)| *n == 0), "{late:?}");
+    // the switch to datagrams comes with `$fast`: what it overtakes is of one burst, and still in order
+    let burst = |n: &i128| (n - 1) / i128::from(BURST);
+    let one_switch = |l: &[i128]| l.is_sorted() && l.first().map(burst) == l.last().map(burst);
+    for (way, name, l) in &late {
+        let allowed = (*way, *name) == ("quic", "note.fast") && one_switch(l);
+        assert!(l.is_empty() || allowed, "{way} {name}: {l:?}");
+    }
 }
 
 #[tokio::test]

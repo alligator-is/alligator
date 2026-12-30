@@ -1581,6 +1581,10 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **CI41 `TestQUICQuietConnectionEndsAtOnce` in Go selten rot (2026-12-30, behoben, nur der Test):** Aufgefallen im Lauf zum Tag `go/v0.1.0-alpha.4`, unter Last nachgestellt (12 von rund 3100).
   Schließt die Gegenseite zuerst, meldet quic-go das Ende der Streams etwa eine halbe Millisekunde vor dem Ende der Verbindung, und der Test fragte dazwischen. Jetzt wartet er bis zu einer
   halben Sekunde; der Fehler aus QU4zq, eine ganze Sekunde, fällt weiter auf (nachgeprüft). Danach 2905 Läufe ohne Fehler. Die veröffentlichte Fassung ist davon nicht betroffen.
+- **CI42 `notifies_begin_in_order` in Rust selten rot (2026-12-30, behoben, nur der Test):** Aufgefallen nach dem Push von `13601c78`, mit dessen Änderung hat es nichts zu tun. Bis `$fast` da ist, gehen schnelle
+  `NOTIFY`s über den Stream, danach in Datagrammen, und die ersten davon können die letzten auf dem Stream einmal überholen (NO3, 5.7 erlaubt es). Nachgestellt in 3 von 465 Läufen, jedes Mal genau dieser Wechsel.
+  Der Test lässt ihn jetzt zu: nur bei schnellen Nachrichten über QUIC, nur in einem Schub, und was überholt wurde, muss untereinander geordnet sein. Mit absichtlich vertauschten Datagrammen schlägt er weiter an.
+  Der Test in Go wartet schon immer auf `$fast`.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 
