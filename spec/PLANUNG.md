@@ -1333,6 +1333,9 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
 | Go | `v0.1.0-alpha.4` | `v0.1.0-alpha.5` | `go/v0.1.0-alpha.5` |
 | App | `0.4.0` | bleibt | – |
 
+- **Veröffentlicht 2026-12-30**, alles aus Commit 883f63b4, SPEC 0.214. Aus leeren Ordnern nachgeprüft: npm mit Herkunftsnachweis, `cargo install`, Go über den Proxy, mit dem veröffentlichten Befehl
+  je ein Service in Rust, TypeScript und Go, deren Tests grün sind, und die fertigen Programme mit Prüfsummen (Windows, Linux x86_64 unter Alpine). Nicht ausprobiert: das Programm für ARM64
+  außerhalb des Laufs, `cargo binstall`. `latest` und `next` zeigen auf npm auf diese Version.
 - **Warum:** Schnelle Streams mit einer `queue` über 16 verlieren über TCP und Relays keine Items mehr, nur weil der Weg lang ist (FQ8 bis FQ11, SPEC 0.214). Sonst ist seit der vierten nur an Tests etwas geändert (CI41 bis CI43).
 - **Mit alten Knoten:** Knoten der vierten Alpha und neue verstehen sich, ausprobiert in beiden Richtungen. Für die Wirkung muss nur der Empfänger neu sein.
 - **Die App bleibt bei `0.4.0`:** An ihr und am Befehl ist nichts geändert. Ihre nächste Version nimmt die neue Bibliothek mit.

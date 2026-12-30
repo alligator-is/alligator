@@ -1131,3 +1131,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   2,6 Mbit/s kam bei 50 ms hin und zurück darum nur gut die Hälfte an, während `NOTIFY` durchkam. Jetzt dürfen so viele Items unterwegs sein, wie `queue` sagt, und es kommt an, was
   gesendet wird, auch über ein Relay. Mit Datagrammen, ohne `queue` und bei normalen Streams ändert sich nichts. Alte und neue Knoten verstehen sich; schneller wird es, sobald
   der Empfänger neu ist. SPEC 0.214.
+- Fünfte Alpha veröffentlicht (2026-12-30): `2.0.0-alpha.5` auf crates.io und npm, `v0.1.0-alpha.5` für Go und der Befehl als fertiges Programm; die App bleibt bei `0.4.0`.
+  Neu sind die schnellen Streams mit großer `queue` über TCP und Relays. Knoten der vierten Alpha und neue verstehen sich. SPEC 0.214.
