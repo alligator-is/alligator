@@ -254,16 +254,10 @@ async fn guest_in_open_mode() {
 
 type End = std::pin::Pin<Box<dyn Future<Output = Result<Value, CallError>> + Send>>;
 
-#[tokio::test]
-async fn limits_of_a_guest_connection() {
-    let dir = node_dir("limits", 20, "", "");
+/// A relay with its own limits for guests; gives its address.
+async fn limited_relay(dir: &Path, limits: GuestLimits) -> (String, tokio::task::JoinHandle<()>) {
     let loaded = load_node_config(&dir.join("node.json")).unwrap();
     let n = Arc::new(node_from_config(&loaded, now_ms()).unwrap());
-    let limits = GuestLimits {
-        bytes: 60_000,
-        time: Duration::from_millis(1500),
-        ..GUEST_LIMITS
-    };
     let svc = create_service_with(relay_methods_with(limits), &[RELAY_CONNECT_ID]).unwrap();
     let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = ln.local_addr().unwrap().to_string();
@@ -282,7 +276,53 @@ async fn limits_of_a_guest_connection() {
         rpc: Arc::new(move || node_rpc_config(&n2)),
         on_conn: None,
     };
-    let relay = tokio::spawn(serve_listener(ln, svc, cfg));
+    let relay = tokio::spawn(async move {
+        let _ = serve_listener(ln, svc, cfg).await;
+    });
+    (addr, relay)
+}
+
+/// The call for the next connection may overtake the end of the last one, as in profile pq after fetching the
+/// static key (PLANUNG CI40): the relay waits a moment for the place, and only then refuses.
+#[tokio::test]
+async fn place_of_a_guest_becomes_free() {
+    let dir = node_dir("place", 20, "", "");
+    let limits = GuestLimits {
+        per_source: 1,
+        ..GUEST_LIMITS
+    };
+    let (addr, relay) = limited_relay(&dir, limits).await;
+    target(&addr).await;
+    let c = dial(&addr, 32, vec![]).await;
+    let first = through(&c, 32).await;
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        close_rpc(&first);
+    });
+    let second = through(&c, 32).await;
+    assert_eq!(echoes(&second, Value::Text("hi".into())).await, "ok");
+    let start = Instant::now();
+    let refused = relay_connect(&c, &hs(32, Some(peer(0x31))), &Hello::default()).await;
+    let busy = Some(TransportError::Relay(RelayRefusal::Busy));
+    assert_eq!(refused.err(), busy, "the place is taken");
+    let took = start.elapsed();
+    assert!(
+        took >= Duration::from_millis(500) && took < Duration::from_millis(3500),
+        "{took:?}"
+    );
+    relay.abort();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn limits_of_a_guest_connection() {
+    let dir = node_dir("limits", 20, "", "");
+    let limits = GuestLimits {
+        bytes: 60_000,
+        time: Duration::from_millis(1500),
+        ..GUEST_LIMITS
+    };
+    let (addr, relay) = limited_relay(&dir, limits).await;
     target(&addr).await;
     let c = dial(&addr, 32, vec![]).await;
     // a connection to the target, and how the relay ends it

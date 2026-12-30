@@ -1548,6 +1548,17 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **CI38 Die Prüfung des DHT hing vom Datum ab (2026-12-30, behoben):** Im selben Lauf fand in `interop/dht-verify.ts` niemand den Knoten ohne Token in Rust, 20 s lang, auf jedem Rechner gleich. Er war gestartet,
   als er erst einen Server kannte, und sein Eintrag lag nur dort. Welche Server einem Eintrag am nächsten sind, wechselt mit dem Tag (blinder Schlüssel, 2.4), und an diesem Tag war der eine der drittletzte von zwölf:
   Die Suche endet nach den nächsten acht. Das Protokoll sieht das vor, nach einer Minute geht der Eintrag an die nächsten Server. Der Test stellt die Uhr jetzt wie der erste Teil um diese Minute vor.
+- **CI39 Die Meldung „Gerät verloren“ konnte für immer verloren gehen (2026-12-30, behoben, SPEC 0.213):** Beim Testen für die vierte Alpha scheiterte `TestInviteDevices` in Go etwa jedes vierte Mal: Ein Kontakt
+  hörte nie, dass ein Gerät verloren ist, und vertraute ihm weiter. Hatte er zwei Verbindungen, eine neue und eine, die schon zu Ende ging, nahm der Knoten die erste in der Liste. Auf der endenden kommt `421`, und
+  jedes `4xx` außer `429` galt als Absage: Der Knoten strich die Meldung, statt es wieder zu versuchen. Rust und TypeScript hatten denselben Fehler, er ist so alt wie `421` selbst (Schritt 4f.1). Er traf alle
+  drei Meldungen aus `invites/devices` (`node.devices.revoke`, `node.devices.lost`, `node.invite.gone`). Von außen auslösen konnte ihn nur, wer selbst eine Verbindung zum Kontakt beendet, also der Kontakt oder ein eigenes Gerät;
+  der Dieb eines Geräts hatte höchstens Glück. Jetzt nimmt der Knoten keine Verbindung, die zu Ende geht, und `421` lässt die Meldung warten. Je ein Test in allen drei Sprachen (`invite_sync`) scheitert mit dem alten Code;
+  `TestInviteDevices` lief danach 36-mal ohne Fehler. Alle anderen Stellen, die eine Verbindung wählen, verlieren nichts: Sie versuchen es beim nächsten Mal wieder.
+- **CI40 Der Lauf in der Nacht rot, `limits pq: relay go, host rust, guest ts` (2026-12-30, behoben, SPEC 0.213):** Vier Gäste hinter derselben Adresse dürfen zugleich über ein Relay verbunden sein; der vierte
+  bekam trotzdem `relay busy`. Im Profil `pq` verbindet sich ein Gast beim ersten Mal zweimal hintereinander: Die erste Verbindung holt nur den statischen Schlüssel (4.1) und wird abgebrochen. Ihr Ende und der
+  Aufruf für die zweite kommen zusammen an, und das Relay gab den Platz in einem eigenen Ablauf frei. War der langsamer, zählte der Gast für einen Moment doppelt. In Go traf es 70 von 993 schnellen Aufrufen, im Docker-Netz
+  1 von 24 Läufen; in Rust ist der Ablauf derselbe. Auch Peers mit dem Recht traf es, wenn sie den letzten Platz brauchten. Jetzt wartet ein Relay in allen drei Sprachen bis zu 500 ms auf einen freien Platz, bevor es ablehnt.
+  Das hilft auch, wenn der Abbruch erst nach dem Aufruf kommt. Ausnutzen lässt sich das Warten nicht: Es belegt keinen Platz, und jeder Versuch zählt wie bisher vorher (10 pro Minute bei Gästen). Je ein Test in allen drei Sprachen.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

@@ -215,15 +215,21 @@ func (st *relayState) connect(ctx context.Context, r Request, in iter.Seq2[any, 
 	}
 	ch := make(chan relayHandover, 1)
 	st.mu.Lock()
-	res, has := st.reservations[target]
+	_, has := st.reservations[target]
+	st.mu.Unlock()
 	if !has {
-		st.mu.Unlock()
 		return nil, relayErr(CodeUnreachable, relayNoReservation)
 	}
-	leave := book.enter(source, target)
+	leave := book.enterSoon(ctx, source, target)
 	if leave == nil {
-		st.mu.Unlock()
 		return nil, tooMany
+	}
+	st.mu.Lock()
+	res, has := st.reservations[target] // meanwhile another one, or none
+	if !has {
+		st.mu.Unlock()
+		leave()
+		return nil, relayErr(CodeUnreachable, relayNoReservation)
 	}
 	st.next++
 	id := st.next

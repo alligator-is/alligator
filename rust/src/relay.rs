@@ -10,9 +10,9 @@
 use crate::Hello;
 use crate::cbor::Value;
 use crate::guests::{
-    GUEST_LIMITS, GuestBook, GuestLimits, NO_RESERVATION, NOT_ACCEPTED, RELAY_PEER_LIMITS,
-    RELAY_REASON_WAIT, Relaying, guest_attempt, guest_book, guest_enter, guest_leave, open_relayed,
-    relay_refusal, sweep_guests,
+    GUEST_LIMITS, GUEST_PLACE_WAIT, GuestBook, GuestLimits, NO_RESERVATION, NOT_ACCEPTED,
+    RELAY_PEER_LIMITS, RELAY_REASON_WAIT, Relaying, guest_attempt, guest_book, guest_enter,
+    guest_leave, open_relayed, relay_refusal, sweep_guests,
 };
 use crate::identity::{PeerId, parse_peer_id};
 use crate::limits::{NodeShared, serve_conn_relayed};
@@ -238,6 +238,20 @@ async fn pump(from: &Input, to: &Output, budget: Option<&AtomicI64>) -> Result<(
     }
 }
 
+/// Takes a place for a connection; false without a free one. The [`ConnGuard`] gives it back.
+fn take_place(
+    state: &Shared,
+    guest: bool,
+    source: &str,
+    target: &PeerId,
+) -> Result<bool, CallError> {
+    let mut s = state.lock().unwrap();
+    if !s.reservations.contains_key(target) {
+        return Err(err(CODE_UNREACHABLE, NO_RESERVATION));
+    }
+    Ok(guest_enter(book(&mut s, guest), source, target))
+}
+
 async fn connect(
     state: Shared,
     call: Call,
@@ -264,28 +278,33 @@ async fn connect(
         let what = ["relayed connections", "guests"][guest as usize];
         err(CODE_TOO_MANY, what)
     };
-    let limits = {
+    let (limits, left) = {
         let mut s = state.lock().unwrap();
         let book = book(&mut s, guest);
         if !guest_attempt(book, &source, Instant::now()) {
             return Err(too_many());
         }
-        guest.then_some(book.limits)
+        (guest.then_some(book.limits), book.left.clone())
     };
     // the admission deadline of a guest rests while its connection runs (8.10)
     let _rest = limits.map(|l| rest_admission(&call.conn, RELAY_ACCEPT_TIMEOUT + l.time));
+    let late = tokio::time::Instant::now() + GUEST_PLACE_WAIT;
+    loop {
+        let mut freed = std::pin::pin!(left.notified());
+        freed.as_mut().enable(); // counts from here on, before the look at the places
+        if take_place(&state, guest, &source, &target)? {
+            break;
+        }
+        if tokio::time::timeout_at(late, freed).await.is_err() {
+            return Err(too_many());
+        }
+    }
     let (tx, rx) = oneshot::channel();
     let _guard = {
         let mut s = state.lock().unwrap();
-        let Some(reservation) = s.reservations.get(&target) else {
-            return Err(err(CODE_UNREACHABLE, NO_RESERVATION));
-        };
-        let wishes = reservation.wishes.clone();
-        if !guest_enter(book(&mut s, guest), &source, &target) {
-            return Err(too_many());
-        }
         s.next += 1;
         let id = s.next;
+        let wishes = s.reservations.get(&target).map(|r| r.wishes.clone());
         let to = target.clone();
         s.pending.insert(id, Pending { target, tx });
         drop(s);
@@ -296,10 +315,10 @@ async fn connect(
             source,
             target: to,
         };
-        match wishes.try_send((id, from)) {
-            Ok(()) => guard,
-            Err(mpsc::error::TrySendError::Full(_)) => return Err(too_many()),
-            Err(_) => return Err(err(CODE_UNREACHABLE, NO_RESERVATION)),
+        match wishes.map(|w| w.try_send((id, from))) {
+            Some(Ok(())) => guard,
+            Some(Err(mpsc::error::TrySendError::Full(_))) => return Err(too_many()),
+            _ => return Err(err(CODE_UNREACHABLE, NO_RESERVATION)),
         }
     };
     let (b_in, b_out, done) = match tokio::time::timeout(RELAY_ACCEPT_TIMEOUT, rx).await {

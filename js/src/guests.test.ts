@@ -13,7 +13,7 @@ import type { TokenBundle } from "./authorizer.ts";
 import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
 import { isAlligatorError, RELAY_ERROR } from "./errors.ts";
-import { askObserved, createGuestBook, GUEST_LIMITS, guestAttempt, guestEnter, openRelayed, RELAY_IDS, RELAY_REASON_MS, RELAY_REFUSED, takesGuests, type GuestLimits } from "./guests.ts";
+import { askObserved, createGuestBook, GUEST_LIMITS, GUEST_PLACE_WAIT_MS, guestAttempt, guestEnter, openRelayed, RELAY_IDS, RELAY_REASON_MS, RELAY_REFUSED, takesGuests, type GuestLimits } from "./guests.ts";
 import { FEATURE_GUESTS } from "./hello.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { parseInvite } from "./invite.ts";
@@ -152,6 +152,21 @@ test("a guest connection ends after its bytes and its time (RF3)", async (t) => 
 	const start = Date.now();
 	assert.equal(await ended(c, () => outcome(again.done)), "429 guest limit", "time");
 	assert.ok(Date.now() - start < 4_000);
+});
+
+// As in profile pq after fetching the static key (PLANUNG CI40).
+test("the call for the next connection may overtake the end of the last one", async (t) => {
+	const port = await limited(t, { perSource: 1 });
+	await target(t, port, peer(20));
+	const c = await dial(t, port, peer(20), 32);
+	const first = await through(t, c, 32);
+	setTimeout(() => closeRpc(first), 100);
+	const second = await through(t, c, 32);
+	assert.equal(await invokeName(second, "echo", ["hi"]), "hi", "the relay waits a moment for the place");
+	const start = performance.now();
+	assert.match(await outcome(through(t, c, 32)), /relay busy/, "and only then refuses");
+	const took = performance.now() - start;
+	assert.ok(took >= GUEST_PLACE_WAIT_MS - 1 && took < GUEST_PLACE_WAIT_MS + 3_000, `${took}`);
 });
 
 // The relay gives the target as long as a handshake may take, so its reason comes just after the

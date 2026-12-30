@@ -19,7 +19,9 @@ use crate::rpc::{
 };
 use crate::transport::TransportError;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 
 /// Text of 503 at `node.relay.connect`: the target holds no reservation.
 pub(crate) const NO_RESERVATION: &str = "no reservation";
@@ -181,6 +183,8 @@ pub(crate) struct GuestBook {
     to: HashMap<PeerId, usize>,
     pairs: HashMap<(String, PeerId), usize>,
     total: usize,
+    /// a place became free
+    pub(crate) left: Arc<Notify>,
 }
 
 pub(crate) fn guest_book(limits: GuestLimits) -> GuestBook {
@@ -192,6 +196,7 @@ pub(crate) fn guest_book(limits: GuestLimits) -> GuestBook {
         to: HashMap::new(),
         pairs: HashMap::new(),
         total: 0,
+        left: Arc::default(),
     }
 }
 
@@ -245,7 +250,13 @@ pub(crate) fn guest_leave(b: &mut GuestBook, source: &str, target: &PeerId) {
     less(&mut b.from, source.to_string());
     less(&mut b.to, target.clone());
     less(&mut b.pairs, (source.to_string(), target.clone()));
+    b.left.notify_waiters();
 }
+
+/// How long a relay waits for a free place before it refuses (SPEC 9.2, PLANUNG CI40). In profile pq a
+/// caller connects twice in a row, first only for the static key (4.1): the end of the first connection and
+/// the call for the second one arrive together, and the call may be the faster one.
+pub(crate) const GUEST_PLACE_WAIT: Duration = Duration::from_millis(500);
 
 fn less<K: std::hash::Hash + Eq>(m: &mut HashMap<K, usize>, k: K) {
     if let std::collections::hash_map::Entry::Occupied(mut e) = m.entry(k) {

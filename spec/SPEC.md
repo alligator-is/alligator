@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.212)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.213)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -544,8 +544,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     noch eines erneuern) und widerruft dann alle Einlösungen dieses Peers (Ergebnis die Zahl der Einträge). Nur eigene, nicht verlorene Geräte dürfen sie aufrufen, sonst `ERROR 403`
     `not an own device`. Meldungen gehen nur über offene Verbindungen (der Knoten wählt
     dafür nicht): sofort, bei jeder neuen Verbindung und alle 10 Minuten, je höchstens
-    10 s; Erfolg oder `4xx` außer `429` beendet sie, sonst bleiben sie in
-    `invites/devices`. Mit `true` als zweitem Argument (seit 0.211, nach „Gruppen ändern“) widerruft das Gerät nur, was es für den
+    10 s; Erfolg oder `4xx` außer `429` und `421` beendet sie, sonst bleiben sie in
+    `invites/devices`. `421` ist keine Absage: Die Verbindung geht zu Ende, der Handler lief nicht (6.4). Hat die
+    Gegenseite mehrere, nimmt der Knoten keine, die zu Ende geht (seit 0.213). Mit `true` als zweitem Argument (seit 0.211, nach „Gruppen ändern“) widerruft das Gerät nur, was es für den
     Aufrufer erneuert hat (`via`), nicht, was es dem Peer selbst gab. Ein älteres lehnt zwei Argumente ab (`400`) und bekommt es dann ohne. Von Hand: `syncInvites` / `SyncInvites` / `sync_invites`.
   - **Gerät verloren** (seit 0.94, PLANUNG EL25, IG7, IG8): `admin.invites.lost [peer-id]`
     (ID 78) auf einem anderen Gerät markiert es als verloren, nimmt seinen Root aus
@@ -3804,11 +3805,11 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag), Zugriffe (9.3) eigene 100 | verwerfen und zählen; Eintrag `dropped` (9.3) |
 | Audit-Log: Größe (seit 0.147) | 16 777 216 Byte (16 MiB) je Tag (UTC), Zugriffe eigene 16 777 216 Byte | bis zum Ende des Tages verwerfen und zählen; alte Einträge verdrängt das nie, sonst könnte ein Angreifer Spuren überschreiben (9.3) |
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
-| Relay: Verbindungen von Peers mit dem Recht (12.3; je Peer und je Ziel seit 0.209) | je Peer 120 Versuche pro Minute (auch gescheiterte; festes Fenster) und 32 zugleich, davon 4 zum selben Ziel; 48 zugleich je Ziel; 256 zugleich im Knoten | `ERROR 429` `relayed connections` |
+| Relay: Verbindungen von Peers mit dem Recht (12.3; je Peer und je Ziel seit 0.209) | je Peer 120 Versuche pro Minute (auch gescheiterte; festes Fenster) und 32 zugleich, davon 4 zum selben Ziel; 48 zugleich je Ziel; 256 zugleich im Knoten | bis 500 ms auf einen freien Platz warten (seit 0.213, 12.3), dann `ERROR 429` `relayed connections`; bei zu vielen Versuchen sofort |
 | Relay: Wünsche, die auf den Inhaber einer Reservierung warten (12.3, seit 0.209) | 16 | `ERROR 429` an den Wählenden |
 | Relay: Inhaber nimmt keinen Wunsch ab (12.3, seit 0.209) | 10 s | Reservierung mit `ERROR 504` `wishes not taken` beenden |
 | Ziel: Wünsche von einem Relay (12.3, seit 0.209) | 10 pro Sekunde; 56 zugleich (so viele lässt ein Relay für ein Ziel zu, mit denen der Gäste) | warten, bis die Sekunde um ist; über 56 auslassen |
-| Relay: Verbindungen von Gästen (12.3, seit 0.125) | je IPv4-Adresse, IPv6-/64 bzw. Relay-Peer 10 Versuche pro Minute (auch gescheiterte; festes Fenster) und 4 zugleich; 8 zugleich je Ziel; 32 zugleich im Knoten | `ERROR 429` `guests` |
+| Relay: Verbindungen von Gästen (12.3, seit 0.125) | je IPv4-Adresse, IPv6-/64 bzw. Relay-Peer 10 Versuche pro Minute (auch gescheiterte; festes Fenster) und 4 zugleich; 8 zugleich je Ziel; 32 zugleich im Knoten | bis 500 ms auf einen freien Platz warten (seit 0.213, 12.3), dann `ERROR 429` `guests`; bei zu vielen Versuchen sofort |
 | mDNS: Antworten (2, seit 0.172 auch pro IP) | 20 pro Sekunde, davon 5 pro IP | nicht antworten |
 | Relay: eine Verbindung eines Gastes (seit 0.125) | 256 KiB in beiden Richtungen zusammen, 180 s ab der Annahme durch das Ziel | beide Aufrufe mit `ERROR 429` `guest limit` beenden |
 | DHT: Kontakte je Bucket (2.2, seit 0.122) | 20, dazu 4 Ersatzkandidaten; 2 pro /24 (IPv4) bzw. /48 (IPv6) | nicht aufnehmen, nicht fragen |
@@ -5273,6 +5274,8 @@ trägt dann Verkehr von Unbekannten.
 - **Grenzen** für Gäste stehen in 9.2. Peers mit dem Recht zählen dort nicht mit, haben eigene (9.2, seit 0.209) und
   verlieren nie einen Platz an Gäste. Jeder Versuch zählt, auch einer ohne Reservierung: Ein Gast kann erkennen,
   ob ein Peer mit bekannter Peer-ID gerade eine Reservierung hat, und das bremst solches Abfragen.
+  Ist kein Platz frei, wartet das Relay bis zu 500 ms darauf, bevor es ablehnt, bei Gästen und bei Peers mit dem Recht (seit 0.213): In
+  `pq` verbindet sich ein Peer beim ersten Kontakt zweimal hintereinander (4.1), und der zweite Aufruf kann das Ende der ersten Verbindung überholen.
 - **Danach**: Gelingt Hole Punching, braucht der Eingeladene das Relay nicht mehr. Sonst (etwa mit
   symmetrischem NAT) hat er nur kurze Verbindungen als Gast. Endet eine, baut der
   Verbindungsmanager beim nächsten Aufruf eine neue auf, wenn die Anwendung die Adressen aus der

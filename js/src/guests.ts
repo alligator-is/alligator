@@ -133,11 +133,11 @@ export const GUEST_LIMITS: GuestLimits = { bytes: 256 * 1024, ms: 180_000, perMi
 export const RELAY_PEER_LIMITS: GuestLimits = { bytes: Infinity, ms: Infinity, perMinute: 120, perSource: 32, perPair: 4, perTarget: 48, total: 256 };
 
 /** What a relay counts for its guests, and in a second one for the peers with the right; nothing of it is stored (13.3). */
-export type GuestBook = { limits: GuestLimits; minute: { start: number; n: Map<string, number> }; open: Map<string, number>; total: number };
+export type GuestBook = { limits: GuestLimits; minute: { start: number; n: Map<string, number> }; open: Map<string, number>; total: number; /** wait for a place */ waiting: Set<() => void> };
 
 /** An empty {@link GuestBook}. */
 export function createGuestBook(limits: Partial<GuestLimits> = {}): GuestBook {
-	return { limits: { ...GUEST_LIMITS, ...limits }, minute: { start: 0, n: new Map() }, open: new Map(), total: 0 };
+	return { limits: { ...GUEST_LIMITS, ...limits }, minute: { start: 0, n: new Map() }, open: new Map(), total: 0, waiting: new Set() };
 }
 
 /** Counts an attempt of `source`, also one that fails (RF8); false: too many in this minute. */
@@ -168,5 +168,36 @@ export function guestEnter(b: GuestBook, source: string, target: string): (() =>
 		}
 	};
 	add(1);
-	return () => add(-1);
+	return () => {
+		add(-1);
+		for (const wake of [...b.waiting]) wake();
+	};
+}
+
+/**
+ * How long a relay waits for a free place before it refuses (SPEC 9.2, PLANUNG CI40). In profile pq a
+ * caller connects twice in a row, first only for the static key (4.1): the end of the first connection and
+ * the call for the second one arrive together, and the call may be the faster one.
+ */
+export const GUEST_PLACE_WAIT_MS = 500;
+
+/** {@link guestEnter}, but waits up to {@link GUEST_PLACE_WAIT_MS} for a place. */
+export async function guestEnterSoon(b: GuestBook, source: string, target: string, signal: AbortSignal): Promise<(() => void) | undefined> {
+	const end = performance.now() + GUEST_PLACE_WAIT_MS;
+	let late = false;
+	for (;;) {
+		const leave = guestEnter(b, source, target);
+		if (leave || late || signal.aborted) return leave;
+		await new Promise<void>((resolve) => {
+			const wake = () => {
+				clearTimeout(timer);
+				b.waiting.delete(wake);
+				signal.removeEventListener("abort", wake);
+				resolve();
+			};
+			const timer = setTimeout(() => ((late = true), wake()), end - performance.now());
+			b.waiting.add(wake);
+			signal.addEventListener("abort", wake, { once: true });
+		});
+	}
 }

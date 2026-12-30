@@ -1121,3 +1121,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Methoden umbenennen (MV1, 2026-12-30): Ein Service bietet eine Methode mit `renamedFrom` eine Zeit lang auch unter ihrem alten Namen an, in Rust, Go und TypeScript.
   Der Befehl, die App und die erzeugten Typdateien zeigen, wie sie jetzt heißt; nichts wechselt von selbst, und jeder Name braucht sein eigenes Recht. SPEC 7.3 sagt, welche
   Änderungen ältere Aufrufer nicht stören. Behoben: Das Zeichen „schnell“ bei Methoden erschien in der App nie (OF13). Alte und neue Knoten verstehen sich. SPEC 0.212.
+- Verlorene Geräte (CI39, 2026-12-30): Die Meldung, dass ein Gerät verloren ist, konnte verloren gehen, wenn die Verbindung zum Kontakt gerade zu Ende ging; er vertraute dem Gerät dann weiter.
+  Jetzt wartet sie auf die nächste Verbindung, in Rust, Go und TypeScript. Ein Relay wies selten jemanden ab, obwohl noch ein Platz frei wurde (CI40); jetzt wartet es bis zu einer halben Sekunde.
+  Alte und neue Knoten verstehen sich. SPEC 0.213.

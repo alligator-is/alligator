@@ -164,10 +164,11 @@ type guestBook struct {
 	tries  map[string]int // per source in this minute
 	open   map[string]int
 	total  int
+	left   chan struct{} // closed, and a new one, when a place becomes free
 }
 
 func newGuestBook(l GuestLimits) *guestBook {
-	return &guestBook{limits: l, tries: map[string]int{}, open: map[string]int{}}
+	return &guestBook{limits: l, tries: map[string]int{}, open: map[string]int{}, left: make(chan struct{})}
 }
 
 // attempt counts an attempt of source, also one that fails (RF8); false: too many in this minute.
@@ -218,6 +219,34 @@ func (b *guestBook) enter(source string, target PeerID) func() {
 			if b.open[k]--; b.open[k] == 0 {
 				delete(b.open, k)
 			}
+		}
+		close(b.left)
+		b.left = make(chan struct{})
+	}
+}
+
+// guestPlaceWait: how long a relay waits for a free place before it refuses (SPEC 9.2, PLANUNG CI40). In
+// profile pq a caller connects twice in a row, first only for the static key (4.1): the end of the first
+// connection and the call for the second one arrive together, and the call may be the faster one.
+const guestPlaceWait = 500 * time.Millisecond
+
+// enterSoon is enter, but waits up to guestPlaceWait for a place.
+func (b *guestBook) enterSoon(ctx context.Context, source string, target PeerID) func() {
+	late := time.NewTimer(guestPlaceWait)
+	defer late.Stop()
+	for {
+		b.mu.Lock()
+		left := b.left
+		b.mu.Unlock()
+		if leave := b.enter(source, target); leave != nil {
+			return leave
+		}
+		select {
+		case <-left:
+		case <-late.C:
+			return nil
+		case <-ctx.Done():
+			return nil
 		}
 	}
 }

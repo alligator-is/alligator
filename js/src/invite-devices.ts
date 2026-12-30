@@ -20,7 +20,7 @@ import { noteFounder } from "./key-todo.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld, saveHeldFrom } from "./node.ts";
 import { excludedBy, isExcluded, renewalMark } from "./renewals.ts";
 import { inspectToken } from "./roots.ts";
-import { callError, invoke, isCallError, pollRevocations, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { callError, goingAway, invoke, isCallError, pollRevocations, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
 import { bad, MAX_INVITE_DEVICES, type InviteRecord, inviteRecordId, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
 import { ADMIN_INVITE_IDS } from "./invite-admin.ts";
@@ -382,13 +382,14 @@ function waitingCount(d: InviteDevices): number {
 /**
  * Delivers waiting messages over open connections (PLANUNG IG10): `node.devices.revoke` and
  * `.lost` to own devices, `node.invite.gone` to contacts. A refusal (4xx) also ends the
- * message, a lost connection keeps it for the next contact. Returns how many were delivered.
+ * message; `421` is none: that connection was ending, and the message waits for the next one
+ * (PLANUNG CI39), as after a lost connection. Returns how many were delivered.
  */
 export async function syncInvites(n: NodeSetup, conns: Iterable<RpcConn>): Promise<number> {
 	const d = loadInviteDevices(dirname(n.path));
 	if (waitingCount(d) === 0) return 0;
 	const list = [...conns];
-	const open = (p: PeerId) => list.find((c) => !c.closed && c.peer && equalBytes(c.peer, p));
+	const open = (p: PeerId) => list.find((c) => !c.closed && !goingAway(c) && c.peer && equalBytes(c.peer, p));
 	const done: Array<{ to: PeerId; op: number; peer: PeerId }> = [];
 	const send = async (to: PeerId, method: number, op: number, peer: PeerId) => {
 		const c = open(to);
@@ -400,7 +401,7 @@ export async function syncInvites(n: NodeSetup, conns: Iterable<RpcConn>): Promi
 				await call([peer, true]).catch((e) => (isCallError(e, CODE.badRequest) ? call([peer]) : Promise.reject(e)));
 			} else await call([peer]);
 		} catch (e) {
-			if (!isCallError(e) || e.callCode < 400 || e.callCode >= 500 || e.callCode === CODE.tooMany) return false;
+			if (!isCallError(e) || e.callCode < 400 || e.callCode >= 500 || e.callCode === CODE.tooMany || e.callCode === CODE.goingAway) return false;
 		}
 		done.push({ to, op, peer });
 		return true;

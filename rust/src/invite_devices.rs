@@ -4,6 +4,7 @@ use crate::admin::AdminState;
 use crate::audit::{audit, now_ms};
 use crate::authorizer::{TokenBundle, token_ref};
 use crate::cbor::{Value, decode_value, encode_value};
+use crate::goaway::going_away;
 use crate::identity::PeerId;
 use crate::identity::parse_peer_id;
 use crate::invite_admin::{AdminInviteIds, Ctx, args, invites_revoke};
@@ -13,7 +14,9 @@ use crate::invite_redeem::{InviteShared, forget_redemptions, invite_shared};
 use crate::invites::{INVITE_DIR, bad};
 use crate::node::{HeldFrom, NodeSetup, load_held_from, load_held_root, write_atomic};
 use crate::renewals::{KeyRing, excluded_by, is_excluded, renewal_mark};
-use crate::rpc::{CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, RpcConn, invoke};
+use crate::rpc::{
+    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_TOO_MANY, RpcConn, invoke, rpc_closed,
+};
 use crate::rpc::{
     CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError, ServiceMethod, call_error, handler,
 };
@@ -475,8 +478,8 @@ fn waiting_count(d: &InviteDevices) -> u64 {
 
 /// Delivers waiting messages over open connections (PLANUNG IG10): `node.devices.revoke`
 /// and `.lost` to own devices, `node.invite.gone` to contacts. A refusal (4xx) also ends the
-/// message, a lost connection keeps it for the next contact. Returns how many were
-/// delivered.
+/// message; `421` is none: that connection was ending, and the message waits for the next one
+/// (PLANUNG CI39), as after a lost connection. Returns how many were delivered.
 pub async fn sync_invites(n: &NodeSetup, conns: &[RpcConn]) -> usize {
     sync_shared(&invite_shared(n), conns).await
 }
@@ -494,7 +497,9 @@ pub(crate) async fn sync_shared(x: &InviteShared, conns: &[RpcConn]) -> usize {
     let send = |to: Vec<u8>, method: u64, args: Vec<Value>| {
         let conn = conns
             .iter()
-            .find(|c| c.peer.as_ref().is_some_and(|p| p.0 == to) && !crate::rpc::rpc_closed(c))
+            .find(|c| {
+                c.peer.as_ref().is_some_and(|p| p.0 == to) && !rpc_closed(c) && !going_away(c)
+            })
             .cloned();
         async move {
             let c = conn?;
@@ -504,7 +509,8 @@ pub(crate) async fn sync_shared(x: &InviteShared, conns: &[RpcConn]) -> usize {
         }
     };
     let over = |code: Option<u64>| {
-        code.is_some_and(|c| c == 0 || (400..500).contains(&c) && c != CODE_TOO_MANY)
+        let later = [CODE_TOO_MANY, CODE_GOING_AWAY];
+        code.is_some_and(|c| c == 0 || (400..500).contains(&c) && !later.contains(&c))
     };
     let peer_of = |p: &Vec<u8>| Value::Bytes(p.clone());
     for e in d.devices.iter().filter(|e| !e.lost) {

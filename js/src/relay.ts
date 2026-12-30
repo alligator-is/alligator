@@ -13,7 +13,7 @@ import { Duplex } from "node:stream";
 import { CODE } from "./callstate.ts";
 import { isUint, type Value } from "./cbor.ts";
 import type { Hello } from "./hello.ts";
-import { createGuestBook, guestAttempt, guestEnter, lateRefusal, openRelayed, RELAY_IDS, RELAY_PEER_LIMITS, watchRelaying, type GuestBook, type GuestLimits, type Relaying } from "./guests.ts";
+import { createGuestBook, guestAttempt, guestEnterSoon, lateRefusal, openRelayed, RELAY_IDS, RELAY_PEER_LIMITS, watchRelaying, type GuestBook, type GuestLimits, type Relaying } from "./guests.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
@@ -172,13 +172,16 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 		const [counts, source] = guest === undefined ? [peers, hex(c.peer)] : [book, guest];
 		const tooMany = () => callError(CODE.tooMany, guest === undefined ? "relayed connections" : "guests");
 		if (!guestAttempt(counts, source, Date.now())) throw tooMany();
-		const res = reservations.get(hex(t));
-		if (!res) throw callError(CODE.unreachable, "no reservation");
-		const leave = guestEnter(counts, source, hex(t));
+		const absent = () => callError(CODE.unreachable, "no reservation");
+		if (!reservations.has(hex(t))) throw absent();
+		const leave = await guestEnterSoon(counts, source, hex(t), signal);
 		if (!leave) throw tooMany();
 		const id = ++next;
 		let timer: NodeJS.Timeout | undefined;
 		try {
+			const res = reservations.get(hex(t)); // meanwhile another one, or none
+			if (!res) throw absent();
+			if (signal.aborted) throw callError(CODE.canceled);
 			const h = await new Promise<Handover>((resolve, reject) => {
 				pending.set(id, { target: hex(t), take: resolve });
 				timer = setTimeout(() => reject(callError(CODE.unreachable, "not accepted")), RELAY_ACCEPT_TIMEOUT_MS);

@@ -250,6 +250,28 @@ func TestGuestLimitsOfAConnection(t *testing.T) {
 	}
 }
 
+// The call for the next connection may overtake the end of the last one, as in profile pq after fetching the
+// static key (PLANUNG CI40): the relay waits a moment for the place, and only then refuses.
+func TestGuestPlaceBecomesFree(t *testing.T) {
+	l := DefaultGuestLimits
+	l.PerSource = 1
+	addr := limitedRelay(t, l)
+	guestTarget(t, addr)
+	c := guestDial(t, addr, 32)
+	first := guestThrough(t, c, 32)
+	time.AfterFunc(100*time.Millisecond, func() { CloseRPC(first) })
+	if got := echoText(guestThrough(t, c, 32), "hi"); got != "ok" {
+		t.Fatal(got)
+	}
+	start := time.Now()
+	if _, err := relayTo(c, 32, 31); !errors.Is(err, ErrRelayBusy) {
+		t.Fatal("the place is taken:", err)
+	}
+	if d := time.Since(start); d < guestPlaceWait || d > guestPlaceWait+3*time.Second {
+		t.Fatal(d)
+	}
+}
+
 // The relay gives the target as long as a handshake may take, so its reason comes just after the
 // own deadline (RF6). With the clock of the bubble; nothing really waits.
 func TestLateReasonOfARelay(t *testing.T) {

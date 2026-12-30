@@ -473,8 +473,8 @@ func waitingCount(d InviteDevices) uint64 {
 
 // SyncInvites delivers waiting messages over open connections (IG10): node.devices.revoke
 // and .lost to own devices, node.invite.gone to contacts. A refusal (4xx) also ends the
-// message, a lost connection keeps it for the next contact. Without n.mu; returns how many
-// were delivered.
+// message; 421 is none: that connection was ending, and the message waits for the next one
+// (PLANUNG CI39), as after a lost connection. Without n.mu; returns how many were delivered.
 func SyncInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn) int {
 	dir := filepath.Dir(n.Path)
 	n.mu.Lock()
@@ -490,7 +490,7 @@ func SyncInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn) int {
 	}
 	var done []sent
 	send := func(to []byte, method uint64, op int, peer []byte) bool {
-		i := slices.IndexFunc(conns, func(c *RPCConn) bool { return !Closed(c) && bytes.Equal([]byte(c.Peer), to) })
+		i := slices.IndexFunc(conns, func(c *RPCConn) bool { return !Closed(c) && !GoingAway(c) && bytes.Equal([]byte(c.Peer), to) })
 		if i < 0 {
 			return false
 		}
@@ -510,7 +510,7 @@ func SyncInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn) int {
 		} else {
 			err = call(peer)
 		}
-		if err != nil && (!errors.As(err, &ce) || ce.Code < 400 || ce.Code >= 500 || ce.Code == CodeTooMany) {
+		if err != nil && (!errors.As(err, &ce) || ce.Code < 400 || ce.Code >= 500 || ce.Code == CodeTooMany || ce.Code == CodeGoingAway) {
 			return false
 		}
 		done = append(done, sent{to, op, peer})
