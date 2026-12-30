@@ -230,12 +230,15 @@ async fn who_repeats_a_question() {
         c.send_to(&q, r.addr).await.unwrap();
     }
     let (mut n, mut buf) = (0, [0; 9001]);
-    let more = Duration::from_millis(300);
+    let mut more = Duration::from_secs(20);
     while tokio::time::timeout(more, c.recv_from(&mut buf))
         .await
         .is_ok()
     {
         n += 1;
+        if n == MDNS_REPLIES_PER_IP {
+            more = Duration::from_millis(300); // no more than these
+        }
     }
     assert_eq!(n, MDNS_REPLIES_PER_IP);
     close_mdns(&r);

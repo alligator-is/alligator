@@ -315,11 +315,14 @@ func TestMDNSRepeats(t *testing.T) {
 	for range 12 {
 		c.Write(q)
 	}
-	c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	c.SetReadDeadline(time.Now().Add(20 * time.Second))
 	got := 0
-	for buf := make([]byte, 9001); ; got++ {
+	for buf := make([]byte, 9001); ; {
 		if _, err := c.Read(buf); err != nil {
 			break
+		}
+		if got++; got == MDNSRepliesPerIP {
+			c.SetReadDeadline(time.Now().Add(300 * time.Millisecond)) // no more than these
 		}
 	}
 	wantEqual(t, "answers", got, MDNSRepliesPerIP)

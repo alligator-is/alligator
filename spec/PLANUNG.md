@@ -1587,7 +1587,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Der Test in Go wartet schon immer auf `$fast`.
 - **CI43 Die Tests zur Suche im lokalen Netz waren knapp bemessen (2026-12-30, behoben, nur die Tests):** `around midnight …` in `js/src/mdns.test.ts` scheiterte einmal unter starker Last: Die Antwort musste in
   200 ms da sein. So stand es in allen drei Sprachen, auch in `node_keys` (300 ms). Erwartet ein Test eine Antwort, endet die Suche jetzt mit ihr, und die Frist von 20 s greift nur, wenn wirklich keine kommt; soll
-  keine kommen, bleiben es 300 ms. Der Fehler selbst ließ sich mit 24 Prozessen zugleich nicht noch einmal auslösen (302 Läufe der alten Fassung).
+  keine kommen, bleiben es 300 ms. Der Fehler selbst ließ sich mit 24 Prozessen zugleich nicht noch einmal auslösen (302 Läufe der alten Fassung). Ebenso der Test für wiederholte
+  Fragen: In Go und Rust mussten alle fünf Antworten in 300 ms da sein (in Go einmal rot, als nebenher viel gebaut wurde); jetzt zählen die 300 ms erst ab der fünften, wie in TypeScript schon.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 
