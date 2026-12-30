@@ -2,7 +2,7 @@
 # (PLANUNG FP). Part of release.yml, after its checks. By hand it builds the programs for a tag that is already
 # out, from the code of that tag, e.g. when only this part has failed (PLANUNG FP7):
 #
-#   gh workflow run command.yml -f tag=v2.0.0-alpha.3
+#   gh workflow run command.yml -f tag=v2.0.0-alpha.4
 #
 # Actions are pinned to a commit (PLANUNG S9); the comment names the version.
 name: Command
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag of the version, e.g. v2.0.0-alpha.3
+        description: Tag of the version, e.g. v2.0.0-alpha.4
         type: string
         required: true
 

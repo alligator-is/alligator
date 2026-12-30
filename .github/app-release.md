@@ -12,29 +12,34 @@ The command `alligator` is in every installer and also here as a single file.
 
 There is none for macOS yet; the command can be built there with `cargo install`.
 
-**New since 0.2.0**
+**New since 0.3.0**
 
-- **Please change nodes in Go that listen over QUIC:** the other side could end the program by breaking off a
-  connection at the wrong moment. TCP and the other languages are not affected.
-- **Services call each other by name:** a method has the running node at hand, a node takes over new tokens while it
-  runs and says 14 days before one ends. A service can run on several servers under one name.
-- **Projects in Git:** everybody makes a test network of their own with `alligator new network dev`.
-- **Fast data:** a method with `"delivery": "fast"` sends its items one by one over QUIC between Rust and Go. A lost one
-  is not repeated and holds up nothing, e.g. for positions or measured values. Everywhere else they come over the
-  connection as before.
-- **New services** in Rust and Go listen over QUIC beside TCP. Open the port for UDP too.
-- **App:** a node gets a zone, such as `ch`, under its permissions.
-- **Faster:** the ready-made command for Linux handles almost four times as many calls under high load.
-- **Back sooner:** after a change of the network, and when a program over QUIC was killed and starts again. A method that
-  is described as `"idempotent": true` is called once more when the connection breaks off.
-- Requests for finding nodes also use the HTTP proxy that is set.
+- **Please change all your nodes.** Many mistakes are fixed in how rights end, in relays and in QUIC, for example:
+  - A running stream now ends when its permission expires or is revoked, and an expired permission admits nobody.
+  - Your contacts now hear for sure that one of your devices is lost. Before, the message could get lost, and they went
+    on trusting the device.
+  - One other node alone can no longer hold back revocations, and one alone can no longer use up a relay for the others.
+  - A peer that opens many streams over QUIC and sends nothing costs far less memory.
+- **Partners:** with a mandate, a partner can give their own people access themselves, within limits you set and for at
+  most a year. You can take it back at any time: `alligator partner`, or in the app under Access.
+- **App:** Access is simpler. Devices, invitations and groups come first, everything technical is under "Advanced". The
+  app renews a permission before it ends, changes the groups of a single device, and is dark by default.
+- **Renaming methods:** a service can offer a method under its old name for a while. The command, the app and the files
+  of `alligator types` say what it is called now.
+- **Fast data:** `"queue"` in the description of a method lets several items wait, for example the pieces of a picture,
+  and `"ordered": false` also takes items that were overtaken.
+- **`alligator dev`** starts the apps of a project too. The functions of `alligator types` take the name of a service.
+- **Direct again sooner** after a change of the network, and a relay names the current addresses of a node at once.
+- **Limits:** a node can say that the permissions of a root must end within so many days (`--max-days`).
 
-**Together with the second alpha** (`0.2.0`, `2.0.0-alpha.2`)
+**Together with the third alpha** (`0.3.0`, `2.0.0-alpha.3`)
 
-Old and new nodes connect and call each other. Two things to know:
+Old and new nodes connect and call each other. Three things to know:
 
-- `"metadata": 2` in `node.json` is an error now; that level was planned, but never built. Take out the line, or write `1`.
-- Between an old and a new node, fast data comes over the connection like everything else.
+- An old node refuses the permissions that a partner has issued. Change the nodes that partners call first.
+- An old node does not start with `maxDays` in its `node.json`.
+- In the libraries, a few functions for revocations have other parameters. Programs that only offer and call methods do
+  not use them.
 
 **Windows warns:** the installer has no paid signature, so SmartScreen shows a blue window. Compare the
 checksum first; then "More info" and "Run anyway" starts it.

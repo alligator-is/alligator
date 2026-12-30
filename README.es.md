@@ -12,10 +12,10 @@ usa la misma versión en todos los nodos.
 | Parte | Instalar |
 |---|---|
 | Aplicación de escritorio (Windows, Linux) | [instaladores en GitHub](https://github.com/alligator-is/alligator/releases), con el comando, que también existe como archivo único |
-| Comando `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.3`, o ya compilado: `cargo binstall alligator-is-cli@2.0.0-alpha.3` |
+| Comando `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.4`, o ya compilado: `cargo binstall alligator-is-cli@2.0.0-alpha.4` |
 | TypeScript | `npm install alligator@latest` |
 | Go | `go get alligator.is/go` |
-| Rust | `cargo add alligator-is@2.0.0-alpha.3` |
+| Rust | `cargo add alligator-is@2.0.0-alpha.4` |
 
 Este archivo es un breve resumen. La documentación completa del repositorio está en inglés
 ([README.md](README.md)) y en alemán ([README.de.md](README.de.md)).

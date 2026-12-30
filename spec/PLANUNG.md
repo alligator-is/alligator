@@ -1305,6 +1305,24 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
 - **Rust-Image (AV2):** Rust 1.101.0, Go 1.27.5 und Node.js 26 sind aktuell (2026-12-28), `rust:1-alpine` hat noch 1.100.1. Das Dockerfile eines neuen
   Rust-Services baut trotzdem: Es übergeht die Angabe `rust-version`. Geprüft mit dem gepackten Paket: Image 50 MB, der Knoten lauscht über TCP und QUIC.
 
+#### Vierte Alpha (Auftrag des Nutzers, 2026-12-30)
+
+| Teil | Dritte | Vierte | Tag |
+|---|---|---|---|
+| npm, crates.io | `2.0.0-alpha.3` | `2.0.0-alpha.4` | `v2.0.0-alpha.4` |
+| Go | `v0.1.0-alpha.3` | `v0.1.0-alpha.4` | `go/v0.1.0-alpha.4` |
+| App | `0.3.0` | `0.4.0` | `app/v0.4.0` |
+
+- **Vorbereitet 2026-12-30** im Branch `alpha-4`, nur lokal: alle Nummern und der Text zum Release (`.github/app-release.md`). `APP_NUMBER` in
+  `website/lib/install.ts` ändert sich erst, wenn die App veröffentlicht ist. SPEC 0.213.
+- **Warum:** Seit der dritten sind viele Fehler bei Widerruf, Relay und QUIC behoben (RE, RL, QU6); wer Knoten betreibt, sollte alle aktualisieren.
+- **Beim Testen gefunden und vorher behoben:** CI39 (Meldung „Gerät verloren“) und CI40 (Relay lehnte zu früh ab). Knoten der dritten Alpha und neue verstehen sich:
+  Testprogramme von `v2.0.0-alpha.3` in TypeScript und Go gegen die neuen, in beiden Richtungen und beiden Profilen, Aufrufe und Streams;
+  schnelle Daten nur mit alten Clients, dem alten Testdienst fehlt eine Methode, die der neue Client ruft. Gegen Knoten in Rust nur mit alten Clients.
+- **Geprüft am 2026-12-30** mit den neuen Nummern: alle Tests in Rust, Go und TypeScript, der Vergleich der drei Sprachen, die Abnahme der App mit den neuen Paketen, das npm-Paket wie beim
+  Benutzer, neue Services und Apps mit den gepackten Bibliotheken (`interop/new.ts --packed`, `new-app.ts`) und die Probeläufe von `npm publish` und `cargo publish`. Offen bleibt der Lauf in der Nacht (CI40): Er prüft, was auf GitHub liegt.
+- **Werkzeuge (AV2):** Rust 1.101.0, Go 1.27.5 und Node.js 26 sind aktuell (2026-12-30), und `rust:1-alpine` hat jetzt auch 1.101.0. Pakete: PK1.
+
 **Am Tag der Veröffentlichung**, in dieser Reihenfolge, für die nächste mit den neuen Nummern. Gepusht wird nur auf das Wort des Nutzers; freigeben
 und die Entwürfe veröffentlichen kann nur der Nutzer selbst:
 

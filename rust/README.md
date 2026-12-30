@@ -11,7 +11,7 @@ and the API may still change. Use the same version for all your nodes.
 The crate is called `alligator-is` on crates.io and `alligator` in code:
 
 ```sh
-cargo add alligator-is@2.0.0-alpha.3
+cargo add alligator-is@2.0.0-alpha.4
 cargo add tokio --features macros,rt-multi-thread,signal
 ```
 
