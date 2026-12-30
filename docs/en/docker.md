@@ -38,7 +38,7 @@ The command `alligator`. You install it with Rust, which takes a few minutes:
 Shell:
 
 ```sh
-cargo install alligator-is-cli@2.0.0-alpha.4
+cargo install alligator-is-cli@2.0.0-alpha.5
 ```
 
 **Good to know:**

@@ -1,5 +1,5 @@
 /** The version of the packages on npm and crates.io; `js/src/versions.test.ts` keeps it in step with them. */
-export const VERSION = "2.0.0-alpha.4"
+export const VERSION = "2.0.0-alpha.5"
 
 /**
  * The app has a number of its own. This is the one that is published, so it changes only once the draft of the

@@ -1324,6 +1324,21 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
   Benutzer, neue Services und Apps mit den gepackten Bibliotheken (`interop/new.ts --packed`, `new-app.ts`) und die Probeläufe von `npm publish` und `cargo publish`. Offen war danach der Lauf in der Nacht (CI40): Er prüft, was auf GitHub liegt.
 - **Werkzeuge (AV2):** Rust 1.101.0, Go 1.27.5 und Node.js 26 sind aktuell (2026-12-30), und `rust:1-alpine` hat jetzt auch 1.101.0. Pakete: PK1.
 
+#### Fünfte Alpha (Auftrag des Nutzers, 2026-12-30)
+
+| Teil | Vierte | Fünfte | Tag |
+|---|---|---|---|
+| npm, crates.io | `2.0.0-alpha.4` | `2.0.0-alpha.5` | `v2.0.0-alpha.5` |
+| Go | `v0.1.0-alpha.4` | `v0.1.0-alpha.5` | `go/v0.1.0-alpha.5` |
+| App | `0.4.0` | bleibt | – |
+
+- **Warum:** Schnelle Streams mit einer `queue` über 16 verlieren über TCP und Relays keine Items mehr, nur weil der Weg lang ist (FQ8 bis FQ11, SPEC 0.214). Sonst ist seit der vierten nur an Tests etwas geändert (CI41 bis CI43).
+- **Mit alten Knoten:** Knoten der vierten Alpha und neue verstehen sich, ausprobiert in beiden Richtungen. Für die Wirkung muss nur der Empfänger neu sein.
+- **Die App bleibt bei `0.4.0`:** An ihr und am Befehl ist nichts geändert. Ihre nächste Version nimmt die neue Bibliothek mit.
+- **Geprüft am 2026-12-30** mit den neuen Nummern: alle Tests in Rust, Go und TypeScript (unter Überlast rote einzeln wiederholt), das npm-Paket wie beim Benutzer, neue Services mit den
+  gepackten Bibliotheken (`interop/new.ts --packed`) und die Probeläufe von `npm publish` und `cargo publish`.
+- **Werkzeuge (AV2):** wie bei der vierten, am selben Tag angesehen. Pakete: PK1, keines davon ist für diese Version nötig.
+
 **Am Tag der Veröffentlichung**, in dieser Reihenfolge, für die nächste mit den neuen Nummern. Gepusht wird nur auf das Wort des Nutzers; freigeben
 und die Entwürfe veröffentlichen kann nur der Nutzer selbst:
 

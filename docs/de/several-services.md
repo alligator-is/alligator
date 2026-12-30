@@ -40,7 +40,7 @@ Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minute
 Shell:
 
 ```sh
-cargo install alligator-is-cli@2.0.0-alpha.4
+cargo install alligator-is-cli@2.0.0-alpha.5
 ```
 
 Rust 1.101 oder neuer.
