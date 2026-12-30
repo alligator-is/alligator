@@ -340,16 +340,23 @@ async fn around_a_switch_a_node_is_found_in_the_lan_under_both_keys() {
     })
     .await
     .unwrap();
-    let found = async |k_net: &Vec<u8>| {
+    // until the first answer; it waits long only for one that must come (PLANUNG CI43)
+    let found = async |k_net: &Vec<u8>, comes: bool| {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let found = find_mdns(MdnsFindOptions {
             k_net: k_net.clone(),
             peer: peer(1, Profile::Classic).clone(),
             to: Some(r.addr),
-            timeout: Duration::from_millis(300),
+            timeout: Duration::from_millis(if comes { 20_000 } else { 300 }),
             now_ms: None,
-            found: None,
+            found: Some(Arc::new(move |_: &[Vec<u8>]| {
+                let _ = tx.send(());
+            })),
         });
-        !found.await.unwrap().is_empty()
+        tokio::select! {
+            Some(()) = rx.recv() => true,
+            l = found => !l.unwrap().is_empty(),
+        }
     };
     let cases = [
         (at - SWITCH_CLOCK_MS - 1, vec![&one], [true, false]),
@@ -363,7 +370,11 @@ async fn around_a_switch_a_node_is_found_in_the_lan_under_both_keys() {
         let off = time as i64 - at as i64;
         let got = announce_keys(&k, SWITCH_CLOCK_MS, SWITCH_CLOCK_MS);
         assert_eq!(got.iter().collect::<Vec<_>>(), keys, "{off}");
-        assert_eq!([found(&one).await, found(&two).await], want, "{off}");
+        assert_eq!(
+            [found(&one, want[0]).await, found(&two, want[1]).await],
+            want,
+            "{off}"
+        );
     }
     // searching where a question tells nobody anything: the active key, then the older ones that
     // count

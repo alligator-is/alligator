@@ -1585,6 +1585,9 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   `NOTIFY`s über den Stream, danach in Datagrammen, und die ersten davon können die letzten auf dem Stream einmal überholen (NO3, 5.7 erlaubt es). Nachgestellt in 3 von 465 Läufen, jedes Mal genau dieser Wechsel.
   Der Test lässt ihn jetzt zu: nur bei schnellen Nachrichten über QUIC, nur in einem Schub, und was überholt wurde, muss untereinander geordnet sein. Mit absichtlich vertauschten Datagrammen schlägt er weiter an.
   Der Test in Go wartet schon immer auf `$fast`.
+- **CI43 Die Tests zur Suche im lokalen Netz waren knapp bemessen (2026-12-30, behoben, nur die Tests):** `around midnight …` in `js/src/mdns.test.ts` scheiterte einmal unter starker Last: Die Antwort musste in
+  200 ms da sein. So stand es in allen drei Sprachen, auch in `node_keys` (300 ms). Erwartet ein Test eine Antwort, endet die Suche jetzt mit ihr, und die Frist von 20 s greift nur, wenn wirklich keine kommt; soll
+  keine kommen, bleiben es 300 ms. Der Fehler selbst ließ sich mit 24 Prozessen zugleich nicht noch einmal auslösen (302 Läufe der alten Fassung).
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

@@ -160,7 +160,11 @@ test("around a switch a node is found in the LAN under both keys", async (t) => 
 	const at = T0 + RENEWAL_SPREAD_MS;
 	const r = await serveMdns({ kNets: () => announceKeys(k, SWITCH_CLOCK_MS, SWITCH_CLOCK_MS), peer: peer(1), tcpPort: 4100, ips: () => [ipBytes("192.168.1.9")!], bind: { host: "127.0.0.1", port: 0 } });
 	t.after(() => r.close());
-	const found = async (kNet: Uint8Array) => (await findMdns({ kNet, peer: peer(1), to: { host: "127.0.0.1", port: r.port }, timeoutMs: 300 })).length > 0;
+	// until the first answer; it waits long only for one that must come (PLANUNG CI43)
+	const found = async (kNet: Uint8Array, comes: boolean) => {
+		const end = new AbortController();
+		return (await findMdns({ kNet, peer: peer(1), to: { host: "127.0.0.1", port: r.port }, timeoutMs: comes ? 20_000 : 300, signal: end.signal, found: () => end.abort() })).length > 0;
+	};
 	const cases: Array<[number, Uint8Array[], boolean, boolean]> = [
 		[at - SWITCH_CLOCK_MS - 1, [one], true, false],
 		[at - SWITCH_CLOCK_MS, [one, two], true, true],
@@ -171,7 +175,7 @@ test("around a switch a node is found in the LAN under both keys", async (t) => 
 	for (const [time, keys, old, next] of cases) {
 		now = time;
 		assert.deepEqual(hex(announceKeys(k, SWITCH_CLOCK_MS, SWITCH_CLOCK_MS)), hex(keys), `${time - at}`);
-		assert.deepEqual([await found(one), await found(two)], [old, next], `${time - at}`);
+		assert.deepEqual([await found(one, old), await found(two, next)], [old, next], `${time - at}`);
 	}
 	// searching where a question tells nobody anything: the active key, then the older ones that count
 	assert.deepEqual(hex(searchKeys(k, 2)), hex([two, one]));

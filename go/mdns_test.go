@@ -158,6 +158,17 @@ func TestMDNSVectors(t *testing.T) {
 	}
 }
 
+// findOne searches until the first answer; it waits long only for one that must come (PLANUNG CI43).
+func findOne(o MDNSFindOptions, comes bool) ([][]byte, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	o.Timeout, o.Found = 300*time.Millisecond, func([][]byte) { cancel() }
+	if comes {
+		o.Timeout = 20 * time.Second
+	}
+	return FindMDNS(ctx, o)
+}
+
 func TestMDNSLoopback(t *testing.T) {
 	peer := mdnsPeer(t, "0202020202020202020202020202020202020202020202020202020202020202", "classic")
 	kNet := NetKey("test")
@@ -167,15 +178,14 @@ func TestMDNSLoopback(t *testing.T) {
 	}
 	defer CloseMDNS(r)
 	to := r.Addr().String()
-	ctx := context.Background()
-	found, err := FindMDNS(ctx, MDNSFindOptions{KNet: kNet, Peer: peer, To: to, Timeout: 300 * time.Millisecond})
+	found, err := findOne(MDNSFindOptions{KNet: kNet, Peer: peer, To: to}, true)
 	if err != nil || len(found) != 2 {
 		t.Fatalf("found: %v %v", found, err)
 	}
 	if s, _ := MultiaddrText(found[0]); s != "/ip4/127.0.0.1/tcp/4100" {
 		t.Errorf("address %s", s)
 	}
-	if f, _ := FindMDNS(ctx, MDNSFindOptions{KNet: NetKey("other"), Peer: peer, To: to, Timeout: 300 * time.Millisecond}); len(f) != 0 {
+	if f, _ := findOne(MDNSFindOptions{KNet: NetKey("other"), Peer: peer, To: to}, false); len(f) != 0 {
 		t.Errorf("wrong appKey: %v", f)
 	}
 }
@@ -193,19 +203,19 @@ func TestMDNSMidnight(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer CloseMDNS(r)
-	at := func(s int) int {
-		f, _ := FindMDNS(context.Background(), MDNSFindOptions{KNet: kNet, Peer: peer, To: r.Addr().String(), Timeout: 200 * time.Millisecond,
-			Now: func() time.Time { return mdnsMidnight.Add(time.Duration(s) * time.Second) }})
+	at := func(s int, comes bool) int {
+		f, _ := findOne(MDNSFindOptions{KNet: kNet, Peer: peer, To: r.Addr().String(),
+			Now: func() time.Time { return mdnsMidnight.Add(time.Duration(s) * time.Second) }}, comes)
 		return len(f)
 	}
-	if at(-60) != 1 {
+	if at(-60, true) != 1 {
 		t.Error("the clock of the searcher is behind")
 	}
 	node.Store(-60)
-	if at(120) != 1 {
+	if at(120, true) != 1 {
 		t.Error("the clock of the searcher is ahead")
 	}
-	if at(43_200) != 0 {
+	if at(43_200, false) != 0 {
 		t.Error("by day only the name of today")
 	}
 }
@@ -242,13 +252,20 @@ func TestMDNSFalseAnswers(t *testing.T) {
 			})
 		}
 	}()
-	find := func(timeout time.Duration, f func(send)) []string {
+	// ends with the real answer, which always comes last; the deadline is only for a test that fails
+	find := func(f func(send)) []string {
 		script.Store(&f)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		var parts []string
-		all, err := FindMDNS(context.Background(), MDNSFindOptions{KNet: kNet, Peer: peer, To: s.LocalAddr().String(), Timeout: timeout, Found: func(a [][]byte) {
+		all, err := FindMDNS(ctx, MDNSFindOptions{KNet: kNet, Peer: peer, To: s.LocalAddr().String(), Timeout: 20 * time.Second, Found: func(a [][]byte) {
 			for _, x := range a {
 				text, _ := MultiaddrText(x)
-				parts = append(parts, strings.TrimSuffix(strings.TrimPrefix(text, "/ip4/"), "/tcp/4100"))
+				ip := strings.TrimSuffix(strings.TrimPrefix(text, "/ip4/"), "/tcp/4100")
+				parts = append(parts, ip)
+				if ip == "192.168.1.9" {
+					cancel()
+				}
 			}
 		}})
 		if err != nil || len(all) != len(parts) {
@@ -257,26 +274,25 @@ func TestMDNSFalseAnswers(t *testing.T) {
 		return parts
 	}
 	later := func(send send) { time.Sleep(50 * time.Millisecond); send(s, "192.168.1.9") }
-	short := 250 * time.Millisecond
-	wantEqual(t, "both", find(short, func(send send) { send(others[0], "10.9.9.9"); later(send) }), []string{"10.9.9.9", "192.168.1.9"})
-	wantEqual(t, "one sender counts once", find(short, func(send send) {
+	wantEqual(t, "both", find(func(send send) { send(others[0], "10.9.9.9"); later(send) }), []string{"10.9.9.9", "192.168.1.9"})
+	wantEqual(t, "one sender counts once", find(func(send send) {
 		for i := range 8 {
 			send(others[0], "10.9.9."+strconv.Itoa(i+1))
 		}
 		later(send)
 	}), []string{"10.9.9.1", "192.168.1.9"})
-	wantEqual(t, "outside the LAN", find(short, func(send send) {
+	wantEqual(t, "outside the LAN", find(func(send send) {
 		for _, o := range others {
 			send(o, "203.0.113.9")
 		}
 		later(send)
 	}), []string{"192.168.1.9"})
 	began := time.Now()
-	if got := find(5*time.Second, func(send send) {
+	if got := find(func(send send) {
 		for i, o := range others {
 			send(o, "10.9.9."+strconv.Itoa(i+1))
 		}
-	}); len(got) != MDNSAnswers || time.Since(began) > 3*time.Second {
+	}); len(got) != MDNSAnswers || time.Since(began) > 15*time.Second {
 		t.Errorf("four senders are enough: %v after %v", got, time.Since(began))
 	}
 }

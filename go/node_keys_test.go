@@ -317,8 +317,8 @@ func TestKeysInTheLAN(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer CloseMDNS(r)
-	found := func(kNet []byte) bool {
-		addrs, _ := FindMDNS(context.Background(), MDNSFindOptions{KNet: kNet, Peer: PeerID(peerOf(1)), To: r.Addr().String(), Timeout: 300 * time.Millisecond})
+	found := func(kNet []byte, comes bool) bool {
+		addrs, _ := findOne(MDNSFindOptions{KNet: kNet, Peer: PeerID(peerOf(1)), To: r.Addr().String()}, comes)
 		return len(addrs) > 0
 	}
 	at, around := keysT0+durationMs(RenewalSpread), durationMs(SwitchClock)
@@ -336,7 +336,7 @@ func TestKeysInTheLAN(t *testing.T) {
 	} {
 		clock.ms.Store(c.time)
 		wantEqual(t, c.what, announced(), c.keys)
-		wantEqual(t, c.what+": found", []bool{found(one), found(two)}, []bool{c.old, c.newer})
+		wantEqual(t, c.what+": found", []bool{found(one, c.old), found(two, c.newer)}, []bool{c.old, c.newer})
 	}
 	// searching where a question tells nobody anything: the active key, then the older ones that count
 	wantEqual(t, "search", SearchKeys(k, 2), [][]byte{two, one})

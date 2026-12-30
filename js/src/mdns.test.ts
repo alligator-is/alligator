@@ -4,11 +4,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fromHex, toHex } from "./bytes.ts";
 import { createIdentity, type Profile } from "./identity.ts";
-import { MDNS_REPLIES_PER_IP, blindedId, decodeDns, encodeDns, findMdns, ipBytes, mdnsDays, mdnsNear, mdnsQuery, mdnsReply, mdnsResult, netKey, serveMdns } from "./mdns.ts";
+import { type MdnsFindOptions, MDNS_REPLIES_PER_IP, blindedId, decodeDns, encodeDns, findMdns, ipBytes, mdnsDays, mdnsNear, mdnsQuery, mdnsReply, mdnsResult, netKey, serveMdns } from "./mdns.ts";
 import { multiaddrText } from "./multiaddr.ts";
 
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/mdns.json", import.meta.url), "utf8"));
 const peerOf = (seed: string, profile: Profile) => createIdentity(fromHex(seed), profile).peerId;
+
+/** Searches until the first answer; waits long only for one that must come (PLANUNG CI43). */
+function findOne(o: MdnsFindOptions, comes: boolean): Promise<Uint8Array[]> {
+	const end = new AbortController();
+	return findMdns({ ...o, timeoutMs: comes ? 20_000 : 300, signal: end.signal, found: () => end.abort() });
+}
 
 test("vectors: k_net, blinded ID, query", () => {
 	for (const c of v.netKey) assert.equal(toHex(netKey(c.appKey)), c.kNet);
@@ -41,11 +47,11 @@ test("search via loopback (unicast, without multicast)", async () => {
 	const r = await serveMdns({ kNets: () => [kNet], peer, tcpPort: 4100, ips: () => [ipBytes("127.0.0.1")!, ipBytes("192.168.1.9")!], bind: { host: "127.0.0.1", port: 0 } });
 	try {
 		const to = { host: "127.0.0.1", port: r.port };
-		const found = await findMdns({ kNet, peer, to, timeoutMs: 300 });
+		const found = await findOne({ kNet, peer, to }, true);
 		assert.deepEqual(found.map(multiaddrText), ["/ip4/127.0.0.1/tcp/4100", "/ip4/192.168.1.9/tcp/4100"]);
 		// wrong appKey or other peer: no answer
-		assert.deepEqual(await findMdns({ kNet: netKey("other"), peer, to, timeoutMs: 300 }), []);
-		assert.deepEqual(await findMdns({ kNet, peer: peerOf("01".repeat(32), "classic"), to, timeoutMs: 300 }), []);
+		assert.deepEqual(await findOne({ kNet: netKey("other"), peer, to }, false), []);
+		assert.deepEqual(await findOne({ kNet, peer: peerOf("01".repeat(32), "classic"), to }, false), []);
 	} finally {
 		r.close();
 	}
@@ -58,11 +64,11 @@ test("around midnight a clock that is off by a few minutes finds the peer nevert
 	let node = midnight + 120_000;
 	const r = await serveMdns({ kNets: () => [kNet], peer, tcpPort: 4100, ips: () => [ipBytes("127.0.0.1")!], bind: { host: "127.0.0.1", port: 0 }, now: () => node });
 	t.after(() => r.close());
-	const at = async (now: number) => (await findMdns({ kNet, peer, to: { host: "127.0.0.1", port: r.port }, timeoutMs: 200, now: () => now })).length;
-	assert.equal(await at(midnight - 60_000), 1);
+	const at = async (now: number, comes: boolean) => (await findOne({ kNet, peer, to: { host: "127.0.0.1", port: r.port }, now: () => now }, comes)).length;
+	assert.equal(await at(midnight - 60_000, true), 1);
 	node = midnight - 60_000;
-	assert.equal(await at(midnight + 120_000), 1);
-	assert.equal(await at(midnight + 43_200_000), 0, "by day only the name of today");
+	assert.equal(await at(midnight + 120_000, true), 1);
+	assert.equal(await at(midnight + 43_200_000, false), 0, "by day only the name of today");
 });
 
 test("a false answer that comes first does not hide the real one, and nobody outside the LAN is dialled", async (t) => {
