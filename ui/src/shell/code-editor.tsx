@@ -69,8 +69,9 @@ function useSchema(monaco: MonacoApi, uri: string, schema: unknown) {
 
 /** Whether Monaco failed to load (then a plain text area is used). */
 const failed = createStore(false)
-/** Without an appearance service (tests, own containers): light like the app's default. */
-const darkDefault = createStore(false)
+/** Without an appearance service (tests, own containers): dark and IDs shown, like the app by default. */
+const darkDefault = createStore(true)
+const shownDefault = createStore(false)
 
 export type CodeEditorProps = {
 	value: string
@@ -110,7 +111,7 @@ export function CodeEditor({ value, onChange, language, readOnly, height = 160, 
 	const dark = useStore(appearance?.dark ?? darkDefault)
 	const broken = useStore(failed)
 	const [ready, setReady] = useState(false)
-	const hideIds = useStore(appearance?.hideIds ?? darkDefault)
+	const hideIds = useStore(appearance?.hideIds ?? shownDefault)
 	const [shown, setShown] = useState(false)
 	const [text, setText] = useState(value)
 	const ranges = shown ? [] : secretRanges(text, secrets ?? [], hideIds)

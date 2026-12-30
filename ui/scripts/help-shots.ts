@@ -1,7 +1,7 @@
 /**
- * Pictures of the app for the guides on the website, in each language of the site and dark like it: per
+ * Pictures of the app for the guides on the website, in each language of the site and dark like it (the app's default): per
  * language `first-network-check.ts`, `acceptance.ts` (profile pq) and `invite-check.ts` with ACCEPTANCE_LANG,
- * ACCEPTANCE_DARK=1, ACCEPTANCE_HIDE_IDS=1 and ACCEPTANCE_HELP_SHOTS=website/public/shots/<lang>. The pictures
+ * ACCEPTANCE_HIDE_IDS=1 and ACCEPTANCE_HELP_SHOTS=website/public/shots/<lang>. The pictures
  * are checked in (the website is built without the app); each new set makes the history bigger, so take
  * them again only when the app changes visibly.
  *
@@ -35,7 +35,7 @@ for (const lang of langs.length ? langs : LANGS) {
 		const r = spawnSync(process.execPath, [join(ui, "scripts", script!), "--no-build", ...args], {
 			cwd: ui,
 			stdio: "inherit",
-			env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, ACCEPTANCE_LANG: lang, ACCEPTANCE_DARK: "1", ACCEPTANCE_HIDE_IDS: "1", ACCEPTANCE_HELP_SHOTS: dir },
+			env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, ACCEPTANCE_LANG: lang, ACCEPTANCE_HIDE_IDS: "1", ACCEPTANCE_HELP_SHOTS: dir },
 		})
 		if (r.status !== 0) failed.push(`${lang} ${script}`)
 	}

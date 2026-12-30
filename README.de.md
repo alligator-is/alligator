@@ -1117,3 +1117,4 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Zugang in der App einfacher (OF3, 2026-12-30): Vorne stehen Geräte, Einladungen und Gruppen, alles Technische liegt unter „Erweitert“. Jedes Gerät steht einmal da, darunter
   alle seine Rechte, woher sie kommen und bis wann sie gelten. Behält ein Gerät beim Entziehen andere Rechte, sagt es der Dialog, und eine Zeile nennt, wer sonst noch Zugang
   geben kann. Behoben: In Netzen mit Hauptschlüssel fehlte der Knopf, der den Netzschlüssel erneuert (OF11). Zwischen Knoten ändert sich nichts.
+- Die App startet dunkel (OF12, 2026-12-30), wie auf den Bildern der Anleitungen. Wer schon hell oder dunkel gewählt hat, behält das.

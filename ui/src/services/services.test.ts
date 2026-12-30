@@ -72,12 +72,12 @@ test("texts: languages, placeholders, all catalogs have the same keys", () => {
 	assert.equal(i18n.t("nodes.connect"), "Connect")
 })
 
-test("light is the default; the choice is remembered", () => {
+test("dark is the default; the choice is remembered", () => {
 	const settings = createSettingsService({ persist: false })
 	const appearance = createAppearanceService(settings)
-	assert.equal(appearance.dark.get(), false)
-	appearance.dark.set(true)
-	assert.equal(createAppearanceService(settings).dark.get(), true)
+	assert.equal(appearance.dark.get(), true)
+	appearance.dark.set(false)
+	assert.equal(createAppearanceService(settings).dark.get(), false)
 })
 
 test("the chosen language is remembered in the settings", () => {

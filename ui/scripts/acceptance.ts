@@ -21,7 +21,7 @@
  *   npm run acceptance                              (builds app, command and Go engine first)
  *   npm run acceptance -- --no-build --profile pq
  *   ACCEPTANCE_HELP_SHOTS=1 npm run acceptance   (pictures for the help guides into ui/public/help, then build again)
- *   ACCEPTANCE_LANG=fr ACCEPTANCE_DARK=1 npm run acceptance   (the app in French and dark)
+ *   ACCEPTANCE_LANG=fr ACCEPTANCE_LIGHT=1 npm run acceptance   (the app in French and light)
  *
  * The app must not be running (WebView2 would reuse its browser process without the DevTools port), except
  * with ACCEPTANCE_BESIDE=1, which builds one with folders of its own. With --no-build set it as in the build.

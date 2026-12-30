@@ -327,9 +327,9 @@ export async function detectLang(): Promise<void> {
 }
 
 /**
- * The app's language and look for a run: ACCEPTANCE_LANG (de, en, fr, it, es), ACCEPTANCE_DARK=1 and
+ * The app's language and look for a run: ACCEPTANCE_LANG (de, en, fr, it, es), ACCEPTANCE_LIGHT=1 and
  * ACCEPTANCE_HIDE_IDS=1 (IDs masked on the screen: pictures show no peer ID, also not the app's own, which
- * comes from the user's app data folder); without them light, IDs shown and the language as the system has
+ * comes from the user's app data folder); without them dark, IDs shown and the language as the system has
  * it (`detectLang`). The app keeps them in its settings (localStorage of the run's WebView folder, prefix
  * `alligator:`) and reads them when it starts: set for each run, so one run's choice does not stay for the
  * next, and the page loaded again when they change.
@@ -339,7 +339,7 @@ export async function setLook(): Promise<void> {
 	if (lang && !TEXTS[lang]) throw new Error(`ACCEPTANCE_LANG: the app has no texts in ${lang}`)
 	const want: Record<string, string | null> = {
 		"alligator:lang": lang ? JSON.stringify(lang) : null,
-		"alligator:dark": process.env.ACCEPTANCE_DARK === "1" ? "true" : null,
+		"alligator:dark": process.env.ACCEPTANCE_LIGHT === "1" ? "false" : null,
 		"alligator:hideIds": process.env.ACCEPTANCE_HIDE_IDS === "1" ? "true" : null,
 	}
 	const changed = await page<boolean>(`(() => {
