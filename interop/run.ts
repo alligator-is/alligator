@@ -264,7 +264,7 @@ async function checkPhase2(client: Lang, s: Server): Promise<Cell> {
 /** Fast data without datagrams (5.7): over TCP everything goes the usual way, and nothing is missing. */
 async function checkFast(client: Lang, s: Server): Promise<Cell> {
 	const r = await runClient(client, s.port, ["--remote", s.peerId, "--profile", s.profile, "--fast"], 30_000);
-	const ok = r.code === 0 && r.out === "ok fast datagrams=false missing=0 pieces=56 late=0";
+	const ok = r.code === 0 && r.out === "ok fast datagrams=false missing=0 pieces=56 late=0 paced=200";
 	return { ok, text: ok ? "ok" : "ERROR", detail: r.out };
 }
 

@@ -17,7 +17,8 @@ const MAX_FAST_ITEMS = 16;
 /** How much of all calls of a connection waits; the newest item of each always may. */
 export const MAX_FAST_BYTES = 1024 * 1024;
 
-export type OwnItem = { value: Value; frame: Uint8Array };
+/** `since`: when it began to wait. */
+export type OwnItem = { value: Value; frame: Uint8Array; since: number };
 
 /** `queue` in a description; without it only the newest item counts. */
 export const queueOf = (m: { describe?: { [key: string]: Value } }): number => (m.describe?.["queue"] as number | undefined) ?? 1;
@@ -41,17 +42,20 @@ export function fastArgs(methods: ServiceMethod[]): Value[] {
 }
 
 type Queues = Pick<RpcConn, "peerQueues" | "fastBytes">;
-type Own = Pick<CallEntry, "callee" | "method" | "queue" | "own">;
+type Own = Pick<CallEntry, "callee" | "method" | "queue" | "own" | "dropped">;
 
 /** `queue` of the method of a call, at both of its ends. */
 export const fastQueue = (c: Queues, e: Own): number => (e.callee ? e.queue : c.peerQueues?.get(e.method)) ?? 1;
 
 /** Puts an own item behind those of its call that wait. */
-export function keepOwn(c: Queues, e: Own, item: OwnItem): void {
+export function keepOwn(c: Queues, e: Own, item: Omit<OwnItem, "since">): void {
 	const queue = fastQueue(c, e);
 	e.own ??= [];
-	while (e.own.length > 0 && (e.own.length >= queue || (c.fastBytes ?? 0) + item.frame.length > MAX_FAST_BYTES)) takeOwn(c, e);
-	e.own.push(item);
+	while (e.own.length > 0 && (e.own.length >= queue || (c.fastBytes ?? 0) + item.frame.length > MAX_FAST_BYTES)) {
+		takeOwn(c, e);
+		e.dropped = (e.dropped ?? 0) + 1;
+	}
+	e.own.push({ ...item, since: performance.now() });
 	c.fastBytes = (c.fastBytes ?? 0) + item.frame.length;
 }
 

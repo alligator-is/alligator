@@ -16,6 +16,7 @@ use crate::schema::json_value;
 use crate::stream::*;
 use crate::transport::*;
 use serde_json::json;
+use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
@@ -185,6 +186,15 @@ fn hs<'a>(seed: &'a [u8; 32], remote: Option<&'a PeerId>) -> HandshakeConfig<'a>
 
 /// Both ends of a connection after the handshake.
 async fn pair(way: Way, svc: &Service) -> (SecureConn, SecureConn, Vec<QuicEndpoint>) {
+    pair_through(way, svc, |addr| addr).await
+}
+
+/// The same; over QUIC the caller dials what `line` makes of the address.
+async fn pair_through(
+    way: Way,
+    svc: &Service,
+    line: impl FnOnce(SocketAddr) -> SocketAddr,
+) -> (SecureConn, SecureConn, Vec<QuicEndpoint>) {
     let id = create_identity(&[2; 32], Profile::Classic).unwrap().peer_id;
     let (own, other, hello) = (
         hs(&[2; 32], None),
@@ -215,7 +225,8 @@ async fn pair(way: Way, svc: &Service) -> (SecureConn, SecureConn, Vec<QuicEndpo
         let i = accept_quic(&to).await.unwrap();
         accept_quic_hello(i, &own, &opts, &hello, |_| Ok(()), None).await
     };
-    let (c, s) = tokio::join!(dial_quic(&from, to.addr, &other, &hello), accept);
+    let dial = dial_quic(&from, line(to.addr), &other, &hello);
+    let (c, s) = tokio::join!(dial, accept);
     let side = |c: QuicConn| {
         let mut control = c.control;
         if way == Way::WithoutDatagrams {
@@ -706,7 +717,11 @@ async fn the_keys_go_with_the_connection() {
     }
 }
 
+#[path = "fast_beside_tests.rs"]
+mod beside;
 #[path = "fast_order_tests.rs"]
 mod order;
+#[path = "fast_pace_ways_tests.rs"]
+mod pace;
 #[path = "fast_queue_ways_tests.rs"]
 mod queue;

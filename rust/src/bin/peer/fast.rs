@@ -7,6 +7,8 @@ use std::time::Duration;
 
 const LAST: i128 = 100;
 const LAST_SCRAP: i128 = 500;
+const PACED: i128 = 200;
+const AHEAD_MS: i128 = 50;
 const MS: Duration = Duration::from_millis(1);
 
 static LAST_MARK: AtomicU64 = AtomicU64::new(0);
@@ -39,7 +41,10 @@ fn back(name: &str, id: u64, more: &[(&str, Value)]) -> ServiceMethod {
         name: name.into(),
         id,
         describe: Some(Value::Map(describe.collect())),
-        handler: stream_handler(KIND_DUPLEX, |_c: Call, i: Input, o: Output| async move {
+        handler: stream_handler(KIND_DUPLEX, |c: Call, i: Input, o: Output| async move {
+            if let Some(ahead) = c.args.first() {
+                output_pace(&o, MS * number(ahead) as u32);
+            }
             while let Some(v) = input_next(&i).await? {
                 output_send(&o, v).await?;
             }
@@ -190,9 +195,10 @@ async fn flow(c: &RpcConn) -> Result<String, String> {
     }
     let whole = pieces(c).await?;
     let late = scraps(c).await?;
+    let paced = paced(c).await?;
     let datagrams = has_datagrams(c);
     Ok(format!(
-        "datagrams={datagrams} missing={missing} pieces={whole} late={late}"
+        "datagrams={datagrams} missing={missing} pieces={whole} late={late} paced={paced}"
     ))
 }
 
@@ -274,6 +280,43 @@ async fn scraps(c: &RpcConn) -> Result<usize, String> {
             through.fetch_or(last >= LAST_SCRAP, SeqCst);
         }
         Ok(late)
+    };
+    Ok(tokio::try_join!(send, read)?.1)
+}
+
+/// Sends items with `stream_pace` to a side that does the same, and says how many came back.
+async fn paced(c: &RpcConn) -> Result<usize, String> {
+    let args = vec![Value::Int(AHEAD_MS)];
+    let d = duplex(c, "pieces", args).await.map_err(e("paced"))?;
+    stream_pace(&d, MS * AHEAD_MS as u32);
+    let last = std::sync::atomic::AtomicI64::new(-1);
+    let send = async {
+        for n in 0..=PACED {
+            let most = if n < PACED { 24 } else { 1 }; // fewer than may wait
+            let room = async {
+                while n - i128::from(last.load(SeqCst)) > most {
+                    tokio::time::sleep(MS).await;
+                }
+            };
+            // if the last ones are lost, it goes on after 500 ms
+            let _ = tokio::time::timeout(MS * 500, room).await;
+            if n < PACED {
+                stream_send(&d, Value::Int(n))
+                    .await
+                    .map_err(e("paced send"))?;
+            }
+        }
+        stream_close_send(&d).map_err(e("paced end"))
+    };
+    let read = async {
+        let mut count = 0;
+        while let Some(v) = stream_recv(&d).await.map_err(e("paced"))? {
+            let mut before = i128::from(last.load(SeqCst));
+            grows("paced", &mut before, &v)?;
+            last.store(before as i64, SeqCst);
+            count += 1;
+        }
+        Ok(count)
     };
     Ok(tokio::try_join!(send, read)?.1)
 }

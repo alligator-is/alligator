@@ -20,6 +20,8 @@ import (
 const (
 	lastFast  = 100
 	lastScrap = 500
+	paced     = 200
+	ahead     = 50 * time.Millisecond
 )
 
 var lastMark, marks atomic.Uint64
@@ -28,7 +30,10 @@ func fastMethods() []alligator.ServiceMethod {
 	fast := map[string]any{"delivery": "fast"}
 	queued := map[string]any{"delivery": "fast", "queue": 32}
 	unordered := map[string]any{"delivery": "fast", "queue": 32, "ordered": false}
-	back := func(_ context.Context, _ alligator.Request, in iter.Seq2[any, error], out func(any) error) (any, error) {
+	back := func(_ context.Context, r alligator.Request, in iter.Seq2[any, error], out func(any) error) (any, error) {
+		if len(r.Args) > 0 {
+			alligator.StreamPace(r.Stream, time.Duration(asUint(r.Args[0]))*time.Millisecond)
+		}
 		for v, err := range in {
 			if err != nil {
 				return nil, err
@@ -185,7 +190,11 @@ func fastClient(ctx context.Context, c *alligator.RPCConn) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("scraps: %w", err)
 	}
-	return fmt.Sprintf("datagrams=%t missing=%d pieces=%d late=%d", alligator.HasDatagrams(c), missing, whole, late), nil
+	back, err := fastPaced(ctx, c)
+	if err != nil {
+		return "", fmt.Errorf("paced: %w", err)
+	}
+	return fmt.Sprintf("datagrams=%t missing=%d pieces=%d late=%d paced=%d", alligator.HasDatagrams(c), missing, whole, late, back), nil
 }
 
 // fastScraps sends eight items at a time until number 500 is back, and says how many came after a later one.
@@ -295,4 +304,47 @@ func fastPieces(ctx context.Context, c *alligator.RPCConn) (int, error) {
 		}
 	}
 	return whole, <-sending
+}
+
+// fastPaced sends items with StreamPace to a side that does the same, and says how many came back.
+func fastPaced(ctx context.Context, c *alligator.RPCConn) (int, error) {
+	s, err := alligator.Duplex(ctx, c, "pieces", uint64(ahead/time.Millisecond))
+	if err != nil {
+		return 0, err
+	}
+	alligator.StreamPace(s, ahead)
+	var last atomic.Int64
+	last.Store(-1)
+	sending := make(chan error, 1)
+	go func() {
+		for n := int64(0); n <= paced; n++ {
+			most := int64(24) // fewer than may wait
+			if n == paced {
+				most = 1
+			}
+			// if the last ones are lost, it goes on after 500 ms
+			for end := time.Now().Add(500 * time.Millisecond); n-last.Load() > most && time.Now().Before(end); {
+				time.Sleep(time.Millisecond)
+			}
+			if n == paced {
+				break
+			}
+			if err := alligator.StreamSend(ctx, s, uint64(n)); err != nil {
+				sending <- err
+				return
+			}
+		}
+		sending <- alligator.StreamCloseSend(s)
+	}()
+	for count := 0; ; count++ {
+		v, err := alligator.StreamRecv(ctx, s)
+		if errors.Is(err, io.EOF) {
+			return count, <-sending
+		}
+		n, ok := v.(uint64)
+		if err != nil || !ok || int64(n) <= last.Load() {
+			return 0, fmt.Errorf("%v after %d, %w", v, last.Load(), err)
+		}
+		last.Store(int64(n))
+	}
 }

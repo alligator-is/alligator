@@ -337,6 +337,34 @@ Output:
 picture  source fast queue 32 unordered  a picture in pieces
 ```
 
+### 8. Noticing a slow line
+
+If the line is slower than what you send, everything piles up on the way, and each item arrives later than the one before. With `streamPace` at most as much piles up there as gets through in the given time, here 50 ms. The rest waits on your side, and beyond `queue` the oldest is dropped. `streamLine` says whether the line is too slow right now and how many bytes per second it takes: then send less, for example a smaller picture, before something is missing. Call `streamPace` before the first item. Over QUIC the items then go over the stream if `queue` is above 16, and what is lost on the way is sent again. Both exist in versions after `2.0.0-alpha.5`.
+
+`main.rs`:
+
+```rust
+output_pace(&output, Duration::from_millis(50)); // stream_pace for a caller
+…
+if output_line(&output).slow { /* send less */ }
+```
+
+`main.go`:
+
+```go
+alligator.StreamPace(call.Stream, 50*time.Millisecond)
+…
+if alligator.StreamLine(call.Stream).Slow { /* send less */ }
+```
+
+`methods.ts`:
+
+```ts
+streamPace(call.stream!, 50);
+…
+if (streamLine(call.stream!).slow) { /* send less */ }
+```
+
 ## Test it
 
 ### Without UDP it takes TCP

@@ -8314,6 +8314,44 @@ Verbindung (6.5), und die übrigen verfallen. Das ist so gewollt. Die 96 % in de
 Tests: `go/fast_window_test.go`, `js/src/fast-window.test.ts`, `rust/tests/fast_window.rs` (Grenze des Fensters in beide Richtungen mit Frames von Hand; 1200 Items mit 100 ms hin und zurück über TCP und
 durch ein Relay, neben einem `NOTIFY`), sieben neue Folgen in `vectors/call-states.json`; über alle Sprachen `pieces` mit Schüben von 56 Items (`interop/run.ts`).
 
+### FQ12 Schnelle Streams auf einer langsamen Leitung (angenommen und umgesetzt 2026-12-31, SPEC 0.215)
+
+**Befund:** Eine Anwendung überträgt Bild und Ton. Wird die Leitung langsamer als das, was sie sendet, füllt sich über TCP der Weg: Alles kommt an, aber über eine Sekunde zu spät, und danach
+bleibt es so. Über QUIC gehen in Datagrammen Stücke der Bilder verloren, und ein Bild ohne eines seiner Stücke ist wertlos. In beiden Fällen merkt die Anwendung es zu spät, um weniger zu senden.
+
+| Nr. | Frage | Entscheid |
+|---|---|---|
+| FQ12 | Dürfen Items über QUIC auch über den Stream gehen? | Ja, wenn der Empfänger das Fenster vergrößert hat; er tut das jetzt auch auf Verbindungen mit Datagrammen. QUIC wiederholt dann, was fehlt, und erst die `CREDIT`s zeigen dem Sender, was der Weg schafft. Es braucht keine neue Nachricht. Ohne den größeren `CREDIT` (ein Knoten vor 0.215) kämen je Hin- und Rückweg nur 16 Items an; darum wechselt der Sender dann zu Datagrammen und bleibt dabei. |
+| FQ13 | Wie merkt der Sender, dass der Weg voll ist? | An den `CREDIT`s: Jeder bestätigt 8 Items. Daraus lernt er den Durchsatz und die kürzeste Laufzeit und lässt nur so viel hinaus, dass höchstens die gewünschte Zeit davon unterwegs wartet. Der Rest wartet bei ihm, wo Neueres Älteres ersetzt. Eigene Messpakete oder Zeitstempel braucht es nicht, und die Gegenseite muss nichts wissen. |
+| FQ14 | Immer oder auf Wunsch? | Auf Wunsch, mit `streamPace(stream, ms)`. Wie viel sich stauen darf, weiß nur die Anwendung: Für ein Gespräch sind 50 ms viel, für Messwerte wenig. Ohne den Aufruf bleibt alles wie bisher, auch der Weg über QUIC. |
+| FQ15 | Was erfährt die Anwendung? | `streamLine(stream)`: ob der Weg gerade zu langsam ist, wie viele Bytes pro Sekunde er schafft, was wartet und wie lange, was verfallen ist. Damit sendet sie weniger, bevor etwas fehlt. Ein Handler hatte bisher keinen Zugriff auf seinen Stream; jetzt steht er in `call.stream` (Go `Request.Stream`), in Rust gibt es `output_pace` und `output_line`. |
+| FQ16 | Kein Datagramm neben einer großen Übertragung? | **Fehler in Rust, behoben:** Solange irgendein Stream Daten hatte, ging kein Datagramm hinaus. `s2n-quic` bietet jedes Paket zuerst den Datagrammen an und sagt dazu, ob sie Vorrang haben; diese Angabe ist dort immer „nein“, und Alligator verzichtete darum jedes Mal. Neben einem Upload über 4 Mbit/s kamen von 50 `NOTIFY`s keine an. Jetzt wechseln sich Pakete mit Datagrammen und Pakete der Streams ab: 50 von 50, die Hälfte nach 16 ms. Go war nicht betroffen (50 von 50). |
+
+Gemessen mit echten Anrufen dieser Anwendung (Bild und Ton in beide Richtungen, drei Durchgänge, kleinster bis größter Wert), während die Leitung 18 s lang langsam ist. „Vorher“ sind `NOTIFY`s, „jetzt“ ein
+Stream mit `queue` und `streamPace`, dessen Bericht die Datenrate der Anwendung steuert. FQ16 war bei beiden schon behoben:
+
+| Leitung | Weg | Bild kommt nach | Ton kommt nach | Bild steht still |
+|---|---|---|---|---|
+| 1 Mbit/s, 50 ms hin und zurück | TCP | 693–720 → 191–202 ms | 1361–1607 → 155–167 ms | 0–1 → 1–2 % |
+| | QUIC | 282–320 → 157–185 ms | 150–251 → 107–131 ms | 9–20 → 3–5 % |
+| 0,5 Mbit/s, 50 ms | TCP | 741–910 → 253–380 ms | 520–1299 → 329–426 ms | 17–25 → 5–6 % |
+| | QUIC | 261–1555 → 154–187 ms | 257–388 → 132–155 ms | 34–45 → 13–19 % |
+| 1 Mbit/s, 200 ms | TCP | 848–876 → 314–350 ms | 1831–2002 → 219–308 ms | 3–8 → 3–8 % |
+| | QUIC | 387–414 → 228–253 ms | 240–255 → 113–115 ms | 14–21 → 5–12 % |
+| 10 Mbit/s, 2 % Verlust | QUIC | 151–165 → 122–126 ms | 40–50 → 35–39 ms | 2–4 → 0–1 % |
+
+**Der Preis:** Der Sender ist vorsichtiger. Bei 2 % Verlust sendet die Anwendung 2,1 bis 2,8 statt 3,6 Mbit/s, auf der Leitung mit 200 ms am Anfang 2,4 bis 3,5 statt 5,7 bis 6,4 Mbit/s. Wird eine Leitung, die
+gerade wieder schneller war, noch einmal langsam, steht das Bild über QUIC 0 bis 6 statt 0 bis 2 % der Zeit still.
+
+**Nicht geändert:** normale Streams, `NOTIFY`s, eine `queue` bis 16, und alles, was `streamPace` nicht aufruft. TypeScript hat keine Datagramme, dort ist nur die Bremse neu.
+
+**Mit alten Knoten:** Ausprobiert gegen den Stand davor (SPEC 0.214), in allen drei Sprachen, beide Rollen, über TCP und QUIC (ohne TypeScript): 26 von 26 Verbindungen verstehen sich. Die Bremse wirkt auch,
+wenn die Gegenseite alt ist. Der Weg über den QUIC-Stream braucht einen neuen Empfänger; zu einem alten gehen die Items nach dem ersten `CREDIT` in Datagrammen wie bisher.
+
+Tests: `rust/src/fast_pace_tests.rs`, `go/fast_pace_test.go`, `js/src/fast-pace.test.ts` (gerechnete Leitung mit eigener Uhr), `rust/src/fast_pace_ways_tests.rs`, `go/fast_pace_ways_test.go` (über jeden Weg, und ein
+Aufrufer, der das Fenster nicht vergrößert), `rust/src/quic_datagram_tests.rs`, `rust/src/fast_beside_tests.rs`, `go/fast_beside_test.go` (FQ16); über alle Sprachen `pieces` mit `streamPace` (`interop/run.ts`,
+`interop/quic.ts`): 200 von 200 Items, auch über eine Leitung, die 10 % verliert.
+
 ### RL Relay und Router: eigene Durchsicht (angenommen und umgesetzt 2026-12-29, SPEC 0.209)
 
 Das Relay und das Hole Punching noch einmal ganz durchgesehen, mit der Frage: Was kann ein einzelner Peer, ein Inhaber einer Reservierung oder ein Relay anderen antun?

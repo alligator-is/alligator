@@ -139,15 +139,19 @@ fn what_fast_says_of_the_order() {
 #[test]
 fn queues_share_their_bytes() {
     let mut bytes = 0;
-    let frame = |i: usize| (Value::Int(i as i128), vec![0; MAX_FAST_FRAME]);
-    let mut calls: Vec<VecDeque<(Value, Vec<u8>)>> = vec![VecDeque::new(); 8];
+    let frame = |i: usize| OwnItem {
+        value: Value::Int(i as i128),
+        frame: vec![0; MAX_FAST_FRAME],
+        since: std::time::Instant::now(),
+    };
+    let mut calls: Vec<VecDeque<OwnItem>> = (0..8).map(|_| VecDeque::new()).collect();
     for i in 0..MAX_FAST_QUEUE {
         for own in &mut calls {
             keep(own, frame(i), MAX_FAST_QUEUE, &mut bytes);
         }
     }
     let newest = Value::Int(MAX_FAST_QUEUE as i128 - 1);
-    assert!(calls.iter().all(|own| own.back().unwrap().0 == newest));
+    assert!(calls.iter().all(|own| own.back().unwrap().value == newest));
     let sum: usize = calls.iter().map(VecDeque::len).sum();
     assert_eq!(bytes, sum * MAX_FAST_FRAME);
     assert!(bytes <= MAX_FAST_BYTES);
@@ -155,7 +159,7 @@ fn queues_share_their_bytes() {
     for i in 0..2 {
         keep(&mut late, frame(i), MAX_FAST_QUEUE, &mut bytes);
     }
-    assert_eq!(late, [frame(1)]);
+    assert!(late.len() == 1 && late[0].value == Value::Int(1));
     for own in calls.iter_mut().chain([&mut late]) {
         while take(own, &mut bytes).is_some() {}
     }

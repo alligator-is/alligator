@@ -32,6 +32,7 @@ export { DEFAULT_DRAIN_GRACE_MS, valueSize, bufferedBytes, openCalls, loadCalls,
 export { type RpcParts, installRpcParts, admitIfTokens, fetchTokens, INVITE_REST_MS, lookupPeer, presentTokens, showsTokens, pollRevocations } from "./rpc-access.ts";
 
 export { hasDatagrams, MAX_FAST_FRAME } from "./fast.ts";
+export { type LineState, streamLine, streamPace } from "./fast-pace.ts";
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
 
 /** Default limit of open incoming calls per connection (SPEC 6.5). */

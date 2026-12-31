@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.214)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.215)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2199,7 +2199,8 @@ Fehlt die Angabe, ist alles zuverlässig wie bisher.
   danach gilt es auch für Aufrufe, die schon laufen. Für die Items des Aufgerufenen braucht es sonst nichts, er kennt seine
   Methoden.
 
-**Über QUIC** gehen sie in Datagrammen (RFC 9221), wenn die Gegenseite welche annimmt (3.2):
+**Über QUIC** gehen sie in Datagrammen (RFC 9221), wenn die Gegenseite welche annimmt (3.2) und der Sender nicht den Stream
+des Aufrufs wählt (unten, seit 0.215):
 
 ```
 datagram-key = BLAKE2s-256(key = k, "alligator/2 datagram")
@@ -2238,7 +2239,7 @@ Platz (6.5), ersetzt ein neues Item das wartende desselben Aufrufs, und ein `NOT
 viele Items, in den Grenzen von oben. Was beim Ende der Richtung noch wartet, verfällt auch. Das Programm bleibt so überall
 gleich; es kann nachsehen, ob eine Verbindung Datagramme hat.
 
-**Fenster ohne Datagramme** (seit 0.214, PLANUNG FQ8): Mit 16 Credits kämen bei 50 ms hin und zurück höchstens rund 320 Items pro
+**Größeres Fenster** (seit 0.214, PLANUNG FQ8): Mit 16 Credits kämen bei 50 ms hin und zurück höchstens rund 320 Items pro
 Sekunde an, gleich wie groß die `queue` ist; der Rest verfiele beim Sender. Darum SOLL der Empfänger eines schnellen Streams
 mit einer `queue` über 16 einmal je Aufruf zusätzlich `CREDIT [id, queue − 16]` vergeben:
 
@@ -2250,7 +2251,23 @@ mit einer `queue` über 16 einmal je Aufruf zusätzlich `CREDIT [id, queue − 1
 - Ein Sender DARF sich nie selbst mehr als 16 Credits geben, auch wenn er die `queue` kennt: Ein Empfänger, der sie nicht vergeben hat,
   bricht den Aufruf mit `ERROR 400` ab. Für den Sender ist der zusätzliche `CREDIT` einer wie jeder andere, darum
   verstehen ihn auch ältere Knoten.
-- Bei einer `queue` bis 16, bei Streams ohne `delivery` und auf Verbindungen mit Datagrammen ändert sich nichts.
+- Seit 0.215 vergibt er ihn auch auf Verbindungen mit Datagrammen. Items in Datagrammen brauchen ihn nicht; er erlaubt dem Sender
+  den Stream (unten).
+- Bei einer `queue` bis 16 und bei Streams ohne `delivery` ändert sich nichts.
+
+**Stream statt Datagramme** (seit 0.215, PLANUNG FQ12): Hat der Empfänger das Fenster vergrößert, DARF der Sender die Items eines
+Aufrufs auch auf einer Verbindung mit Datagrammen über dessen Stream senden, mit Credits wie ohne Datagramme. QUIC wiederholt
+dann, was verloren geht, und die Credits sagen dem Sender, was der Weg schafft. Das passt, wenn Schübe ganz ankommen sollen.
+
+- Er entscheidet sich vor dem ersten Item. Nach dem ersten Datagramm gilt „Wechsel“ von oben.
+- Bis der erste `CREDIT` da ist, DARF er die 16 Items vom Anfang so senden. Ist dieser erste ein gewöhnlicher, hat der Empfänger
+  das Fenster nicht vergrößert (ein Knoten vor 0.215). Dann sendet er ab da in Datagrammen, sonst kämen je Hin- und Rückweg nur 16.
+- Für den Empfänger ist nichts neu: Items eines schnellen Streams nimmt er auf beiden Wegen an.
+
+**Bremse** (seit 0.215, PLANUNG FQ13): Ein langsamer Weg nimmt mehr an, als er weitergibt, und was sich unterwegs staut, kann niemand mehr
+durch Neueres ersetzen. Darum DARF ein Sender weniger unterwegs haben, als die Credits erlauben: Jeder `CREDIT` bestätigt 8 Items, daraus
+ergeben sich Durchsatz und Laufzeit. Der Rest wartet beim Sender, wo über `queue` das älteste verfällt. Auf der Leitung ändert das nichts,
+und die Gegenseite muss davon nichts wissen. Ohne Auftrag der Anwendung bremst die Bibliothek nicht (6, „Form der Bibliotheken“).
 
 **Rechte** sind die gewohnten: Der Aufruf wird zuverlässig geöffnet und dabei geprüft, seine Datagramme gehören zu ihm. Jedes
 `NOTIFY` wird einzeln geprüft (8.5). **Größe und Takt** verraten mehr als bei Streams, denn jedes Item ist ein eigenes
@@ -2317,6 +2334,10 @@ dort nur über `Drop`.
   und an den Hook.
 - Bei Methoden mit `"delivery": "fast"` (5.7, seit 0.187) sind es dieselben Funktionen; `out` und das Senden des Aufrufers warten dort nie. Ob eine
   Verbindung Datagramme hat, sagt `hasDatagrams(conn)` (Go `HasDatagrams`, Rust `has_datagrams`), in TS immer `false`.
+- Mit `streamPace(stream, ms)` staut sich von einem schnellen Stream höchstens so viel auf dem Weg, wie dieser in der angegebenen Zeit
+  schafft (5.7, seit 0.215); über QUIC wählt der Sender dann den Stream statt der Datagramme. `streamLine(stream)` sagt, ob der Weg gerade zu
+  langsam ist, was er schafft, was wartet und was verfallen ist: Eine Anwendung mit Bild oder Ton sendet dann weniger, bevor etwas fehlt.
+  Ein Handler nimmt `call.stream` (Go `Request.Stream`), in Rust `output_pace` und `output_line`.
 - Die untere Ebene (Aufruf über die ID, Stream öffnen, einzelnes Item senden oder lesen)
   bleibt für Werkzeuge und Tests zugänglich.
 
@@ -2429,7 +2450,7 @@ ERROR [4,5,499]          ──────────▶
   muss.
 - Ohne Credit darf ein Sender kein `ITEM` senden. Nur Items in Datagrammen brauchen keinen (5.7, seit 0.187).
 - Bei einem schnellen Stream mit einer `queue` über 16 vergrößert der Empfänger das Fenster am Anfang einmal auf `queue` (5.7,
-  seit 0.214).
+  seit 0.214, über QUIC auch bei Datagrammen seit 0.215).
 - Der Empfänger vergibt mit `CREDIT [id, n]` neue Credits. Er SOLL das tun, sobald die
   Anwendung die Hälfte des Fensters vom Anfang verarbeitet hat (also 8 Items, auch bei einem größeren), und nur, solange
   die Richtung offen ist: nach dem `DONE` der Eingabe vergibt der Aufgerufene keine

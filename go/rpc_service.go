@@ -51,6 +51,8 @@ type Request struct {
 	Args   []any
 	// Conn is the connection over which the call came (e.g. for callbacks).
 	Conn *RPCConn
+	// Stream is that of a call with kind 1 to 3, for StreamPace and StreamLine; nil otherwise.
+	Stream *Stream
 	// Node is the node this method runs in, to call others: NodeCall(ctx, r.Node, …). nil in a service
 	// that runs without RunNode.
 	Node *RunningNode

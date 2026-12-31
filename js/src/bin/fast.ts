@@ -8,26 +8,31 @@
  * | 21 | moves  | duplex, fast | returns every item, result = how many came |
  * | 22 | mark   | notify, fast | remembers its argument |
  * | 23 | marks  | call         | [last argument of mark, how many came] |
- * | 24 | pieces | duplex, fast, queue 32 | returns every item |
+ * | 24 | pieces | duplex, fast, queue 32 | returns every item; with an argument it sends them with `streamPace` of so many ms |
  * | 25 | scraps | the same, ordered: false | returns every item |
  *
  * The client reads or sends until number 100 is through. What arrives grows; some may be missing. To `pieces` it
  * sends bursts and says how many of one came back: 24 items in datagrams, more than wait without "queue", and 56
  * where there are none, more than the 16 credits of the start and the 32 that wait. From `scraps` they may come
- * back in any order, but none twice; it says how many were overtaken.
+ * back in any order, but none twice; it says how many were overtaken. At last both sides of `pieces` send with
+ * `streamPace`, never more than may wait: none of the 200 is missing, also over QUIC with a bad line, because they
+ * go over the stream there.
  */
 import { call, duplex, notify, source } from "../api.ts";
 import { KIND } from "../manifest.ts";
-import { hasDatagrams, type RpcConn, type ServiceMethod } from "../rpc.ts";
+import { hasDatagrams, openStreamName, streamCloseSend, streamPace, streamRecv, streamSend, type RpcConn, type ServiceMethod } from "../rpc.ts";
 
 const describe = { delivery: "fast" };
 const marks = [0, 0];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LAST = 100;
 const LAST_SCRAP = 500;
+const PACED = 200;
+const AHEAD_MS = 50;
 
 export function fastMethods(): ServiceMethod[] {
-	const back: ServiceMethod["stream"] = async (_c, input, out) => {
+	const back: ServiceMethod["stream"] = async (c, input, out) => {
+		if (typeof c.args[0] === "number") streamPace(c.stream!, c.args[0]);
 		for await (const v of input) await out(v);
 		return null;
 	};
@@ -110,7 +115,7 @@ export async function fastClient(c: RpcConn): Promise<string> {
 		await notify(c, "mark", [k++]);
 		await sleep(1);
 	}
-	return `datagrams=${hasDatagrams(c)} missing=${missing} pieces=${await pieces(c)} late=${await scraps(c)}`;
+	return `datagrams=${hasDatagrams(c)} missing=${missing} pieces=${await pieces(c)} late=${await scraps(c)} paced=${await paced(c)}`;
 }
 
 /**
@@ -166,4 +171,25 @@ async function scraps(c: RpcConn): Promise<number> {
 	await sending;
 	if (last < LAST_SCRAP) throw new Error(`scraps: only up to ${last}`);
 	return late;
+}
+
+/** Sends items with `streamPace` to a side that does the same, and says how many came back. */
+async function paced(c: RpcConn): Promise<number> {
+	const s = await openStreamName(c, "pieces", [AHEAD_MS]);
+	streamPace(s, AHEAD_MS);
+	let last = -1;
+	const sending = (async () => {
+		for (let n = 0; n <= PACED; n++) {
+			// fewer than may wait; if the last ones are lost, it goes on after 500 ms
+			for (const end = Date.now() + 500; n - last > (n < PACED ? 24 : 1) && Date.now() < end; ) await sleep(1);
+			if (n < PACED) await streamSend(s, n);
+		}
+		streamCloseSend(s);
+	})();
+	for (let count = 0; ; count++) {
+		const r = await streamRecv(s);
+		if (r.done) return sending.then(() => count);
+		if (typeof r.value !== "number" || r.value <= last) throw new Error(`paced: ${r.value} after ${last}`);
+		last = r.value;
+	}
 }

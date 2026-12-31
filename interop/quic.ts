@@ -185,10 +185,10 @@ async function fast(server: Lang): Promise<void> {
 			for (const from of langs) {
 				for (const [port, how] of [[s.port, "fast data"], [line.port, "fast data over a bad line"]] as const) {
 					const r = await client(from, profile, port, s.peer, ["--fast"], ["--quic", "--connect"]);
-					const [missing, pieces, late] = (/^ok fast datagrams=true missing=(\d+) pieces=(\d+) late=(\d+)$/.exec(r.out)?.slice(1) ?? [NaN, NaN, NaN]).map(Number) as [number, number, number];
+					const [missing, pieces, late, paced] = (/^ok fast datagrams=true missing=(\d+) pieces=(\d+) late=(\d+) paced=(\d+)$/.exec(r.out)?.slice(1) ?? [NaN, NaN, NaN, NaN]).map(Number) as [number, number, number, number];
 					overtaken += late;
-					// of a burst of 24 more than the 16 without `queue`
-					report(r.ok && (port === s.port ? missing >= 0 && pieces > 16 : missing > 0 && pieces > 0), `${from} → ${server}, ${profile}: ${how}: ${r.out}`);
+					// of a burst of 24 more than the 16 without `queue`; with `streamPace` all of them, over the stream
+					report(r.ok && paced === 200 && (port === s.port ? missing >= 0 && pieces > 16 : missing > 0 && pieces > 0), `${from} → ${server}, ${profile}: ${how}: ${r.out}`);
 				}
 			}
 			await sleep(50); // delayed packets

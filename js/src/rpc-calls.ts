@@ -4,6 +4,7 @@
  */
 import type { Value } from "./cbor.ts";
 import type { AlligatorError } from "./errors.ts";
+import type { Pace } from "./fast-pace.ts";
 import type { OwnItem } from "./fast-queue.ts";
 import { stepCall, type CallEvent, type CallState, type CallStep } from "./callstate.ts";
 import type { RpcConn } from "./rpc.ts";
@@ -63,6 +64,14 @@ export type CallEntry = {
 	flushing?: boolean;
 	/** the other side may send as many items ahead as `queue` says (fast.ts) */
 	widened?: boolean;
+	/** how much may be under way (`streamPace`, fast-pace.ts); none: no limit */
+	pace?: Pace;
+	/** the first CREDIT of the other side, and whether it came before one for 8 items can */
+	firstCredit?: { n: number; early: boolean };
+	/** a later one was that of `widen` */
+	laterWide?: boolean;
+	/** own fast items that never went out */
+	dropped?: number;
 };
 
 /**

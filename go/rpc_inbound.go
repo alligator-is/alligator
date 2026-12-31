@@ -147,6 +147,7 @@ func applyFrame(c *RPCConn, e *callEntry, f Frame) []Frame {
 	case FrameError:
 		ev = CallEvent{Type: EvRecvError, N: f.Code}
 	default:
+		onCredit(c, e, f.N)
 		ev = CallEvent{Type: EvRecvCredit, N: f.N}
 	}
 	if f.Type == FrameItem {
@@ -378,6 +379,7 @@ func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, 
 		}()
 		if m.Stream != nil {
 			s := &Stream{c: c, e: e}
+			call.Stream = s
 			in := func(func(any, error) bool) {} // kind 2: no input
 			if m.Kind&KindInput != 0 {
 				in = Items(ctx, s)

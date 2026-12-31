@@ -337,6 +337,34 @@ Ausgabe:
 picture  source fast queue 32 unordered  a picture in pieces
 ```
 
+### 8. Eine langsame Leitung bemerken
+
+Ist die Leitung langsamer als das, was du sendest, staut sich alles auf dem Weg, und jedes Item kommt später an als das vorige. Mit `streamPace` staut sich dort höchstens so viel, wie in der angegebenen Zeit durchgeht, hier 50 ms. Der Rest wartet bei dir, und über `queue` fällt das älteste weg. `streamLine` sagt, ob die Leitung gerade zu langsam ist und wie viele Bytes pro Sekunde sie schafft: Sende dann weniger, zum Beispiel ein kleineres Bild, bevor etwas fehlt. Rufe `streamPace` vor dem ersten Item auf. Über QUIC gehen die Items bei einer `queue` über 16 dann über den Stream, und was unterwegs verloren geht, wird wiederholt. Beides gibt es in Versionen nach `2.0.0-alpha.5`.
+
+`main.rs`:
+
+```rust
+output_pace(&output, Duration::from_millis(50)); // stream_pace for a caller
+…
+if output_line(&output).slow { /* send less */ }
+```
+
+`main.go`:
+
+```go
+alligator.StreamPace(call.Stream, 50*time.Millisecond)
+…
+if alligator.StreamLine(call.Stream).Slow { /* send less */ }
+```
+
+`methods.ts`:
+
+```ts
+streamPace(call.stream!, 50);
+…
+if (streamLine(call.stream!).slow) { /* send less */ }
+```
+
 ## Ausprobieren
 
 ### Ohne UDP geht es über TCP

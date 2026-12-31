@@ -9,6 +9,7 @@ import type { Value } from "./cbor.ts";
 import { isAlligatorError, alligatorError } from "./errors.ts";
 import { queueOf, tellsFast } from "./fast-queue.ts";
 import { isFast, onFast, tellFast, widen } from "./fast.ts";
+import { onCredit } from "./fast-pace.ts";
 import { FIRST_APP_METHOD_ID, KIND, METHOD } from "./manifest.ts";
 import { MAX_PLAINTEXT, recv } from "./secure.ts";
 import { callActive, CODE, newCallState, sendableCode, type CallEvent } from "./callstate.ts";
@@ -86,6 +87,7 @@ export function handleFrame(c: RpcConn, f: Frame): boolean {
 	if (!own && holdFrame(c, f)) return true;
 	if (own && (f.type === "done" || f.type === "error")) c.answered = true;
 	const e = own ? c.out.get(f.id) : c.in.get(f.id);
+	if (e && f.type === "credit") onCredit(c, e, f.n);
 	// Items of the input stream against `input` from $describe (7.2): the first violation ends
 	// the call with 400, the handler is cancelled
 	if (e && f.type === "item" && e.input !== undefined && callActive(e.st)) {
@@ -212,6 +214,7 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
 	try {
 		if (m.stream) {
 			const s: Stream = { conn: c, entry: e };
+			call.stream = s;
 			const input = (m.kind ?? KIND.call) & KIND.input ? items(s, signal) : noItems();
 			result = await m.stream(call, input, (v) => streamSend(s, v, signal), signal);
 		} else {

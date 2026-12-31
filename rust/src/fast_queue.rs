@@ -4,9 +4,10 @@
 
 use crate::callstate::may_receive_item;
 use crate::cbor::Value;
-use crate::fast::{MAX_FAST_METHODS, is_fast};
+use crate::fast::{MAX_FAST_METHODS, OwnItem, is_fast};
 use crate::goaway::{release_bytes, value_size};
 use crate::manifest::{KIND_INPUT, KIND_NOTIFY};
+use crate::quic_datagram::Plaintext;
 use crate::rpc::{Entry, EntryData, RpcConn};
 use crate::rpc_service::{ServiceMethod, handler_kind};
 use std::collections::VecDeque;
@@ -145,14 +146,16 @@ pub(crate) fn late_item(c: &RpcConn, e: &Entry, value: &Value) -> bool {
 }
 
 /// Puts `x` behind those of its call that wait. Beyond `queue`, and beyond what all calls of the connection
-/// may hold together (`bytes`), the oldest go.
-pub(crate) fn keep<T: Waits>(own: &mut VecDeque<T>, x: T, queue: usize, bytes: &mut usize) {
-    let size = x.size();
+/// may hold together (`bytes`), the oldest go. Gives back how many.
+pub(crate) fn keep<T: Waits>(own: &mut VecDeque<T>, x: T, queue: usize, bytes: &mut usize) -> u64 {
+    let (size, mut gone) = (x.size(), 0);
     while !own.is_empty() && (own.len() >= queue || *bytes + size > MAX_FAST_BYTES) {
         take(own, bytes);
+        gone += 1;
     }
     *bytes += size;
     own.push_back(x);
+    gone
 }
 
 /// Takes the oldest that waits.
@@ -162,20 +165,20 @@ pub(crate) fn take<T: Waits>(own: &mut VecDeque<T>, bytes: &mut usize) -> Option
     Some(x)
 }
 
-/// What waits: a frame, without datagrams together with its value.
+/// What waits.
 pub(crate) trait Waits {
     fn size(&self) -> usize;
 }
 
-impl Waits for Vec<u8> {
+impl Waits for Plaintext {
     fn size(&self) -> usize {
-        self.len()
+        self.bytes.len()
     }
 }
 
-impl Waits for (Value, Vec<u8>) {
+impl Waits for OwnItem {
     fn size(&self) -> usize {
-        self.1.len()
+        self.frame.len()
     }
 }
 

@@ -1383,6 +1383,13 @@ export const EXAMPLES: Example[] = [
 				],
 				output: "picture  source fast queue 32 unordered  a picture in pieces",
 			},
+			{
+				code: [
+					{ file: "main.rs", text: lines("output_pace(&output, Duration::from_millis(50)); // stream_pace for a caller", "…", "if output_line(&output).slow { /* send less */ }") },
+					{ file: "main.go", text: lines("alligator.StreamPace(call.Stream, 50*time.Millisecond)", "…", "if alligator.StreamLine(call.Stream).Slow { /* send less */ }") },
+					{ file: "methods.ts", text: lines("streamPace(call.stream!, 50);", "…", "if (streamLine(call.stream!).slow) { /* send less */ }") },
+				],
+			},
 		],
 		test: [
 			{

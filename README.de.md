@@ -1135,3 +1135,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Neu sind die schnellen Streams mit großer `queue` über TCP und Relays. Knoten der vierten Alpha und neue verstehen sich. SPEC 0.214.
 - Neue Verbindungen nachgemessen (VA1, VA2, 2026-12-31): Bei 20 ms hin und zurück kommt die erste Antwort nach rund 65 ms, beim allerersten Kontakt nach rund 150 ms, über TCP
   und QUIC fast gleich. In Rust war der erste Kontakt über QUIC 50 ms langsamer, weil es zweimal unnötig wartete; das ist behoben. Am Protokoll ändert sich nichts. SPEC 0.214.
+- Schnelle Streams auf einer langsamen Leitung (FQ12 bis FQ16, 2026-12-31): Mit `streamPace` staut sich unterwegs nur noch so viel, wie die Anwendung erlaubt; der Rest wartet beim Sender, wo Neueres
+  Älteres ersetzt. `streamLine` sagt, was die Leitung gerade schafft, damit die Anwendung rechtzeitig weniger sendet. Über QUIC gehen solche Streams mit einer `queue` über 16 über den Stream statt in
+  Datagrammen, und Verlorenes wird wiederholt. In einem Videoanruf über 1 Mbit/s kam das Bild so nach 0,2 statt 0,7 s an und der Ton nach 0,16 statt 1,5 s (TCP); über QUIC stand das Bild 3 bis 5 statt
+  9 bis 20 % der Zeit still. Behoben ist ein Fehler in Rust: Neben einer großen Übertragung über QUIC ging kein Datagramm hinaus. Alte und neue Knoten verstehen sich; für QUIC müssen beide neu sein. SPEC 0.215.

@@ -8,6 +8,7 @@ package alligator
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -128,20 +129,11 @@ func sendFast(s *Stream, v any, b []byte) error {
 		defer c.mu.Unlock()
 		return endErr(s)
 	}
-	if c.fast.datagrams {
+	if inDatagrams(c, e) && !e.flushing {
 		defer c.mu.Unlock()
-		b, err := EncodeFrames(Frame{Type: FrameItem, ID: e.lane.stream.ID, Value: v})
-		if err != nil {
-			return ErrValue
-		}
-		keepOwn(c, e, fastItem{frame: b})
-		if e.turns < len(e.own) { // otherwise an older one never went out, and this one gets its turn
-			e.turns++
-			queueDatagram(c, &datagram{call: e})
-		}
-		return nil
+		return itemInDatagram(c, e, v)
 	}
-	keepOwn(c, e, fastItem{v, b})
+	keepOwn(c, e, fastItem{value: v, frame: b})
 	busy := e.flushing
 	e.flushing = true
 	c.mu.Unlock()
@@ -150,6 +142,21 @@ func sendFast(s *Stream, v any, b []byte) error {
 	}
 	if wait := flushFast(s); wait != nil {
 		go waitFast(s, wait)
+	}
+	return nil
+}
+
+// itemInDatagram queues an item for the way out; c.mu is locked.
+func itemInDatagram(c *RPCConn, e *callEntry, v any) error {
+	b, err := EncodeFrames(Frame{Type: FrameItem, ID: e.lane.stream.ID, Value: v})
+	if err != nil {
+		return ErrValue
+	}
+	e.sentDatagram = true
+	keepOwn(c, e, fastItem{frame: b})
+	if e.turns < len(e.own) { // otherwise an older one never went out, and this one gets its turn
+		e.turns++
+		queueDatagram(c, &datagram{call: e})
 	}
 	return nil
 }
@@ -166,8 +173,21 @@ func flushFast(s *Stream) <-chan struct{} {
 			c.mu.Unlock()
 			return nil
 		}
+		if inDatagrams(c, e) { // an older node: from now on like without StreamPace
+			items := slices.Clone(e.own) // takeOwn clears them
+			for range items {
+				takeOwn(c, e)
+			}
+			for _, x := range items {
+				itemInDatagram(c, e, x.value) // encoded before
+			}
+			e.flushing = false
+			c.mu.Unlock()
+			return nil
+		}
+		now := time.Now()
 		wait := noRoom(c, e.lane)
-		if e.st.Out == 0 {
+		if e.st.Out == 0 || e.pace != nil && !mayPace(e.pace, now) {
 			wait = e.changed // for a credit, or the end
 		}
 		if wait != nil {
@@ -175,6 +195,13 @@ func flushFast(s *Stream) <-chan struct{} {
 			return wait
 		}
 		item := takeOwn(c, e)
+		if e.pace != nil {
+			all := StreamWindow
+			if peerWidened(c, e) {
+				all = fastQueue(c, e)
+			}
+			pacedOut(e.pace, now, len(item.frame), all-int(min(e.st.Out, uint64(all))), len(e.own) > 0)
+		}
 		r := stepEntry(c, e, CallEvent{Type: EvSendItem, Value: item.value})
 		for _, f := range r.Send {
 			queueEncoded(c, e.lane, f, item.frame, true)
@@ -255,7 +282,9 @@ func nextDatagram(c *RPCConn) []byte {
 			dropOwn(c, d.call)
 		}
 		if len(d.call.own) > 0 {
-			return takeOwn(c, d.call).frame
+			frame := takeOwn(c, d.call).frame
+			d.call.lately = wentThrough(d.call.lately, time.Now(), len(frame))
+			return frame
 		}
 	}
 	return nil

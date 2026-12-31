@@ -3,7 +3,7 @@
 use crate::callstate::{CallEvent, call_active, new_call_state};
 use crate::cbor::Value;
 use crate::describe_text::{describe_lang, descriptions_in};
-use crate::fast::{Own, on_fast, tell_fast, widen};
+use crate::fast::{Own, on_credit, on_fast, tell_fast, widen};
 use crate::fast_queue::{late_item, tells_fast};
 use crate::frames::{Frame, decode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
@@ -137,7 +137,7 @@ fn handle_frame(c: &RpcConn, l: &LaneRef, f: Frame) -> bool {
             if matches!(&f, Frame::Item { value, .. } if !late_item(c, &e, value)) {
                 return true;
             }
-            let (ev, message) = frame_event(&e, f);
+            let (ev, message) = frame_event(c, &e, f);
             let failed = matches!(ev, CallEvent::Fail(_));
             step_entry(c, &e, ev, message);
             if failed {
@@ -153,7 +153,7 @@ fn handle_frame(c: &RpcConn, l: &LaneRef, f: Frame) -> bool {
 /// What ITEM, DONE, ERROR or CREDIT of the peer means for a call. Items of the input stream
 /// are checked against `input` from $describe (7.2): the first violation ends the call with
 /// 400, then the handler is to be aborted.
-fn frame_event(e: &EntryRef, f: Frame) -> (CallEvent, Option<String>) {
+fn frame_event(c: &RpcConn, e: &EntryRef, f: Frame) -> (CallEvent, Option<String>) {
     match f {
         Frame::Item { value, .. } => {
             if call_active(&e.data.lock().unwrap().st)
@@ -165,7 +165,10 @@ fn frame_event(e: &EntryRef, f: Frame) -> (CallEvent, Option<String>) {
         }
         Frame::Done { result, .. } => (CallEvent::RecvDone(result), None),
         Frame::Error { code, message, .. } => (CallEvent::RecvError(code), message),
-        Frame::Credit { n, .. } => (CallEvent::RecvCredit(n), None),
+        Frame::Credit { n, .. } => {
+            on_credit(c, e, n);
+            (CallEvent::RecvCredit(n), None)
+        }
         Frame::Call { .. } | Frame::Notify { .. } | Frame::Pad(_) => {
             (CallEvent::RecvCredit(0), None)
         }
@@ -458,7 +461,7 @@ pub(crate) fn handle_call(
     let mut steps = Vec::new();
     if waited {
         for f in take_waiting(c, &mut st, id) {
-            let (ev, message) = frame_event(&e, f);
+            let (ev, message) = frame_event(c, &e, f);
             let failed = matches!(ev, CallEvent::Fail(_));
             let r = step_locked(c, &mut st, &e, ev, &message);
             if failed {

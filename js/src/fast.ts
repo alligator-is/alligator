@@ -7,6 +7,7 @@
 import { isUint, type Value } from "./cbor.ts";
 import { maySendItem, STREAM_WINDOW } from "./callstate.ts";
 import { alligatorError } from "./errors.ts";
+import { mayPace, pacedOut, underWay } from "./fast-pace.ts";
 import { dropOwn, fastQueue, isFastEntry, keepOwn, takeOwn } from "./fast-queue.ts";
 import { METHOD } from "./manifest.ts";
 import { roomToSend, SEND_HIGH, sendEncoded, sendFrame } from "./outbox.ts";
@@ -72,11 +73,15 @@ export function sendFast(c: RpcConn, e: CallEntry, value: Value, frame: Uint8Arr
 	if (!flushFast(c, e)) void waitFast(c, e);
 }
 
+const waitsForCredit = (e: CallEntry, now: number): boolean => e.st.out === 0 || (!!e.pace && !mayPace(e.pace, now));
+
 /** Sends the items that wait as far as they may go now; false: some still wait. */
 function flushFast(c: RpcConn, e: CallEntry): boolean {
 	while (e.own?.length && !c.closed && maySendItem(e.st)) {
-		if (e.st.out === 0 || c.outbox.waiting > SEND_HIGH) return false;
+		const now = performance.now();
+		if (waitsForCredit(e, now) || c.outbox.waiting > SEND_HIGH) return false;
 		const { value, frame } = takeOwn(c, e);
+		if (e.pace) pacedOut(e.pace, now, frame.length, underWay(c, e), e.own!.length > 0);
 		stepEntry(c, e, { type: "send_item", value }, undefined, frame);
 	}
 	dropOwn(c, e);
@@ -86,7 +91,7 @@ function flushFast(c: RpcConn, e: CallEntry): boolean {
 
 async function waitFast(c: RpcConn, e: CallEntry): Promise<void> {
 	do {
-		if (e.st.out === 0) await changed(e, undefined); // a credit, or the end
+		if (waitsForCredit(e, performance.now())) await changed(e, undefined); // a credit, or the end
 		else await roomToSend(c);
 	} while (!flushFast(c, e));
 }

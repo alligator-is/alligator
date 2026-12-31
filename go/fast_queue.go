@@ -1,6 +1,9 @@
 package alligator
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // "queue" and "ordered" of fast streams (SPEC 5.7). So many own items of a call wait for the way out, without
 // "queue" one; then the oldest goes. The other side keeps as many, and with "ordered": false also those that
@@ -13,10 +16,11 @@ const (
 	maxFastBytes = 1 << 20
 )
 
-// fastItem waits for the way out; the value only where there are no datagrams.
+// fastItem waits for the way out; the value only where it does not go in a datagram.
 type fastItem struct {
 	value any
 	frame []byte
+	since time.Time
 }
 
 // queueOf is "queue" in a description; without it only the newest item counts.
@@ -85,11 +89,11 @@ func fastQueue(c *RPCConn, e *callEntry) int {
 
 // widen lets the other side of a fast stream send as many items ahead as may wait, if that is more than the
 // initial window (SPEC 5.7). Otherwise a burst comes in pieces of 16, one for each time there and back. Once
-// per call; not where the items go in datagrams, which need no credit. At the caller only after the CALL.
-// c.mu is locked.
+// per call, also where there are datagrams: the other side may still send over the stream (StreamPace). At the
+// caller only after the CALL. c.mu is locked.
 func widen(c *RPCConn, e *callEntry) {
 	more := fastQueue(c, e) - StreamWindow
-	if more <= 0 || e.widened || c.fast.datagrams {
+	if more <= 0 || e.widened {
 		return
 	}
 	e.widened = true
@@ -138,7 +142,9 @@ func lateItem(c *RPCConn, e *callEntry, v any) bool {
 func keepOwn(c *RPCConn, e *callEntry, item fastItem) {
 	for len(e.own) > 0 && (len(e.own) >= fastQueue(c, e) || c.fast.bytes+len(item.frame) > maxFastBytes) {
 		takeOwn(c, e)
+		e.dropped++
 	}
+	item.since = time.Now()
 	e.own = append(e.own, item)
 	c.fast.bytes += len(item.frame)
 }
