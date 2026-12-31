@@ -4,10 +4,13 @@ mod ports;
 
 use alligator::*;
 use ports::free_port;
+use std::io;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 
@@ -228,6 +231,57 @@ async fn fetch_foreign_keys_and_classic() {
             .await
             .is_err()
     );
+}
+
+/// A stream whose end is never confirmed. Over QUIC that takes a round trip and more.
+struct EndOpen(TcpStream);
+
+impl AsyncRead for EndOpen {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for EndOpen {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Pending
+    }
+}
+
+/// The second connection does not wait for the end of the one that fetched the key (VA2).
+#[tokio::test]
+async fn fetch_does_not_wait_for_its_end() {
+    let server = pq_id(&S2);
+    let keys = create_key_cache(0);
+    let cfg = client_cfg(&server.peer_id, &keys);
+    let mut s = start_server(Arc::new(create_key_cache(0)), Profile::Pq).await;
+    let addr = s.addr.clone();
+    let dial = || async {
+        let c = TcpStream::connect(&addr).await;
+        let c = c.map_err(|_| TransportError::Handshake)?;
+        Ok((Box::new(EndOpen(c)) as BoxStream, None))
+    };
+    let (cfg, hello) = (cfg, hello(0));
+    let c = connect_hello_with(dial, &cfg, &hello);
+    let c = tokio::time::timeout(Duration::from_secs(5), c).await;
+    let mut c = c.expect("waits for the end").unwrap();
+    let mut sc = s.accepted.recv().await.unwrap();
+    assert_eq!(s.conns.load(Ordering::SeqCst), 2);
+    round_trip(&mut c, &mut sc).await;
 }
 
 /// A peer ID mistyped in its hash part is named as such, also when a second address is dead.

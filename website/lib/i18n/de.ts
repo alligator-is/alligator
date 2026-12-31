@@ -1077,7 +1077,8 @@ export const de: Dict = {
 					{ title: "Antwortzeit bei 200 Aufrufen pro Sekunde", text: "Millisekunden wie oben. Jeder Aufruf startet zu seiner Zeit, auch wenn frühere noch auf Antwort warten.", unit: " ms" },
 					{ title: "64 Aufrufe zugleich", text: "Millisekunden wie oben, über eine Verbindung. Ohne Verzögerung, auf demselben Rechner, zählt die Arbeit des Knotens: Rust schafft dort 129 000 Aufrufe pro Sekunde über TCP und 30 000 über QUIC, Go 96 000 und 31 000.", unit: " ms" },
 					{ title: "Durchsatz", text: "So viele Daten gehen pro Sekunde durch einen Stream, in Stücken von 60 KiB.", unit: " MB/s" },
-					{ title: "Neue Verbindung mit einem Aufruf", text: "Millisekunden; so schnell war die Hälfte. Darin ist der ganze Handshake (Profil `pq`).", unit: " ms" },
+					{ title: "Neue Verbindung bis zur ersten Antwort", text: "Millisekunden; so schnell war die Hälfte. Die beiden Knoten kennen sich schon. Ohne Verlust ist das dreimal hin und zurück: für die Verbindung, für den Handshake (Profil `pq`) und für den Aufruf.", unit: " ms" },
+					{ title: "Der allererste Kontakt", text: "Millisekunden wie oben, aber zwischen Knoten, die sich noch nie begegnet sind. Sie holen dabei einmal den Schlüssel, das Token und die Liste der Methoden; ohne Verlust ist das siebenmal hin und zurück.", unit: " ms" },
 				],
 				steps: [
 					{ title: "Die zweite Adresse eintragen", text: "Beende den Knoten, ergänze `listen` in `node.json` und starte ihn neu. `/udp/4100/quic-v1` heißt: QUIC auf dem UDP-Port 4100. Die Nummer darf dieselbe sein wie bei TCP. Die TCP-Adresse lässt du stehen, für alle, die QUIC nicht können oder in einem Netz sitzen, das UDP sperrt. Ein Service in Rust oder Go, den du mit `alligator new service` anlegst, hat beide Adressen von Anfang an." },

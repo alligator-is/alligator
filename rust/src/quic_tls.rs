@@ -3,7 +3,7 @@
 //! stays secret comes from Noise, inside every stream (SPEC 5.5).
 use std::sync::Arc;
 
-use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use rustls::client::Resumption;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -17,6 +17,14 @@ use rustls::{
 
 /// The name of the protocol inside QUIC (ALPN).
 pub const QUIC_ALPN: &[u8] = b"alligator/2";
+
+/// Before its first random number aws-lc gathers randomness of its own, once in each process, which takes
+/// 30 ms and more. A node that only dials does so in the background when it starts, instead of during its
+/// first connection (VA2); one that listens needs it for its certificate anyway.
+pub(crate) fn prepare_quic_tls() {
+    let first = || SystemRandom::new().fill(&mut [0; 1]);
+    std::thread::Builder::new().spawn(first).ok(); // without it the first connection does it
+}
 
 /// X25519 in both profiles: `pq` comes from Noise, a second ML-KEM here would only cost bytes.
 fn provider() -> Arc<CryptoProvider> {

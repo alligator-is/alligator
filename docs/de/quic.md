@@ -69,18 +69,31 @@ So viele Daten gehen pro Sekunde durch einen Stream, in Stücken von 60 KiB.
 | Verlorene Pakete: 5 %, Rust | 0,26 MB/s | 4,66 MB/s |
 | Verlorene Pakete: 5 %, Go | 0,28 MB/s | 0,46 MB/s |
 
-### Neue Verbindung mit einem Aufruf
+### Neue Verbindung bis zur ersten Antwort
 
-Millisekunden; so schnell war die Hälfte. Darin ist der ganze Handshake (Profil `pq`).
+Millisekunden; so schnell war die Hälfte. Die beiden Knoten kennen sich schon. Ohne Verlust ist das dreimal hin und zurück: für die Verbindung, für den Handshake (Profil `pq`) und für den Aufruf.
 
 | | TCP | QUIC |
 |---|---:|---:|
-| Verlorene Pakete: 0 %, Rust | 105 ms | 108 ms |
-| Verlorene Pakete: 0 %, Go | 108 ms | 110 ms |
-| Verlorene Pakete: 1 %, Rust | 106 ms | 107 ms |
-| Verlorene Pakete: 1 %, Go | 107 ms | 110 ms |
-| Verlorene Pakete: 5 %, Rust | 137 ms | 132 ms |
-| Verlorene Pakete: 5 %, Go | 167 ms | 136 ms |
+| Verlorene Pakete: 0 %, Rust | 64 ms | 65 ms |
+| Verlorene Pakete: 0 %, Go | 65 ms | 66 ms |
+| Verlorene Pakete: 1 %, Rust | 63 ms | 65 ms |
+| Verlorene Pakete: 1 %, Go | 66 ms | 68 ms |
+| Verlorene Pakete: 5 %, Rust | 66 ms | 91 ms |
+| Verlorene Pakete: 5 %, Go | 78 ms | 73 ms |
+
+### Der allererste Kontakt
+
+Millisekunden wie oben, aber zwischen Knoten, die sich noch nie begegnet sind. Sie holen dabei einmal den Schlüssel, das Token und die Liste der Methoden; ohne Verlust ist das siebenmal hin und zurück.
+
+| | TCP | QUIC |
+|---|---:|---:|
+| Verlorene Pakete: 0 %, Rust | 148 ms | 154 ms |
+| Verlorene Pakete: 0 %, Go | 150 ms | 155 ms |
+| Verlorene Pakete: 1 %, Rust | 150 ms | 156 ms |
+| Verlorene Pakete: 1 %, Go | 153 ms | 159 ms |
+| Verlorene Pakete: 5 %, Rust | 203 ms | 196 ms |
+| Verlorene Pakete: 5 %, Go | 202 ms | 202 ms |
 
 ## Wer mit wem spricht
 

@@ -1133,3 +1133,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   der Empfänger neu ist. SPEC 0.214.
 - Fünfte Alpha veröffentlicht (2026-12-30): `2.0.0-alpha.5` auf crates.io und npm, `v0.1.0-alpha.5` für Go und der Befehl als fertiges Programm; die App bleibt bei `0.4.0`.
   Neu sind die schnellen Streams mit großer `queue` über TCP und Relays. Knoten der vierten Alpha und neue verstehen sich. SPEC 0.214.
+- Neue Verbindungen nachgemessen (VA1, VA2, 2026-12-31): Bei 20 ms hin und zurück kommt die erste Antwort nach rund 65 ms, beim allerersten Kontakt nach rund 150 ms, über TCP
+  und QUIC fast gleich. In Rust war der erste Kontakt über QUIC 50 ms langsamer, weil es zweimal unnötig wartete; das ist behoben. Am Protokoll ändert sich nichts. SPEC 0.214.

@@ -8418,3 +8418,34 @@ der Knoten prüft jeden für sich.
 
 Tests: `js/src/renamed.test.ts`, `go/renamed_test.go`, `rust/tests/renamed.rs` mit `vectors/schema.json` (`describes`, `services`, `renamed`),
 `cli/src/types/tests.rs`, `cli/tests/cli.rs`, `interop/types.ts`, `ui/scripts/acceptance.ts`.
+
+### VA1, VA2 Wie lange eine neue Verbindung dauert (erledigt, 2026-12-31, weiter Entwurf 0.214)
+
+**VA1 Umläufe:** Beim Wiederverbinden sind es drei bis zur ersten Antwort: Transport, Handshake, Aufruf. Beim ersten Kontakt sind es sieben in
+`pq` (dazu zwei für `static-ek-r`, je einer für Token und Manifest) und fünf in `classic`, über TCP und QUIC gleich. In der Anleitung `quic`
+standen noch 105 bis 110 ms von SPEC 0.169: Darin war das Schließen, und das Manifest wurde bei jeder Verbindung geholt (weg seit 0.184, VM23).
+
+**Neu gemessen** (`node interop/load-docker.ts net --what again,first`; 20 ms hin und zurück, Profil `pq`, Hälfte der Werte, TCP / QUIC):
+
+| Verlust je Richtung | wieder, Rust | wieder, Go | erster Kontakt, Rust | erster Kontakt, Go |
+|---|---|---|---|---|
+| 0 % | 64 / 65 ms | 65 / 66 ms | 148 / 154 ms | 150 / 155 ms |
+| 1 % | 63 / 65 ms | 66 / 68 ms | 150 / 156 ms | 153 / 159 ms |
+| 5 % | 66 / 91 ms | 78 / 73 ms | 203 / 196 ms | 202 / 202 ms |
+
+`again` misst bis zur Antwort, ohne das Schließen; `first` nimmt jedes Mal einen neuen Knoten, der seit 200 ms läuft. Bei 5 % schwanken die Werte
+von Lauf zu Lauf.
+
+**VA2 Rust brauchte beim ersten Kontakt über QUIC 203 statt 154 ms** (behoben, nur Rust). Zwei Ursachen:
+1. Die Verbindung, die `static-ek-r` holt, wurde zu Ende geschlossen, bevor die zweite begann. Über QUIC wartet das, bis die Gegenseite das Ende
+   bestätigt, also einen Umlauf und mehr. Jetzt läuft es im Hintergrund, höchstens so lange wie ein Handshake; so macht es auch Go. Zu verlieren
+   ist dabei nichts: Die Gegenseite hat ihr HELLO schon geschickt. Test: `fetch_does_not_wait_for_its_end` in `rust/tests/pq.rs`.
+2. aws-lc sammelt vor seiner ersten Zufallszahl eigene Zufallswerte, einmal je Prozess (hier 28 ms). Wer über QUIC lauscht, tut das beim Start
+   für sein Zertifikat; wer nur wählt, tat es mitten in der ersten Verbindung. Jetzt beginnt es beim Start des Knotens im Hintergrund. Die Quelle der
+   Zufallswerte bleibt dieselbe. Einen Test mit Zeitgrenze gibt es dafür nicht, er wäre auf einem vollen Rechner falsch rot; belegt ist es durch die Messung.
+
+**Nicht gemacht:** Mit einem Umlauf weniger ginge der erste Aufruf schon mit dem Handshake hinaus, und wer ihn aufzeichnet, könnte ihn noch einmal
+senden (0-RTT bleibt aus). Den Schlüssel (1184 Byte) in Einladungen oder DHT-Einträge zu legen, spart nur beim ersten Kontakt etwas; sein Hash
+steckt schon in der Peer-ID.
+
+**Mit alten Knoten:** Am Protokoll ändert sich nichts, alle verstehen sich.

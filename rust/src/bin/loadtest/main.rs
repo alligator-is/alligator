@@ -11,6 +11,8 @@
 //!       - `data`  items of 60 KiB from `data`
 //!       - `steady` 200 calls per second, whether or not the earlier ones are answered
 //!       - `dial`  connect, first answer and close, one after the other
+//!       - `again` the same, but only until the answer: how long one waits for a peer one knows
+//!       - `first` once until the answer, as a node the peer has never seen; <seconds> does not count
 //!
 //!       The answer is {"perSecond", "p50", "p99"} with the times in ms, for `data`
 //!       {"mbPerSecond"}.
@@ -32,6 +34,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// An item has to fit into one message (at most 65 519 bytes, SPEC 5).
+/// After its start a node still prepares things in the background; `first` is about one that runs.
+const SETTLED: Duration = Duration::from_millis(200);
 const BLOCK: usize = 61_440;
 const AT_ONCE: usize = 64;
 
@@ -224,8 +228,13 @@ async fn run(path: &Path, peer: &str, ma: &str, what: &str, time: Duration) -> R
     let peer = parse_peer_id_text(peer).map_err(|e| e.to_string())?;
     let ma = parse_multiaddr(ma).map_err(|e| e.to_string())?;
     let n = Arc::new(run_node(path, RunOptions::default()).await?);
+    if what == "first" {
+        tokio::time::sleep(SETTLED).await;
+    }
+    let begin = Instant::now();
     let c = dial_retry(&n, &peer, &ma).await?;
     echo(&c).await?; // the peer fetches the token, both sides know the methods
+    let first = begin.elapsed();
     let call = {
         let c = c.clone();
         move || {
@@ -258,6 +267,21 @@ async fn run(path: &Path, peer: &str, ma: &str, what: &str, time: Duration) -> R
             };
             measure(time, 1, dial).await?;
         }
+        "again" => {
+            close_rpc_gracefully(&c, Duration::from_secs(2)).await;
+            let (start, mut all) = (Instant::now(), Vec::new());
+            while start.elapsed() < time {
+                let from = Instant::now();
+                let c = node_dial(&n, &peer, std::slice::from_ref(&ma))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                echo(&c).await?;
+                all.push(from.elapsed());
+                close_rpc_gracefully(&c, Duration::from_secs(2)).await;
+            }
+            report(all, start.elapsed());
+        }
+        "first" => report(vec![first], first),
         _ => return Err(format!("unknown measurement {what}")),
     }
     stop_node(&n).await; // over QUIC nobody else tells the other side (PLANUNG ND1)
@@ -280,7 +304,7 @@ async fn main() {
         }
         _ => {
             eprintln!(
-                "usage: loadtest serve <node.json> | run <node.json> <peer> <multiaddr> one|many|data|steady|dial <seconds> | hold <profile> <appKey> <peer> <multiaddr> <n> | nodes <dir>"
+                "usage: loadtest serve <node.json> | run <node.json> <peer> <multiaddr> one|many|data|steady|dial|again|first <seconds> | hold <profile> <appKey> <peer> <multiaddr> <n> | nodes <dir>"
             );
             std::process::exit(2);
         }

@@ -1067,7 +1067,8 @@ export const en = {
 					{ title: "Time to answer at 200 calls per second", text: "Milliseconds as above. Every call starts at its time, even while earlier ones wait for their answer.", unit: " ms" },
 					{ title: "64 calls at once", text: "Milliseconds as above, over one connection. Without a delay, on one computer, the work of the node is what counts: there Rust manages 129,000 calls per second over TCP and 30,000 over QUIC, Go 96,000 and 31,000.", unit: " ms" },
 					{ title: "Throughput", text: "This much data goes through a stream per second, in pieces of 60 KiB.", unit: " MB/s" },
-					{ title: "New connection with one call", text: "Milliseconds; half of them were this fast. The whole handshake is in it (profile `pq`).", unit: " ms" },
+					{ title: "New connection until the first answer", text: "Milliseconds; half of them were this fast. The two nodes know each other already. Without loss that is three times there and back: for the connection, for the handshake (profile `pq`) and for the call.", unit: " ms" },
+					{ title: "The very first contact", text: "Milliseconds as above, but between nodes that have never met. They fetch the key, the token and the list of methods once; without loss that is seven times there and back.", unit: " ms" },
 				],
 				steps: [
 					{ title: "Add the second address", text: "Stop the node, extend `listen` in `node.json` and start it again. `/udp/4100/quic-v1` means QUIC on UDP port 4100. The number may be the same as for TCP. Leave the TCP address in place, for those who cannot do QUIC or are in a network that blocks UDP. A service in Rust or Go that you create with `alligator new service` has both addresses from the start." },

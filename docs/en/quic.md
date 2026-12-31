@@ -69,18 +69,31 @@ This much data goes through a stream per second, in pieces of 60 KiB.
 | Packets lost: 5 %, Rust | 0.26 MB/s | 4.66 MB/s |
 | Packets lost: 5 %, Go | 0.28 MB/s | 0.46 MB/s |
 
-### New connection with one call
+### New connection until the first answer
 
-Milliseconds; half of them were this fast. The whole handshake is in it (profile `pq`).
+Milliseconds; half of them were this fast. The two nodes know each other already. Without loss that is three times there and back: for the connection, for the handshake (profile `pq`) and for the call.
 
 | | TCP | QUIC |
 |---|---:|---:|
-| Packets lost: 0 %, Rust | 105 ms | 108 ms |
-| Packets lost: 0 %, Go | 108 ms | 110 ms |
-| Packets lost: 1 %, Rust | 106 ms | 107 ms |
-| Packets lost: 1 %, Go | 107 ms | 110 ms |
-| Packets lost: 5 %, Rust | 137 ms | 132 ms |
-| Packets lost: 5 %, Go | 167 ms | 136 ms |
+| Packets lost: 0 %, Rust | 64 ms | 65 ms |
+| Packets lost: 0 %, Go | 65 ms | 66 ms |
+| Packets lost: 1 %, Rust | 63 ms | 65 ms |
+| Packets lost: 1 %, Go | 66 ms | 68 ms |
+| Packets lost: 5 %, Rust | 66 ms | 91 ms |
+| Packets lost: 5 %, Go | 78 ms | 73 ms |
+
+### The very first contact
+
+Milliseconds as above, but between nodes that have never met. They fetch the key, the token and the list of methods once; without loss that is seven times there and back.
+
+| | TCP | QUIC |
+|---|---:|---:|
+| Packets lost: 0 %, Rust | 148 ms | 154 ms |
+| Packets lost: 0 %, Go | 150 ms | 155 ms |
+| Packets lost: 1 %, Rust | 150 ms | 156 ms |
+| Packets lost: 1 %, Go | 153 ms | 159 ms |
+| Packets lost: 5 %, Rust | 203 ms | 196 ms |
+| Packets lost: 5 %, Go | 202 ms | 202 ms |
 
 ## Who talks to whom
 

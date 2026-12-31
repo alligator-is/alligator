@@ -1086,7 +1086,8 @@ export const it: Dict = {
 					{ title: "Tempo di risposta con 200 chiamate al secondo", text: "Millisecondi come sopra. Ogni chiamata parte al suo momento, anche se le precedenti aspettano ancora la risposta.", unit: " ms" },
 					{ title: "64 chiamate insieme", text: "Millisecondi come sopra, su una connessione. Senza ritardo, sullo stesso computer, conta il lavoro del nodo: lì Rust gestisce 129 000 chiamate al secondo via TCP e 30 000 via QUIC, Go 96 000 e 31 000.", unit: " ms" },
 					{ title: "Velocità dei dati", text: "Quanti dati passano in uno stream al secondo, in pezzi da 60 KiB.", unit: " MB/s" },
-					{ title: "Nuova connessione con una chiamata", text: "Millisecondi; metà è stata così veloce. Comprende l’intero handshake (profilo `pq`).", unit: " ms" },
+					{ title: "Nuova connessione fino alla prima risposta", text: "Millisecondi; metà è stata così veloce. I due nodi si conoscono già. Senza perdite sono tre andate e ritorni: per la connessione, per l’handshake (profilo `pq`) e per la chiamata.", unit: " ms" },
+					{ title: "Il primissimo contatto", text: "Millisecondi come sopra, ma tra nodi che non si sono mai incontrati. Prendono una sola volta la chiave, il token e l’elenco dei metodi; senza perdite sono sette andate e ritorni.", unit: " ms" },
 				],
 				steps: [
 					{ title: "Aggiungere il secondo indirizzo", text: "Ferma il nodo, completa `listen` in `node.json` e riavvialo. `/udp/4100/quic-v1` significa QUIC sulla porta UDP 4100. Il numero può essere lo stesso di TCP. Lascia l’indirizzo TCP, per chi non sa usare QUIC o si trova in una rete che blocca UDP. Un servizio in Rust o Go creato con `alligator new service` ha entrambi gli indirizzi fin dall’inizio." },

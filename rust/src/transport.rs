@@ -641,7 +641,13 @@ where
             Ok(conn)
         }
         Err(e) => {
-            conn.stream.shutdown().await.ok();
+            // The peer has sent its HELLO, so nothing is on its way to it any more. The next attempt
+            // does not wait for this end: over QUIC the peer confirms it, a round trip and more (VA2).
+            let mut stream = conn.stream;
+            tokio::spawn(async move {
+                let end = stream.shutdown();
+                tokio::time::timeout(HANDSHAKE_TIMEOUT, end).await.ok();
+            });
             Err(e)
         }
     }

@@ -11,6 +11,8 @@
 //	    data   items of 60 KiB from data
 //	    steady 200 calls per second, whether or not the earlier ones are answered
 //	    dial   connect, first answer and close, one after the other
+//	    again  the same, but only until the answer: how long one waits for a peer one knows
+//	    first  once until the answer, as a node the peer has never seen; <seconds> does not count
 //	    The answer is {"perSecond", "p50", "p99"} with the times in ms, for data {"mbPerSecond"}.
 //	loadtest nodes <dir>
 //	    runs the node of each <dir>/<n>/node.json, prints {"peers"}; then see nodes.go
@@ -40,6 +42,8 @@ import (
 const (
 	block  = 61_440 // an item has to fit into one message (at most 65 519 bytes, SPEC 5)
 	atOnce = 64
+	// after its start a node still prepares things in the background; first is about one that runs
+	settled = 200 * time.Millisecond
 )
 
 func main() {
@@ -59,7 +63,7 @@ func main() {
 	case len(a) == 6 && a[0] == "http-run":
 		err = httpRun(a[1], a[2], a[3], a[4], seconds(a[5]))
 	default:
-		fmt.Fprintln(os.Stderr, "usage: loadtest serve <node.json> | run <node.json> <peer> <multiaddr> one|many|data|steady|dial <seconds> | nodes <dir> | cert <cert> <key> | http-serve <cert> <key> | http-run <cert> <port> 1|2 <what> <seconds>")
+		fmt.Fprintln(os.Stderr, "usage: loadtest serve <node.json> | run <node.json> <peer> <multiaddr> one|many|data|steady|dial|again|first <seconds> | nodes <dir> | cert <cert> <key> | http-serve <cert> <key> | http-run <cert> <port> 1|2 <what> <seconds>")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -217,6 +221,10 @@ func run(path, peerText, maText, what string, d time.Duration) error {
 		return err
 	}
 	defer alligator.CloseNode(n)
+	if what == "first" {
+		time.Sleep(settled)
+	}
+	begin := clock()
 	c, err := dialRetry(ctx, n, peer, ma)
 	if err != nil {
 		return err
@@ -229,7 +237,11 @@ func run(path, peerText, maText, what string, d time.Duration) error {
 	if err := echo(); err != nil { // the peer fetches the token, both sides know the methods
 		return err
 	}
+	first := clock() - begin
 	switch what {
+	case "first":
+		report([]time.Duration{first}, first)
+		return nil
 	case "one":
 		return measure(d, 1, echo)
 	case "many":
@@ -260,6 +272,23 @@ func run(path, peerText, maText, what string, d time.Duration) error {
 			alligator.CloseRPCGracefully(c, 2*time.Second)
 			return err
 		})
+	case "again":
+		alligator.CloseRPCGracefully(c, 2*time.Second)
+		var all []time.Duration
+		start := clock()
+		for from := start; from-start < d; from = clock() {
+			c, err := alligator.NodeDial(ctx, n, peer, [][]byte{ma})
+			if err != nil {
+				return err
+			}
+			if _, err = alligator.InvokeName(ctx, c, "echo", arg); err != nil {
+				return err
+			}
+			all = append(all, clock()-from)
+			alligator.CloseRPCGracefully(c, 2*time.Second)
+		}
+		report(all, clock()-start)
+		return nil
 	}
 	return fmt.Errorf("unknown measurement %s", what)
 }
