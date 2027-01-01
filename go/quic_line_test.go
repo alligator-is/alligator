@@ -57,19 +57,21 @@ func TestStuckAgainAndAgain(t *testing.T) {
 // Each of it alone also happens where the way is free.
 func TestWhenTheWayIsFull(t *testing.T) {
 	now := time.Now()
-	l := []lineCount{{at: now.Add(-500 * time.Millisecond)}}
 	fast, half := uint64(90_000), uint64(40_000) // of 100 000
 	for _, x := range []struct {
-		late        time.Duration
+		late, last  time.Duration // how much longer it takes, and when the last item went out
 		fast, lost  uint64
 		stuck, slow bool
 	}{
-		{60 * time.Millisecond, fast, 0, true, true},
-		{60 * time.Millisecond, fast, 9000, false, true},
-		{60 * time.Millisecond, fast, 0, false, false},   // a longer way
-		{40 * time.Millisecond, fast, 9000, true, false}, // over radio
-		{60 * time.Millisecond, half, 9000, true, false}, // beside an upload
+		{60 * time.Millisecond, 0, fast, 0, true, true},
+		{60 * time.Millisecond, 0, fast, 9000, false, true},
+		{60 * time.Millisecond, 0, fast, 0, false, false},                         // a longer way
+		{40 * time.Millisecond, 0, fast, 9000, true, false},                       // over radio
+		{60 * time.Millisecond, 0, half, 9000, true, false},                       // beside an upload
+		{60 * time.Millisecond, 300 * time.Millisecond, fast, 9000, false, false}, // nothing is sent any more
+		{60 * time.Millisecond, 300 * time.Millisecond, fast, 0, true, true},      // it is, but the way takes none
 	} {
+		l := []lineCount{{at: now.Add(-500 * time.Millisecond)}, {at: now.Add(-x.last), sent: 100_000}}
 		if fullWay(l, lineCount{now, 100_000, x.fast, x.lost, 9}, x.late, x.stuck) != x.slow {
 			t.Errorf("%+v", x)
 		}

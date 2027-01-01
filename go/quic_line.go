@@ -94,6 +94,12 @@ func staysStuck(l []time.Time, now time.Time) bool {
 	return false
 }
 
+// stillSends: did an item go out just now? What gets lost of the last ones is noticed only after them and would count until
+// the next one goes, so a program that sends nothing as long as the way is slow would never send again.
+func stillSends(l []lineCount, now time.Time) bool {
+	return len(l) > 0 && now.Sub(l[len(l)-1].at) < rateOver
+}
+
 // slowDatagrams is what StreamLine says of a call whose items go in datagrams, if the oldest has waited here for so
 // long. c.mu is locked.
 func slowDatagrams(c *RPCConn, e *callEntry, now time.Time, waits time.Duration) bool {
@@ -105,5 +111,5 @@ func slowDatagrams(c *RPCConn, e *callEntry, now time.Time, waits time.Duration)
 }
 
 func fullWay(l []lineCount, x lineCount, late time.Duration, stuck bool) bool {
-	return late > datagramLate && mostlyFast(l, x) && (stuck || losesMany(l, x))
+	return late > datagramLate && mostlyFast(l, x) && (stuck || stillSends(l, x.at) && losesMany(l, x))
 }

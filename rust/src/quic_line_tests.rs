@@ -32,12 +32,15 @@ fn stuck_again_and_again() {
 fn when_the_way_is_full() {
     let now = Instant::now();
     let (most, less) = (90_000, 40_000); // of 100 000
-    for (late, fast, lost, stuck, slow) in [
-        (60, most, 0, true, true),
-        (60, most, 9000, false, true),
-        (60, most, 0, false, false),   // a longer way
-        (40, most, 9000, true, false), // over radio
-        (60, less, 9000, true, false), // beside an upload
+    // how much longer it takes, and when the last item went out
+    for (late, last, fast, lost, stuck, slow) in [
+        (60, 0, most, 0, true, true),
+        (60, 0, most, 9000, false, true),
+        (60, 0, most, 0, false, false),      // a longer way
+        (40, 0, most, 9000, true, false),    // over radio
+        (60, 0, less, 9000, true, false),    // beside an upload
+        (60, 300, most, 9000, false, false), // nothing is sent any more
+        (60, 300, most, 0, true, true),      // it is, but the way takes none
     ] {
         let counted = Counted {
             sent: 100_000,
@@ -48,9 +51,14 @@ fn when_the_way_is_full() {
         let l = Line {
             now: counted,
             before: VecDeque::from([(now - ms(500), Counted::default())]),
+            fast_at: Some(now - ms(last)),
             late: ms(late),
         };
-        assert_eq!(full_way(&l, now, stuck), slow, "{late} {counted:?} {stuck}");
+        assert_eq!(
+            full_way(&l, now, stuck),
+            slow,
+            "{late} {last} {counted:?} {stuck}"
+        );
     }
 }
 

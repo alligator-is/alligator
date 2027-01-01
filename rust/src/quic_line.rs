@@ -50,6 +50,8 @@ pub(crate) struct Line {
     now: Counted,
     /// and in the last moments; the first is older, if there is one
     before: VecDeque<(Instant, Counted)>,
+    /// when the last datagram went out
+    fast_at: Option<Instant>,
     late: Duration,
 }
 
@@ -71,6 +73,7 @@ impl Subscriber for LineEvents {
     fn on_frame_sent(&mut self, l: &mut Line, _: &ConnectionMeta, e: &FrameSent) {
         if let Frame::Datagram { len, .. } = e.frame {
             l.now.fast += u64::from(len);
+            l.fast_at = Some(Instant::now());
         }
     }
 
@@ -158,7 +161,12 @@ pub(crate) fn slow_datagrams(s: &QuicStreams, now: Instant, waits: Duration, stu
 }
 
 fn full_way(l: &Line, now: Instant, stuck: bool) -> bool {
-    let counts = |x| mostly_fast(x) && (stuck || loses_many(x));
+    // What gets lost of the last ones is noticed only after them and would count until the next one goes, so a program
+    // that sends nothing as long as the way is slow would never send again.
+    let still_sends = l
+        .fast_at
+        .is_some_and(|at| now.duration_since(at) < RATE_OVER);
+    let counts = |x| mostly_fast(x) && (stuck || still_sends && loses_many(x));
     l.late > LATE && last_moments(&l.before, now, l.now).is_some_and(counts)
 }
 

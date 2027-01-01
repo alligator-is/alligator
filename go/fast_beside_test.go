@@ -2,6 +2,7 @@ package alligator
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"net"
 	"slices"
@@ -216,6 +217,49 @@ func TestDatagramsWithAShortQueue(t *testing.T) {
 			}
 			if x.burst > x.queue && l.Dropped == 0 {
 				t.Error("none dropped")
+			}
+		})
+	}
+}
+
+// A program may send nothing at all as long as the way is slow. Then it hears nothing new about the way, and has to go on
+// soon all the same.
+func TestDatagramsGoOnAfterAPause(t *testing.T) {
+	for i := range 4 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			take := func(_ context.Context, _ Request, in iter.Seq2[any, error], _ func(any) error) (any, error) {
+				for range in {
+				}
+				return nil, nil
+			}
+			n := quicTestNode(t, mustService(t, []ServiceMethod{{Name: "flow", ID: 50, Kind: KindInput, Describe: queued(1), Stream: take}}), RPCConfig{})
+			c := quicOver(t, n, slowLine(t, n.quic.Addr, 36_000))
+			up, err := OpenStreamName(quicContext(t), c, "flow", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "no $fast", knowsFast(c, 50))
+			var pauses []time.Duration
+			start := time.Now()
+			for last, slow := start, false; time.Since(start) < 6*time.Second; time.Sleep(10 * time.Millisecond) {
+				before := slow
+				if slow = StreamLine(up).Slow; slow {
+					if !before {
+						pauses = append(pauses, 0)
+					}
+					pauses[len(pauses)-1] = time.Since(last)
+					continue
+				}
+				last = time.Now()
+				if err := StreamSend(quicContext(t), up, make([]byte, 1000)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			slices.Sort(pauses)
+			// it takes 300 ms; what got lost counts for a second, and without a next item for ever
+			if len(pauses) == 0 || pauses[len(pauses)/2] > 600*time.Millisecond {
+				t.Errorf("%v", pauses)
 			}
 		})
 	}

@@ -2363,7 +2363,8 @@ dort nur über `Drop`.
   wartet beim Sender über 30 ms. Oder die Pakete brauchen nach der Messung von QUIC im Mittel über 50 ms länger als im besten Fall, mindestens
   die Hälfte der gesendeten Bytes sind Datagramme, und ein Teil kommt nicht durch: In der letzten Sekunde gingen über 5 % der Bytes und
   mindestens drei Pakete verloren, oder beim Sender verfällt wiederholt ein Item, an dessen Platz schon 5 ms etwas gewartet hat. Jedes davon
-  allein kommt auch auf einem freien Weg vor.
+  allein kommt auch auf einem freien Weg vor. Ging in den letzten 300 ms kein Datagramm hinaus, zählt das Verlorene nicht: Sonst bliebe die
+  Meldung stehen, wenn die Anwendung deswegen gar nichts mehr sendet, und sie finge nie wieder an.
   Ein Handler nimmt `call.stream` (Go `Request.Stream`), in Rust `output_pace` und `output_line`.
 - Die untere Ebene (Aufruf über die ID, Stream öffnen, einzelnes Item senden oder lesen)
   bleibt für Werkzeuge und Tests zugänglich.

@@ -203,3 +203,51 @@ async fn time_slow(
     }
     (slow, all, stream_line(&up))
 }
+
+/// A program may send nothing at all as long as the way is slow. Then it hears nothing new about the way, and has to go
+/// on soon all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn datagrams_go_on_after_a_pause() {
+    let runs = [(); 4].map(|()| tokio::spawn(pauses()));
+    for r in runs {
+        let mut pauses = r.await.unwrap();
+        pauses.sort();
+        // it takes 300 ms; what got lost counts for a second, and without a next item for ever
+        let middle = pauses.get(pauses.len() / 2);
+        let right = middle.is_some_and(|x| *x < Duration::from_millis(600));
+        assert!(right, "{pauses:?}");
+    }
+}
+
+/// How long such a program pauses each time.
+async fn pauses() -> Vec<Duration> {
+    let take = |_: Call, input: Input, _: Output| async move {
+        while input_next(&input).await?.is_some() {}
+        Ok(Value::Null)
+    };
+    let fast = json!({"delivery": "fast", "queue": 1});
+    let methods = vec![method("flow", 50, fast, stream_handler(KIND_INPUT, take))];
+    let svc = create_service(methods).unwrap();
+    let (c, s, _open) = pair_through(Way::Quic, &svc, |addr| slow_line(addr, 36_000.0)).await;
+    let (c, _s) = (serve(c, None), serve(s, Some(svc)));
+    let up = open_stream_name(&c, "flow", vec![]).await.unwrap();
+    until("no $fast", || peer_takes_fast(&c, 50)).await;
+    let mut every = tokio::time::interval(Duration::from_millis(10));
+    let start = Instant::now();
+    let (mut pauses, mut last, mut slow) = (vec![], start, false);
+    while start.elapsed() < Duration::from_secs(6) {
+        every.tick().await;
+        let before = std::mem::replace(&mut slow, stream_line(&up).slow);
+        if slow {
+            if before {
+                pauses.pop();
+            }
+            pauses.push(last.elapsed());
+            continue;
+        }
+        last = Instant::now();
+        let item = Value::Bytes(vec![0; 1000]);
+        stream_send(&up, item).await.unwrap();
+    }
+    pauses
+}
