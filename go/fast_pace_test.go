@@ -302,6 +302,39 @@ func TestPaceSlowEnds(t *testing.T) {
 }
 
 // Only what may still be the best is kept.
+// The library confirms 8 items at a time, another one may confirm more with one CREDIT.
+func TestPaceOneCreditForAllWhileLooking(t *testing.T) {
+	start := time.Now()
+	p, now := newPace(50*time.Millisecond), start
+	send := func() {
+		for len(p.sent) < 64 && mayPace(p, now) {
+			pacedOut(p, now, paceSize, 0, true)
+		}
+	}
+	for range 40 {
+		send()
+		now = now.Add(10 * time.Millisecond)
+		paceCredit(p, now, paceStep)
+	}
+	for p.look == nil || !p.look.forced || p.look.before <= 0 || len(p.sent) < p.look.before+16 {
+		if now.Sub(start) > 30*time.Second {
+			t.Fatal("no look")
+		}
+		send()
+		now = now.Add(5 * time.Millisecond)
+		if len(p.sent) >= paceStep && now.Sub(p.sent[paceStep-1].at) >= 300*time.Millisecond {
+			paceCredit(p, now, paceStep)
+		}
+	}
+	paceCredit(p, now, len(p.sent))
+	if p.look.before != 0 || !mayPace(p, now) {
+		t.Errorf("%d before the look", p.look.before)
+	}
+	if send(); len(p.sent) < paceStep { // the next CREDIT can come
+		t.Errorf("%d under way", len(p.sent))
+	}
+}
+
 func TestPaceKeepsLittle(t *testing.T) {
 	start := time.Now()
 	p := newPace(50 * time.Millisecond)

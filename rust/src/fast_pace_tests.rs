@@ -280,6 +280,42 @@ fn slow_ends_without_items() {
     );
 }
 
+/// The library confirms 8 items at a time, another one may confirm more with one CREDIT.
+#[test]
+fn one_credit_for_all_while_the_sender_looks() {
+    let start = Instant::now();
+    let ms = Duration::from_millis;
+    let (mut p, mut now) = (new_pace(ms(50), start), start);
+    let send = |p: &mut Pace, now| {
+        while p.sent.len() < 64 && may_pace(p, now) {
+            paced(p, now, SIZE, 0, true);
+        }
+    };
+    for _ in 0..40 {
+        send(&mut p, now);
+        now += ms(10);
+        pace_credit(&mut p, now, STEP);
+    }
+    let looks = |p: &Pace| {
+        let l = p.look.as_ref().filter(|l| l.forced && l.before > 0);
+        l.is_some_and(|l| p.sent.len() >= l.before + 16)
+    };
+    while !looks(&p) {
+        assert!(now - start < ms(30_000), "no look");
+        send(&mut p, now);
+        now += ms(5);
+        if p.sent.len() >= 8 && now - p.sent[7].at >= ms(300) {
+            pace_credit(&mut p, now, STEP);
+        }
+    }
+    let all = p.sent.len() as u64;
+    pace_credit(&mut p, now, all);
+    assert_eq!(p.look.as_ref().map(|l| l.before), Some(0));
+    assert!(may_pace(&p, now));
+    send(&mut p, now);
+    assert!(p.sent.len() >= 8, "{} under way", p.sent.len()); // the next CREDIT can come
+}
+
 #[test]
 fn only_what_may_still_be_the_best_is_kept() {
     let t = Instant::now();

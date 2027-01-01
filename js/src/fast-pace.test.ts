@@ -171,6 +171,31 @@ test("an application that stops is not told for ever that the way is slow", () =
 	assert.deepEqual([isSlow(p, 1065), isSlow(p, 1066), isSlow(p, 9000)], [false, true, true]); // those do not arrive
 });
 
+/** The library confirms 8 items at a time, another one may confirm more with one CREDIT. */
+test("one CREDIT for all items while the sender looks", () => {
+	const p = newPace(50);
+	let t = 0;
+	const send = (): void => {
+		while (p.sent.length < 64 && mayPace(p, t)) pacedOut(p, t, SIZE, 0, true);
+	};
+	for (let i = 0; i < 40; i++) {
+		send();
+		t += 10;
+		paceCredit(p, t, 8);
+	}
+	while (!(p.look?.forced && p.look.before > 0 && p.sent.length >= p.look.before + 16)) {
+		assert.ok(t < 30_000, "no look");
+		send();
+		t += 5;
+		if (p.sent.length >= 8 && t - p.sent[7]!.at >= 300) paceCredit(p, t, 8);
+	}
+	paceCredit(p, t, p.sent.length);
+	assert.equal(p.look.before, 0);
+	assert.ok(mayPace(p, t));
+	send();
+	assert.ok(p.sent.length >= 8, `${p.sent.length} under way`); // the next CREDIT can come
+});
+
 test("only what may still be the best is kept", () => {
 	const p = newPace(50);
 	for (let i = 0; i < 80_000; i++) {

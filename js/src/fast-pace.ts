@@ -224,8 +224,8 @@ function look(p: Pace, now: number, n: number, bytes: number, many: boolean): vo
 	}
 	const l = p.look;
 	if (l && l.before > 0) {
-		l.before -= n;
-		if (l.before <= 0) l.goneAt = now;
+		l.before = Math.max(l.before - n, 0); // one CREDIT may confirm more than that
+		if (l.before === 0) l.goneAt = now;
 		return;
 	}
 	const first = l?.trip === undefined;

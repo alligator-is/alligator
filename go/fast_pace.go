@@ -350,7 +350,7 @@ func lookAtWay(p *pace, now time.Time, n, bytes int, many bool) {
 	}
 	l := p.look
 	if l != nil && l.before > 0 {
-		if l.before -= n; l.before <= 0 {
+		if l.before = max(l.before-n, 0); l.before == 0 { // one CREDIT may confirm more than that
 			l.goneAt = now
 		}
 		return
