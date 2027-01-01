@@ -235,7 +235,11 @@ pub(crate) fn send_fast(s: &Stream, value: Value, b: Vec<u8>) -> Result<(), Call
             frame: b,
             since: Instant::now(),
         };
-        d.own.dropped += keep(&mut d.own.items, item, queue, waiting);
+        let gone = keep(&mut d.own.items, item, queue, waiting);
+        d.own.dropped += gone;
+        if let Some(p) = d.own.pace.as_mut().filter(|_| gone > 0) {
+            p.dropped_at = Some(Instant::now());
+        }
     }
     if std::mem::replace(&mut d.own.flushing, true) {
         return Ok(());

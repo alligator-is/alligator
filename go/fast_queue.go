@@ -150,6 +150,9 @@ func keepOwn(c *RPCConn, e *callEntry, item fastItem) {
 	for len(e.own) > 0 && (len(e.own) >= fastQueue(c, e) || c.fast.bytes+len(item.frame) > maxFastBytes) {
 		takeOwn(c, e)
 		e.dropped++
+		if e.pace != nil {
+			e.pace.droppedAt = time.Now()
+		}
 	}
 	item.since = time.Now()
 	e.own = append(e.own, item)

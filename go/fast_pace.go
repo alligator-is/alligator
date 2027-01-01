@@ -49,7 +49,7 @@ const (
 // LineState is what a sender knows about the way of a fast stream (StreamLine).
 type LineState struct {
 	// Slow: the way takes less than is sent. Items take longer than at best, and here one has waited for half of ahead,
-	// too. A program that can send less does it now, before items are dropped.
+	// too, or one was dropped in the last 300 ms. A program that can send less does it now.
 	Slow bool
 	// Waiting own items here, their bytes, and for how long the oldest does.
 	Waiting      int
@@ -142,6 +142,7 @@ type pace struct {
 	lastTrip   time.Duration
 	lastTripAt time.Time
 	lately     []through
+	droppedAt  time.Time     // when an item was last dropped here, because more than "queue" waited
 	slowSince  time.Time     // since when each CREDIT was late; zero: the last was not
 	fullAt     time.Time     // when the last one came late on a way that is full
 	grewAt     time.Time     // when the rate last grew
@@ -180,9 +181,10 @@ func looks(p *pace) bool { return p.holds || p.look != nil && p.look.forced }
 
 // tellsSlow is what StreamLine says of it, if the oldest item here has waited for so long. Nothing during such a look, and
 // nothing as long as all goes out at once: where the trip varies, most take longer than the quickest, and the way is free. An
-// application that then sent less would do so for no reason.
+// application that then sent less would do so for no reason. With a short "queue" none gets old here, they are dropped
+// before.
 func tellsSlow(p *pace, now time.Time, waits time.Duration) bool {
-	return waits >= p.ahead/2 && !looks(p) && isSlow(p, now)
+	return (waits >= p.ahead/2 || now.Sub(p.droppedAt) < rateOver) && !looks(p) && isSlow(p, now)
 }
 
 // latest: a CREDIT that takes even longer than this: so much waits on the way that nothing more goes out.

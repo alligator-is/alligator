@@ -2,6 +2,7 @@
 //! js/src/fast-pace.test.ts.
 
 use super::*;
+use crate::callstate::STREAM_WINDOW;
 
 const SIZE: usize = 1000;
 const QUEUE: usize = 128;
@@ -25,7 +26,8 @@ fn run_over(
     let at = |t: u64| start + Duration::from_millis(t);
     let mut p = ahead.map(|x| new_pace(Duration::from_millis(x), start));
     let (mut waiting, mut way) = (VecDeque::new(), VecDeque::new()); // `waiting`: since when
-    let (mut out, mut room, mut slow) = (queue as u64, 0.0, vec![]);
+    let window = STREAM_WINDOW.max(queue as u64);
+    let (mut out, mut room, mut slow) = (window, 0.0, vec![]);
     let mut credits: VecDeque<u64> = VecDeque::new();
     let mut arrived = vec![];
     for t in 0..ms {
@@ -44,12 +46,17 @@ fn run_over(
         for i in 0..=offered {
             if i > 0 {
                 waiting.push_back(t);
-                waiting.drain(..waiting.len().saturating_sub(queue));
+            }
+            if waiting.len() > queue {
+                waiting.pop_front();
+                if let Some(p) = &mut p {
+                    p.dropped_at = Some(at(t));
+                }
             }
             while !waiting.is_empty() && out > 0 && p.as_ref().is_none_or(|p| may_pace(p, at(t))) {
                 waiting.pop_front();
                 if let Some(p) = &mut p {
-                    paced(p, at(t), SIZE, queue as u64 - out, !waiting.is_empty());
+                    paced(p, at(t), SIZE, window - out, !waiting.is_empty());
                 }
                 out -= 1;
                 way.push_back(t);
@@ -157,10 +164,29 @@ fn a_way_that_becomes_longer() {
 #[test]
 fn a_free_way_whose_trip_varies_is_not_slow() {
     for (ahead, by) in [(20, 20), (50, 30)] {
-        let one_way = |t| 20 + t * 7 % by;
-        let (_, slow) = run_over(10_000, (QUEUE, 0), Some(ahead), |_| 10_000_000.0, one_way);
-        let late = slow_from(&slow, 1000);
-        assert_eq!(late, 0, "{ahead} ms ahead, up to {by} ms longer");
+        for of in [(QUEUE, 0), (1, 1)] {
+            let one_way = |t| 20 + t * 7 % by;
+            let (_, slow) = run_over(10_000, of, Some(ahead), |_| 10_000_000.0, one_way);
+            let late = slow_from(&slow, 1000);
+            assert_eq!(late, 0, "{ahead} ms ahead, up to {by} ms longer, {of:?}");
+        }
+    }
+}
+
+/// With a short queue the oldest is dropped before it gets old here.
+#[test]
+fn a_slow_way_is_said_with_a_short_queue_too() {
+    for queue in [1, 4] {
+        for part in [0.3, 0.9] {
+            let slowly = part * (SIZE * 3 * 1000) as f64 / 33.0;
+            let rate = |t| if t < 3000 { 10_000_000.0 } else { slowly };
+            let (_, slow) = run_over(10_000, (queue, 3), Some(50), rate, |_| 20);
+            let (before, then) = (slow.len() - slow_from(&slow, 3000), slow_from(&slow, 5000));
+            assert!(
+                before == 0 && then > 4000,
+                "queue {queue}, {part} of what is sent: {before} ms, then {then} ms"
+            );
+        }
     }
 }
 

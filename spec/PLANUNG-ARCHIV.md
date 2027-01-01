@@ -8372,6 +8372,7 @@ Die Bremse aus FQ12 bis FQ15 noch einmal ganz durchgesehen und nachgerechnet, be
 | FQ28 | Nur Go: Vor dem ersten Blick nach FQ17 ist noch kein `CREDIT` gekommen. Go rechnete mit dieser leeren Uhrzeit weiter, die Zahl lief über, und der erste Blick bestätigte immer den bekannten Wert. Der nächste glich das aus. | Ohne früheren `CREDIT` hat nichts gewartet, wie in Rust und TypeScript. Derselbe Test in allen drei Sprachen. |
 | FQ29 | Der Sender erkennt an der Zahl 8, dass ein `CREDIT` Items bestätigt (FQ19). In 6.3 stand aber nur, dass der Empfänger nach 8 Items bestätigen SOLL. Einer, der das Fenster nicht vergrößert und in anderen Schritten bestätigt, hätte eine Bremse nach 32 Items zum Stehen gebracht. Die eigenen Bibliotheken bestätigen immer 8. | Bei schnellen Streams mit einer `queue` über 16 ist es jetzt ein MUSS (SPEC 0.217). |
 | FQ30 | Die Bremse meldete „zu langsam“, obwohl die Leitung frei war, sobald die Laufzeit schwankte: Sie vergleicht mit der kürzesten der letzten 20 s, und die ist dann ein Glücksfall. Eine Anwendung, die auf `slow` allein hört, wie es die Anleitung zeigt, sendete grundlos weniger. In echten Anrufen mit der Schwankung eines WLANs stand `slow` auf freier Leitung 7 bis 64 % der Zeit (unten). | `slow` gilt nur noch, wenn beim Sender auch ein Item schon mindestens `ahead`/2 wartet. Solange alles sofort hinausgeht, staut sich unterwegs höchstens etwa so viel, wie die Anwendung erlaubt hat. Es ändert sich nur der Bericht, nicht was gesendet wird. Für Datagramme galt schon eine solche Regel (30 ms). |
+| FQ31 | Bei einer Durchsicht nach 0.218 gefunden: Mit kurzer `queue` meldete die Bremse eine wirklich langsame Leitung oft nicht mehr. Ist die `queue` voll, fällt das älteste Item weg, und das nächste wartet erst seit Kurzem; die Grenze von `ahead`/2 aus FQ30 wird so nie erreicht, obwohl ständig etwas verfällt. | `slow` gilt auch, wenn beim Sender in den letzten 300 ms ein Item verfallen ist (so lange misst auch die Rate). Die erste Bedingung bleibt: Die `CREDIT`s müssen zu spät kommen. |
 
 Gemessen in echten Anrufen einer Anwendung, alte und neue Fassung abwechselnd. „Steht“: so viele Sekunden stand das Bild je Seite und Anruf still; Datenrate nach dem Wechsel. 10 Mbit/s gehen nach 5 s auf die genannte Leitung:
 
@@ -8411,10 +8412,26 @@ Der Preis: Bricht eine Leitung wirklich ein, steht das Bild bei einer Anwendung,
 Verworfen, nur gerechnet: die übliche Schwankung mitlernen wie TCP (schlechter auf langsamen Leitungen), und `slow` erst nach 100 oder 200 ms ohne rechtzeitigen `CREDIT` (hilft bei `ahead` 20 ms zu wenig). Nicht geändert: Auf einer langsamen
 Leitung mit Schwankung staut sich unterwegs zeitweise mehr als gewünscht (gerechnet 275 statt 96 ms); alles, was dagegen half, kostete anderswo Durchsatz. Nicht gemessen: ein echtes Mobilfunknetz, zwei Computer, Go und TypeScript.
 
+**Kurze `queue` (FQ31, SPEC 0.219).** Nur gerechnet, mit dem Code aus TypeScript: 1000 Byte je Item, 40 ms hin und zurück, `ahead` 50 ms. So viel der Zeit stand `slow`; „frei“ mit der Schwankung eines schlechteren WLANs (aufgenommen):
+
+| `queue`, ein Item alle | Leitung schafft | verfallen | 0.217 | 0.218 | 0.219 |
+|---|---|---|---|---|---|
+| 1, 10 ms | ein Drittel | 66 % | 99 % | 0 % | 99 % |
+| 1, 33 ms | ein Drittel | 66 % | 98 % | 16 % | 97 % |
+| 4, 10 ms | ein Drittel | 67 % | 100 % | 72 % | 100 % |
+| 24, 10 ms | ein Drittel | 66 % | 94 % | 94 % | 94 % |
+| 1, 10 ms | neun Zehntel | 10 % | 98 % | 0 % | 98 % |
+| 4, 10 ms | neun Zehntel | 10 % | 99 % | 21 % | 99 % |
+| 1, 10 ms | alles (frei) | 0 % | 8 % | 0 % | 1 % |
+| 24, 10 ms | alles (frei) | 0 % | 9 % | 0 % | 0 % |
+
+Mit `ahead` 20 ms (dem Kleinsten) und `queue` 1 sind es auf der freien Leitung 11 %, vorher 52 %; dort verfällt jedes hundertste Item wirklich. Verworfen: nur zu zählen, wie lange beim Sender ohne Unterbrechung etwas wartet. Das meldet
+bei einem Drittel 60 %, bei neun Zehnteln aber weiter fast nichts. Eine Anwendung mit langer `queue`, wie die gemessene aus FQ30, merkt von der Änderung kaum etwas.
+
 **Mit alten Knoten:** Alle Kombinationen verstehen sich. Den einen `CREDIT` über 8 der fünften Alpha bei einer `queue` von 24 erkennt ein neuer Sender, solange weniger als 8 Items unterwegs sind.
 
 Tests: `go/fast_pace_test.go`, `rust/src/fast_pace_tests.rs`, `js/src/fast-pace.test.ts` (der Weg wird länger; der Sender merkt das ohne Zurückhalten; er wartet mit einem Blick, der eine Pause kostet; der Weg bleibt eine Minute langsam; er ist weit und langsam; er wird langsamer und dann länger; Bilder statt einzelner Items, wenn er länger wird; die Anwendung hört auf; was aufgehoben wird; welche
-`CREDIT`s bestätigen; ein `CREDIT` für alles während eines Blicks; der erste Blick; eine schwankende Laufzeit), `go/fast_window_test.go`, `rust/tests/fast_window.rs`, `js/src/fast-window.test.ts` (`queue` 24), `rust/src/fast_pace_ways_tests.rs` (FQ21, FQ27, FQ30, `CREDIT 0`), `go/fast_pace_ways_test.go`.
+`CREDIT`s bestätigen; ein `CREDIT` für alles während eines Blicks; der erste Blick; eine schwankende Laufzeit; eine kurze `queue`), `go/fast_window_test.go`, `rust/tests/fast_window.rs`, `js/src/fast-window.test.ts` (`queue` 24), `rust/src/fast_pace_ways_tests.rs` (FQ21, FQ27, FQ30, FQ31, `CREDIT 0`), `go/fast_pace_ways_test.go`.
 
 ### RL Relay und Router: eigene Durchsicht (angenommen und umgesetzt 2026-12-29, SPEC 0.209)
 

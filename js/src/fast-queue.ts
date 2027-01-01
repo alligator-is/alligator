@@ -42,7 +42,7 @@ export function fastArgs(methods: ServiceMethod[]): Value[] {
 }
 
 type Queues = Pick<RpcConn, "peerQueues" | "fastBytes">;
-type Own = Pick<CallEntry, "callee" | "method" | "queue" | "own" | "dropped">;
+type Own = Pick<CallEntry, "callee" | "method" | "queue" | "own" | "dropped" | "pace">;
 
 /** `queue` of the method of a call, at both of its ends. */
 export const fastQueue = (c: Queues, e: Own): number => (e.callee ? e.queue : c.peerQueues?.get(e.method)) ?? 1;
@@ -54,6 +54,7 @@ export function keepOwn(c: Queues, e: Own, item: Omit<OwnItem, "since">): void {
 	while (e.own.length > 0 && (e.own.length >= queue || (c.fastBytes ?? 0) + item.frame.length > MAX_FAST_BYTES)) {
 		takeOwn(c, e);
 		e.dropped = (e.dropped ?? 0) + 1;
+		if (e.pace) e.pace.droppedAt = performance.now();
 	}
 	e.own.push({ ...item, since: performance.now() });
 	c.fastBytes = (c.fastBytes ?? 0) + item.frame.length;

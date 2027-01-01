@@ -1149,3 +1149,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - „Zu langsam“ nur noch, wenn beim Sender wirklich etwas wartet (FQ30, 2027-01-01): Über WLAN schwankt die Laufzeit, und `streamLine` meldete auch auf einer freien Leitung oft „zu langsam“. Eine Anwendung,
   die darauf allein hört, sendete grundlos viel weniger; in echten Anrufen kommt jetzt knapp doppelt bis dreimal so viel Bild an. Bricht eine Leitung wirklich ein, steht das Bild bei einer solchen Anwendung danach etwas
   länger still. Was gesendet wird und das Protokoll ändern sich nicht. SPEC 0.218.
+- „Zu langsam“ auch mit kurzer `queue` (FQ31, 2027-01-01): Mit `queue` 1 bis 4 wird das älteste Item verworfen, bevor es lange wartet, und nach 0.218 blieb die Meldung auf einer wirklich langsamen Leitung oft aus. Jetzt
+  zählt auch, was in den letzten 300 ms verworfen wurde. SPEC 0.219.

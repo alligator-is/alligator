@@ -12,23 +12,25 @@ import (
 
 const paceAhead = 50 * time.Millisecond
 
-// flowNode: flow (50) takes items, after number 299 only once hold closes. film (51) sends the numbers up to its argument,
-// one each millisecond.
+// flowNode: flow (50) and newest (52), which has no "queue", take items, from number 299 on only once hold closes. film (51)
+// sends the numbers up to its argument, one each millisecond.
 func flowNode(t *testing.T) *fastNode {
 	n := &fastNode{got: make(chan any, 4096), hold: make(chan struct{})}
-	n.svc = mustService(t, []ServiceMethod{
-		{Name: "flow", ID: 50, Kind: KindInput, Describe: queued(64), Stream: func(_ context.Context, _ Request, in iter.Seq2[any, error], _ func(any) error) (any, error) {
-			for v, err := range in {
-				if err != nil {
-					return nil, err
-				}
-				n.got <- v
-				if v == uint64(299) {
-					<-n.hold
-				}
+	flow := func(_ context.Context, _ Request, in iter.Seq2[any, error], _ func(any) error) (any, error) {
+		for v, err := range in {
+			if err != nil {
+				return nil, err
 			}
-			return nil, nil
-		}},
+			n.got <- v
+			if v.(uint64) >= 299 {
+				<-n.hold
+			}
+		}
+		return nil, nil
+	}
+	n.svc = mustService(t, []ServiceMethod{
+		{Name: "flow", ID: 50, Kind: KindInput, Describe: queued(64), Stream: flow},
+		{Name: "newest", ID: 52, Kind: KindInput, Describe: fast, Stream: flow},
 		{Name: "film", ID: 51, Kind: KindOutput, Describe: queued(64), Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
 			StreamPace(r.Stream, paceAhead)
 			for i := range r.Args[0].(uint64) {
@@ -114,6 +116,45 @@ func TestPaceOverTheStream(t *testing.T) {
 		if down.e.viaDatagram {
 			t.Error("the output does not come over the stream")
 		}
+	})
+}
+
+// Without "queue" an item that waits is dropped before it gets old.
+func TestPaceWithoutAQueue(t *testing.T) {
+	overAllWaysWith(t, flowNode, func(t *testing.T, n *fastNode, c, _ *RPCConn) {
+		if HasDatagrams(c) {
+			return // there these items are not paced
+		}
+		up, err := OpenStreamName(quicContext(t), c, "newest", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		StreamPace(up, paceAhead)
+		eventually(t, "no $fast", knowsFast(c, 52))
+		send := func(i uint64) {
+			if err := StreamSend(quicContext(t), up, i); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		for i := range uint64(200) {
+			send(i)
+		}
+		if l := StreamLine(up); l.Slow {
+			t.Errorf("%+v", l)
+		}
+		for end := time.Now().Add(5 * time.Second); !StreamLine(up).Slow; send(299) {
+			if time.Now().After(end) {
+				t.Fatal("not slow")
+			}
+		}
+		c.mu.Lock()
+		if up.e.dropped == 0 || up.e.pace.droppedAt.IsZero() {
+			t.Error("slow without an item dropped")
+		}
+		c.mu.Unlock()
+		close(n.hold)
+		eventually(t, "slow for ever", func() bool { return !StreamLine(up).Slow })
 	})
 }
 

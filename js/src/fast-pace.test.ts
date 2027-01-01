@@ -27,7 +27,8 @@ function run(ms: number, aheadMs: number | undefined, rate: (ms: number) => numb
 	const p = aheadMs === undefined ? undefined : newPace(aheadMs);
 	const [way, credits, arrived, slow]: [number[], number[], Arrival[], number[]] = [[], [], [], []];
 	const waiting: number[] = []; // since when
-	let [out, room] = [queue, 0];
+	const window = Math.max(queue, 16);
+	let [out, room] = [window, 0];
 	for (let t = 0; t < ms; t++) {
 		while (credits.length > 0 && credits[0]! <= t) {
 			credits.shift();
@@ -36,10 +37,13 @@ function run(ms: number, aheadMs: number | undefined, rate: (ms: number) => numb
 		}
 		const offered = pictures === 0 ? 1 : t % 33 === 0 ? pictures : 0;
 		for (let i = 0; i <= offered; i++) {
-			if (i > 0 && waiting.push(t) > queue) waiting.shift();
+			if (i > 0 && waiting.push(t) > queue) {
+				waiting.shift();
+				if (p) p.droppedAt = t;
+			}
 			while (waiting.length > 0 && out > 0 && (!p || mayPace(p, t))) {
 				waiting.shift();
-				if (p) pacedOut(p, t, SIZE, queue - out, waiting.length > 0);
+				if (p) pacedOut(p, t, SIZE, window - out, waiting.length > 0);
 				out--;
 				way.push(t);
 			}
@@ -95,14 +99,25 @@ test("a way that becomes longer", () => {
 
 // Over WLAN hardly a trip is as short as the quickest. The CREDITs are late then, but nothing waits here.
 test("a free way whose trip varies is not slow", () => {
-	for (const [aheadMs, by] of [[20, 20], [50, 30]] as const) {
-		const { slow } = run(10_000, aheadMs, () => 10_000_000, (t) => 20 + ((t * 7) % by));
+	for (const [aheadMs, by, queue, pictures] of [[20, 20, QUEUE, 0], [50, 30, QUEUE, 0], [20, 20, 1, 1], [50, 30, 1, 1]] as const) {
+		const { slow } = run(10_000, aheadMs, () => 10_000_000, (t) => 20 + ((t * 7) % by), queue, pictures);
 		const late = slow.filter((t) => t >= 1000).length;
-		assert.equal(late, 0, `${aheadMs} ms ahead, up to ${by} ms longer: slow for ${late} ms`);
+		assert.equal(late, 0, `${aheadMs} ms ahead, up to ${by} ms longer, queue ${queue}: slow for ${late} ms`);
 	}
 });
 
 // What is known about the way without anything on it counts only for a time; it has to be looked at again.
+// With a short queue the oldest is dropped before it gets old here.
+test("a slow way is said with a short queue, too", () => {
+	for (const queue of [1, 4]) {
+		for (const part of [0.3, 0.9]) {
+			const { slow } = run(10_000, 50, (t) => (t < 3000 ? 10_000_000 : (part * SIZE * 3 * 1000) / 33), () => 20, queue, 3);
+			const before = slow.filter((t) => t < 3000).length, then = slow.filter((t) => t >= 5000).length;
+			assert.ok(before === 0 && then > 4000, `queue ${queue}, ${part} of what is sent: slow for ${before} ms, then for ${then} ms`);
+		}
+	}
+});
+
 test("a way that stays slow does not fill up later", () => {
 	const { arrived, slow } = run(60_000, 50, (t) => (t < 2000 ? 2_000_000 : 40_000));
 	const { most, rate } = seen(arrived, 40_000, 60_000);
@@ -256,8 +271,10 @@ test("paced items all arrive over TCP, in both directions", async (t) => {
 	const got: Value[] = [];
 	const conns = new Set<RpcConn>();
 	let goOn: () => void = () => {}, free = Promise.resolve(); // until then the handler takes nothing
+	const flow = async (_c: unknown, input: AsyncIterable<Value>) => { for await (const v of input) { got.push(v); await free; } return null; };
 	const svc = createService([
-		{ name: "flow", id: 50, kind: KIND.input, describe, stream: async (_c, input) => { for await (const v of input) { got.push(v); await free; } return null; } },
+		{ name: "flow", id: 50, kind: KIND.input, describe, stream: flow },
+		{ name: "newest", id: 52, kind: KIND.input, describe: { delivery: "fast" }, stream: flow },
 		{
 			name: "film", id: 51, kind: KIND.output, describe,
 			stream: async (call, _i, output, signal) => {
@@ -302,4 +319,20 @@ test("paced items all arrive over TCP, in both directions", async (t) => {
 	assert.ok(!streamLine(up).slow, "slow with nothing waiting");
 	const down = await openStreamName(c, "film");
 	for (let i = 0; i < 100; i++) assert.deepEqual(await streamRecv(down), { done: false, value: i });
+	// Without `queue` an item that waits is dropped before it gets old.
+	const newest = await openStreamName(c, "newest");
+	streamPace(newest, 50);
+	for (let i = 400; i < 500; i++) {
+		await streamSend(newest, i);
+		await sleep(1);
+	}
+	assert.ok(!streamLine(newest).slow);
+	free = new Promise((r) => (goOn = r));
+	for (const end = Date.now() + 5000; !streamLine(newest).slow; await sleep(1)) {
+		assert.ok(Date.now() < end, "not slow without `queue`");
+		await streamSend(newest, 500);
+	}
+	assert.ok(streamLine(newest).dropped > 0 && newest.entry.pace!.droppedAt > 0);
+	goOn();
+	await until("slow for ever", () => !streamLine(newest).slow);
 });

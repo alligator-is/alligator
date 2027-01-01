@@ -6,15 +6,16 @@ use crate::fast_pace::{output_pace, stream_line, stream_pace};
 
 const FLOW: u64 = 50;
 const FILM: u64 = 51;
+const NEWEST: u64 = 52;
 const AHEAD: Duration = Duration::from_millis(50);
 
-/// `flow` takes items, `film` sends the numbers up to its argument, one each millisecond.
+/// `flow` and `newest`, which has no `queue`, take items, `film` sends the numbers up to its argument, one each millisecond.
 fn flowing() -> (Arc<Service>, mpsc::UnboundedReceiver<Value>) {
     let (svc, got, _) = flowing_until();
     (svc, got)
 }
 
-/// With what `flow` waits for after number 299: until somebody sends `true`, or nobody can any more.
+/// With what those wait for from number 299 on: until somebody sends `true`, or nobody can any more.
 fn flowing_until() -> (
     Arc<Service>,
     mpsc::UnboundedReceiver<Value>,
@@ -26,9 +27,9 @@ fn flowing_until() -> (
         let (item, mut held) = (item.clone(), held.clone());
         async move {
             while let Some(v) = input_next(&input).await? {
-                let last = v == int(299);
+                let waits = number(Some(v.clone())) >= 299;
                 let _ = item.send(v);
-                if last {
+                if waits {
                     let _ = held.wait_for(|x| *x).await;
                 }
             }
@@ -45,6 +46,12 @@ fn flowing_until() -> (
     };
     let describe = || json!({"delivery": "fast", "queue": 64});
     let methods = vec![
+        method(
+            "newest",
+            NEWEST,
+            json!({"delivery": "fast"}),
+            stream_handler(KIND_INPUT, flow.clone()),
+        ),
         method("flow", FLOW, describe(), stream_handler(KIND_INPUT, flow)),
         method("film", FILM, describe(), stream_handler(KIND_OUTPUT, film)),
     ];
@@ -97,6 +104,38 @@ async fn all_items_come_over_the_stream() {
             assert_eq!(stream_recv(&down).await, Ok(Some(int(i))), "{way:?}");
         }
         assert!(!over_datagrams(&down), "{way:?}");
+    }
+}
+
+/// Without `queue` an item that waits is dropped before it gets old.
+#[tokio::test]
+async fn a_pace_without_a_queue() {
+    for way in [Way::Tcp, Way::WithoutDatagrams] {
+        let (svc, _got, hold) = flowing_until();
+        let (c, s, _open) = pair(way, &svc).await;
+        let (c, _s) = (serve(c, None), serve(s, Some(svc)));
+        let up = open_stream_name(&c, "newest", vec![]).await.unwrap();
+        stream_pace(&up, AHEAD);
+        until("no $fast", || peer_takes_fast(&c, NEWEST)).await;
+        for i in 0..200 {
+            stream_send(&up, int(i)).await.unwrap();
+            sleep(Duration::from_millis(1)).await;
+        }
+        let l = stream_line(&up);
+        assert!(!l.slow, "{way:?} {l:?}");
+        let end = Instant::now() + SECOND;
+        while !stream_line(&up).slow {
+            assert!(Instant::now() < end, "{way:?}: not slow");
+            stream_send(&up, int(299)).await.unwrap();
+            sleep(Duration::from_millis(1)).await;
+        }
+        {
+            let own = &up.e.data.lock().unwrap().own;
+            let at = own.pace.as_ref().unwrap().dropped_at;
+            assert!(own.dropped > 0 && at.is_some(), "{way:?}: none dropped");
+        }
+        hold.send(true).unwrap();
+        until("slow for ever", || !stream_line(&up).slow).await;
     }
 }
 

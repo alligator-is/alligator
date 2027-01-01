@@ -32,7 +32,8 @@ func runPaceOver(ms, queue, pictures int, ahead time.Duration, rate func(ms int)
 		p = newPace(ahead)
 	}
 	var way, credits, waiting []int // waiting: since when
-	out, room := queue, 0.0
+	window := max(queue, StreamWindow)
+	out, room := window, 0.0
 	for t := range ms {
 		for len(credits) > 0 && credits[0] <= t {
 			credits = credits[1:]
@@ -50,12 +51,17 @@ func runPaceOver(ms, queue, pictures int, ahead time.Duration, rate func(ms int)
 		for i := 0; i <= offered; i++ {
 			if i > 0 {
 				waiting = append(waiting, t)
-				waiting = waiting[max(len(waiting)-queue, 0):]
+			}
+			if len(waiting) > queue {
+				waiting = waiting[1:]
+				if p != nil {
+					p.droppedAt = at(t)
+				}
 			}
 			for len(waiting) > 0 && out > 0 && (p == nil || mayPace(p, at(t))) {
 				waiting = waiting[1:]
 				if p != nil {
-					pacedOut(p, at(t), paceSize, queue-out, len(waiting) > 0)
+					pacedOut(p, at(t), paceSize, window-out, len(waiting) > 0)
 				}
 				out--
 				way = append(way, t)
@@ -170,12 +176,30 @@ func TestPaceLongerWay(t *testing.T) {
 
 // Over WLAN hardly a trip is as short as the quickest. The CREDITs are late then, but nothing waits here.
 func TestPaceTripThatVariesIsNotSlow(t *testing.T) {
-	for _, x := range []struct{ ahead, by int }{{20, 20}, {50, 30}} {
-		_, slow := runPaceOver(10_000, paceQueue, 0, time.Duration(x.ahead)*time.Millisecond, constantRate(10_000_000), func(ms int) int {
+	for _, x := range []struct{ ahead, by, queue, pictures int }{{20, 20, paceQueue, 0}, {50, 30, paceQueue, 0}, {20, 20, 1, 1}, {50, 30, 1, 1}} {
+		_, slow := runPaceOver(10_000, x.queue, x.pictures, time.Duration(x.ahead)*time.Millisecond, constantRate(10_000_000), func(ms int) int {
 			return 20 + ms*7%x.by
 		})
 		if late := slowFrom(slow, 1000); late != 0 {
-			t.Errorf("%d ms ahead, up to %d ms longer: slow for %d ms", x.ahead, x.by, late)
+			t.Errorf("%d ms ahead, up to %d ms longer, queue %d: slow for %d ms", x.ahead, x.by, x.queue, late)
+		}
+	}
+}
+
+// With a short queue the oldest is dropped before it gets old here.
+func TestPaceSlowWithAShortQueue(t *testing.T) {
+	for _, queue := range []int{1, 4} {
+		for _, part := range []float64{0.3, 0.9} {
+			rate := func(ms int) float64 {
+				if ms < 3000 {
+					return 10_000_000
+				}
+				return part * paceSize * 3 * 1000 / 33
+			}
+			_, slow := runPaceOver(10_000, queue, 3, 50*time.Millisecond, rate, func(int) int { return 20 })
+			if before, then := slowBetween(slow, 0, 3000), slowFrom(slow, 5000); before != 0 || then <= 4000 {
+				t.Errorf("queue %d, %v of what is sent: slow for %d ms, then for %d ms", queue, part, before, then)
+			}
 		}
 	}
 }

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.218)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.219)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2356,8 +2356,9 @@ dort nur über `Drop`.
 - Mit `streamPace(stream, ms)` staut sich von einem schnellen Stream höchstens so viel auf dem Weg, wie dieser in der angegebenen Zeit
   schafft (5.7, seit 0.215); über QUIC wählt der Sender dann den Stream statt der Datagramme. `streamLine(stream)` sagt, ob der Weg gerade zu
   langsam ist, was er schafft, was wartet und was verfallen ist: Eine Anwendung mit Bild oder Ton sendet dann weniger, bevor etwas fehlt.
-  Zu langsam heißt seit 0.218 (PLANUNG FQ30): Items brauchen länger als im besten Fall, und beim Sender wartet schon eines mindestens die
-  halbe angegebene Zeit. Das Erste allein genügt nicht, denn über WLAN und Mobilfunk schwankt die Laufzeit auch auf einem freien Weg.
+  Zu langsam heißt seit 0.219 (PLANUNG FQ30, FQ31): Items brauchen länger als im besten Fall, und beim Sender wartet schon eines mindestens
+  die halbe angegebene Zeit, oder dort ist in den letzten 300 ms eines verfallen. Das Erste allein genügt nicht, denn über WLAN und Mobilfunk
+  schwankt die Laufzeit auch auf einem freien Weg.
   Ein Handler nimmt `call.stream` (Go `Request.Stream`), in Rust `output_pace` und `output_line`.
 - Die untere Ebene (Aufruf über die ID, Stream öffnen, einzelnes Item senden oder lesen)
   bleibt für Werkzeuge und Tests zugänglich.

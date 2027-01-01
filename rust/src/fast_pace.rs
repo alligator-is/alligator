@@ -47,7 +47,7 @@ const DATAGRAM_WAITS: Duration = Duration::from_millis(30);
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StreamLine {
     /// The way takes less than is sent: items take longer than at best, and here one has waited for half of `ahead`,
-    /// too. A program that can send less does it now, before items are dropped.
+    /// too, or one was dropped in the last 300 ms. A program that can send less does it now.
     pub slow: bool,
     /// Own items that wait here, their bytes, and for how long the oldest does.
     pub waiting: usize,
@@ -134,6 +134,8 @@ pub(crate) struct Pace {
     last_trip: Duration,
     last_trip_at: Instant,
     lately: Lately,
+    /// when an item was last dropped here, because more than `queue` waited
+    pub(crate) dropped_at: Option<Instant>,
     /// since when each CREDIT was late, and when the last one came late on a way that is full
     slow_since: Option<Instant>,
     full_at: Option<Instant>,
@@ -169,6 +171,7 @@ pub(crate) fn new_pace(ahead: Duration, now: Instant) -> Pace {
         last_trip: Duration::ZERO,
         last_trip_at: now,
         lately: Lately::new(),
+        dropped_at: None,
         slow_since: None,
         full_at: None,
         grew_at: now,
@@ -203,9 +206,11 @@ fn looks(p: &Pace) -> bool {
 
 /// What `stream_line` says of it, if the oldest item here has waited for so long. Nothing during such a look, and
 /// nothing as long as all goes out at once: where the trip varies, most take longer than the quickest, and the way is
-/// free. An application that then sent less would do so for no reason.
+/// free. An application that then sent less would do so for no reason. With a short `queue` none gets old here, they are
+/// dropped before.
 fn tells_slow(p: &Pace, now: Instant, waits: Duration) -> bool {
-    waits >= p.ahead / 2 && !looks(p) && is_slow(p, now)
+    let dropped = |at| now.duration_since(at) < RATE_OVER;
+    (waits >= p.ahead / 2 || p.dropped_at.is_some_and(dropped)) && !looks(p) && is_slow(p, now)
 }
 
 /// A CREDIT that takes even longer than this: so much waits on the way that nothing more goes out.

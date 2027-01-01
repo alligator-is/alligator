@@ -40,8 +40,8 @@ const RATE_SETTLED_MS = 4000;
 /** What a sender knows about the way of a fast stream (`streamLine`). */
 export type LineState = {
 	/**
-	 * The way takes less than is sent: items take longer than at best, and here one has waited for half of `aheadMs`, too. A
-	 * program that can send less does it now, before items are dropped.
+	 * The way takes less than is sent: items take longer than at best, and here one has waited for half of `aheadMs`, too, or
+	 * one was dropped in the last 300 ms. A program that can send less does it now.
 	 */
 	slow: boolean;
 	/** Own items that wait here, their bytes, and for how long the oldest does. */
@@ -86,6 +86,8 @@ export type Pace = {
 	lastTrip: number;
 	lastTripAt: number;
 	lately: { at: number; bytes: number }[];
+	/** when an item was last dropped here, because more than `queue` waited */
+	droppedAt: number;
 	/** since when each CREDIT was late, and when the last one came late on a way that is full */
 	slowSince?: number;
 	fullAt: number;
@@ -109,7 +111,7 @@ export type Pace = {
 	doubt: boolean;
 };
 
-export const newPace = (aheadMs: number): Pace => ({ aheadMs: Math.max(aheadMs, LEAST_AHEAD_MS), sent: [], bytes: 0, confirmed: 0, confirmedAt: 0, trips: [], rates: [], lastTrip: 0, lastTripAt: 0, lately: [], fullAt: -Infinity, grewAt: -Infinity, dry: false, holds: false, wants: false, askedAt: -Infinity, askedRate: 0, doubt: false });
+export const newPace = (aheadMs: number): Pace => ({ aheadMs: Math.max(aheadMs, LEAST_AHEAD_MS), sent: [], bytes: 0, confirmed: 0, confirmedAt: 0, trips: [], rates: [], lastTrip: 0, lastTripAt: 0, lately: [], droppedAt: -Infinity, fullAt: -Infinity, grewAt: -Infinity, dry: false, holds: false, wants: false, askedAt: -Infinity, askedRate: 0, doubt: false });
 
 /** So many ms the way needs for these bytes at the rate that is known. */
 const needs = (p: Pace, bytes: number): number => (p.rates[0] ? (bytes * 1000) / p.rates[0].rate : 0);
@@ -134,9 +136,9 @@ const looks = (p: Pace): boolean => p.holds || !!p.look?.forced;
 /**
  * What `streamLine` says of it, if the oldest item here has waited for `waitsMs`. Nothing during such a look, and nothing as long
  * as all goes out at once: where the trip varies, most take longer than the quickest, and the way is free. An application that
- * then sent less would do so for no reason.
+ * then sent less would do so for no reason. With a short `queue` none gets old here, they are dropped before.
  */
-export const tellsSlow = (p: Pace, now: number, waitsMs: number): boolean => waitsMs >= p.aheadMs / 2 && !looks(p) && isSlow(p, now);
+export const tellsSlow = (p: Pace, now: number, waitsMs: number): boolean => (waitsMs >= p.aheadMs / 2 || now - p.droppedAt < RATE_OVER_MS) && !looks(p) && isSlow(p, now);
 
 /** A CREDIT that takes even longer: so much waits on the way that nothing more goes out. */
 const latest = (p: Pace, best: number): number => best + LATE * Math.max(p.aheadMs, best / 4);
