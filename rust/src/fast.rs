@@ -20,7 +20,7 @@ use crate::outbox::{
 };
 use crate::quic_datagram::{QuicDatagrams, queue_datagram, recv_datagram};
 use crate::rpc::{
-    CODE_BAD_REQUEST, EntryData, EntryRef, RpcConn, add_item, mark_received, rpc_done,
+    CODE_BAD_REQUEST, Entry, EntryData, EntryRef, RpcConn, add_item, mark_received, rpc_done,
     step_encoded, step_entry,
 };
 use crate::rpc_inbound::{abort_handler, handle_notify, input_fault};
@@ -98,11 +98,11 @@ fn under_way(d: &EntryData) -> u64 {
     (STREAM_WINDOW + d.own.wider).saturating_sub(d.st.out)
 }
 
-/// A CREDIT for what this side sends; before the step of the call.
-pub(crate) fn on_credit(c: &RpcConn, e: &EntryRef, n: u64) {
+/// A CREDIT for what this side sends; before the step of the call, and under the same lock: if an item went out in
+/// between, `under_way` would count items that are not there.
+pub(crate) fn on_credit(c: &RpcConn, e: &Entry, d: &mut EntryData, n: u64) {
     let known = e.callee || c.fast.lock().unwrap().peer.is_some();
     let queue = known.then(|| fast_rule(c, e).queue);
-    let d = &mut *e.data.lock().unwrap();
     if widens(n, under_way(d), STREAM_WINDOW + d.own.wider, queue) {
         d.own.wider = (d.own.wider + n).min(MAX_FAST_QUEUE as u64);
         return;

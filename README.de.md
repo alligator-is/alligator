@@ -1143,3 +1143,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Auf langsamen Leitungen mit langer Laufzeit schwankte sie und nutzte zum Teil nur rund drei Viertel davon; jetzt ist es fast alles. „Zu langsam“ endet, auch wenn die Anwendung ganz aufhört zu senden, und viele
   kleine Items kosten kaum noch Rechenzeit. In Rust konnte beim Wechsel zu Datagrammen selten ein Item verfallen; das ist behoben. Bei einer `queue` von 24 vergibt der Empfänger das größere Fenster in zwei
   Teilen. Alte und neue Knoten verstehen sich. SPEC 0.216.
+- Die Bremse noch einmal geprüft (FQ26 bis FQ29, 2027-01-01): In Rust blieb ein Stream mit `streamPace` manchmal nach 32 Items für immer stehen; das ist behoben. Go und TypeScript konnten abstürzen, wenn die
+  Gegenstelle sehr viele Items auf einmal bestätigte; auch das ist behoben. Beides war nie in einer veröffentlichten Version. Die SPEC schreibt jetzt fest vor, in welchen Schritten der Empfänger bestätigt.
+  Alte und neue Knoten verstehen sich. SPEC 0.217.

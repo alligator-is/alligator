@@ -174,3 +174,50 @@ async fn a_caller_that_does_not_widen() {
         "an item over the stream after one in a datagram"
     );
 }
+
+/// A CREDIT makes the window larger and lets more go out, both at once. An item that went out in between made the
+/// pace wait for items that were never there, and after 32 of them nothing came any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_credit_counts_at_once() {
+    let (svc, _got) = flowing();
+    let (mut c, s, _open) = pair(Way::Quic, &svc).await;
+    let s = serve(s, Some(svc));
+    send(&mut c, &encode_frames(&[Frame::Pad(vec![])]).unwrap())
+        .await
+        .unwrap();
+    let streams = c.streams.clone().unwrap();
+    let mut calls = vec![]; // a stream that is dropped would end the connection
+    for id in (1..40).step_by(2) {
+        let mut call = open_quic_stream(&streams).await.unwrap();
+        let film = Frame::Call {
+            id,
+            method: FILM,
+            args: vec![int(0)], // it sends nothing, so nothing is ever under way
+        };
+        put(&mut call, &[film]).await;
+        let number = call.id;
+        let found = || {
+            let st = s.state.lock().unwrap();
+            let e = st.inbound.values().find(|e| e.lane.number == number);
+            e.cloned()
+        };
+        until("no call", || found().is_some()).await;
+        let e = found().unwrap();
+        let e2 = e.clone();
+        let sees = std::thread::spawn(move || {
+            loop {
+                let d = e2.data.lock().unwrap();
+                if under_way(&d) != 0 || d.own.wider == 48 {
+                    return under_way(&d);
+                }
+            }
+        });
+        for _ in 0..48 {
+            put(&mut call, &[Frame::Credit { id, n: 1 }]).await;
+        }
+        until("not all CREDITs", || sees.is_finished()).await;
+        let under_way = sees.join().unwrap();
+        assert_eq!(under_way, 0, "items under way that never went out");
+        calls.push(call);
+    }
+}

@@ -1,6 +1,7 @@
 package alligator
 
 import (
+	"math"
 	"slices"
 	"time"
 )
@@ -114,7 +115,7 @@ type wayLook struct {
 	asked  bool        // the sender wanted it (holds, wants)
 	forced bool        // and held items back for it
 	start  time.Time   // when they went out
-	last   time.Time   // when the last CREDIT before that came
+	last   time.Time   // when the last CREDIT before that came; zero: none did
 	ahead  []pacedItem // what was under way then
 	before int         // so many of that still are
 	goneAt time.Time   // when the CREDIT for the last of it came; zero: nothing was, or it has not yet
@@ -380,7 +381,10 @@ func lookAtWay(p *pace, now time.Time, n, bytes int, many bool) {
 			gap = min(now.Sub(l.at).Seconds()/float64(bytes), gap)
 		}
 		each := max((p.lastTrip-l.trip).Seconds()/float64(bytes), gap) * float64(time.Second)
-		wait := l.last.Sub(l.start) - best.took // for what was ahead: until it was through, from when these could be
+		wait := time.Duration(math.MinInt64) // for what was ahead: until it was through, from when these could be
+		if !l.last.IsZero() {
+			wait = l.last.Sub(l.start) - best.took
+		}
 		for _, x := range l.ahead {
 			wait = max(wait, x.at.Sub(l.start)) + time.Duration(each*float64(x.size))
 		}

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.216)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.217)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2249,13 +2249,17 @@ mit einer `queue` über 16 einmal je Aufruf zusätzlich `CREDIT [id, queue − 1
   Aufrufe, sobald `$fast` da ist.
 - Danach gilt 6.3 wie sonst: `CREDIT 8` nach je 8 verarbeiteten Items. Unterwegs und ungelesen beim Empfänger sind so
   zusammen höchstens `queue` Items; ebenso viele dürfen noch beim Sender warten.
+- Bei einer `queue` über 16 MUSS der Empfänger genau in diesen Schritten bestätigen, auch wenn er das Fenster nicht vergrößert (seit 0.217,
+  PLANUNG FQ29). Nur an der Zahl 8 erkennt der Sender, was angekommen ist (unten); bei anderen Schritten stünde ein Sender, der
+  bremst, nach 32 Items still.
 - Ein Sender DARF sich nie selbst mehr als 16 Credits geben, auch wenn er die `queue` kennt: Ein Empfänger, der sie nicht vergeben hat,
   bricht den Aufruf mit `ERROR 400` ab. Für den Sender ist der zusätzliche `CREDIT` einer wie jeder andere, darum
   verstehen ihn auch ältere Knoten.
 - **Was ein `CREDIT` bestätigt** (seit 0.216): Der Sender muss das nur für die beiden Abschnitte unten wissen. Einer über 8
   bestätigt 8 verarbeitete Items. Einer über eine andere Zahl bestätigt nichts, er vergrößert nur das Fenster, solange es damit nicht
   größer wird als `queue`. Dasselbe gilt für einen über 8, wenn weniger als 8 Items unterwegs sind: So kommt der zusätzliche bei einer
-  `queue` von 24 von einem Knoten vor 0.216. `CREDIT 0` sagt nichts.
+  `queue` von 24 von einem Knoten vor 0.216. `CREDIT 0` sagt nichts. Der Sender ändert
+  Fenster und Credits in einem Schritt: Geht dazwischen ein Item hinaus, hält er Items für unterwegs, die es nicht gibt.
 - Seit 0.215 vergibt er ihn auch auf Verbindungen mit Datagrammen. Items in Datagrammen brauchen ihn nicht; er erlaubt dem Sender
   den Stream (unten).
 - Bei einer `queue` bis 16 und bei Streams ohne `delivery` ändert sich nichts.
@@ -2467,7 +2471,8 @@ ERROR [4,5,499]          ──────────▶
 - Bei einem schnellen Stream mit einer `queue` über 16 vergrößert der Empfänger das Fenster am Anfang einmal auf `queue` (5.7,
   seit 0.214, über QUIC auch bei Datagrammen seit 0.215).
 - Der Empfänger vergibt mit `CREDIT [id, n]` neue Credits. Er SOLL das tun, sobald die
-  Anwendung die Hälfte des Fensters vom Anfang verarbeitet hat (also 8 Items, auch bei einem größeren), und nur, solange
+  Anwendung die Hälfte des Fensters vom Anfang verarbeitet hat (also 8 Items, auch bei einem größeren; bei einem schnellen
+  Stream mit einer `queue` über 16 MUSS er es genau so tun, 5.7), und nur, solange
   die Richtung offen ist: nach dem `DONE` der Eingabe vergibt der Aufgerufene keine
   mehr. Ein `CREDIT` für eine geschlossene oder nicht vorhandene Richtung wird
   ignoriert.

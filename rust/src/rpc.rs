@@ -6,7 +6,7 @@ use crate::audit::AuditLog;
 use crate::authorizer::{TokenBundle, token_ref};
 use crate::callstate::{AppEvent, CallEvent, CallPhase, CallState, CallStep, step_call};
 use crate::cbor::Value;
-use crate::fast::{FastState, Own, read_datagrams};
+use crate::fast::{FastState, Own, on_credit, read_datagrams};
 use crate::fast_queue::Rule;
 use crate::frames::Frame;
 use crate::hello::Hello;
@@ -766,6 +766,9 @@ pub(crate) fn step_locked(
 ) -> CallStep {
     let fail = matches!(ev, CallEvent::Fail(_));
     let mut d = e.data.lock().unwrap();
+    if let CallEvent::RecvCredit(n) = ev {
+        on_credit(c, e, &mut d, n);
+    }
     let (next, r) = step_call(d.st.clone(), ev);
     let was = d.st.phase;
     d.st = next;

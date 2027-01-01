@@ -196,6 +196,15 @@ test("one CREDIT for all items while the sender looks", () => {
 	assert.ok(p.sent.length >= 8, `${p.sent.length} under way`); // the next CREDIT can come
 });
 
+/** Before it no CREDIT has come, so nothing can have waited. */
+test("the first look sees a longer trip", () => {
+	const p = newPace(50);
+	for (const t of [0, 250]) for (let i = 0; i < 8; i++) pacedOut(p, t, SIZE, 0, false);
+	paceCredit(p, 300, 8); // 300 ms
+	paceCredit(p, 310, 8); // 60 ms
+	assert.equal(p.longer, 300);
+});
+
 test("only what may still be the best is kept", () => {
 	const p = newPace(50);
 	for (let i = 0; i < 80_000; i++) {

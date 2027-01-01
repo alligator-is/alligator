@@ -335,6 +335,21 @@ func TestPaceOneCreditForAllWhileLooking(t *testing.T) {
 	}
 }
 
+// Before the first look no CREDIT has come, so nothing can have waited.
+func TestPaceFirstLook(t *testing.T) {
+	start := time.Now()
+	at := func(ms int) time.Time { return start.Add(time.Duration(ms) * time.Millisecond) }
+	p := newPace(50 * time.Millisecond)
+	for i := range 16 {
+		pacedOut(p, at(i/8*250), paceSize, 0, false)
+	}
+	paceCredit(p, at(300), paceStep) // 300 ms
+	paceCredit(p, at(310), paceStep) // 60 ms
+	if p.longer != 300*time.Millisecond {
+		t.Errorf("longer: %v", p.longer)
+	}
+}
+
 func TestPaceKeepsLittle(t *testing.T) {
 	start := time.Now()
 	p := newPace(50 * time.Millisecond)

@@ -316,6 +316,20 @@ fn one_credit_for_all_while_the_sender_looks() {
     assert!(p.sent.len() >= 8, "{} under way", p.sent.len()); // the next CREDIT can come
 }
 
+/// Before the first look no CREDIT has come, so nothing can have waited.
+#[test]
+fn the_first_look_sees_a_longer_trip() {
+    let t = Instant::now();
+    let ms = |n| t + Duration::from_millis(n);
+    let mut p = new_pace(Duration::from_millis(50), t);
+    for i in 0..16 {
+        paced(&mut p, ms(i / 8 * 250), SIZE, 0, false);
+    }
+    pace_credit(&mut p, ms(300), STEP); // 300 ms
+    pace_credit(&mut p, ms(310), STEP); // 60 ms
+    assert_eq!(p.longer, Some(Duration::from_millis(300)));
+}
+
 #[test]
 fn only_what_may_still_be_the_best_is_kept() {
     let t = Instant::now();
