@@ -8373,6 +8373,7 @@ Die Bremse aus FQ12 bis FQ15 noch einmal ganz durchgesehen und nachgerechnet, be
 | FQ29 | Der Sender erkennt an der Zahl 8, dass ein `CREDIT` Items bestätigt (FQ19). In 6.3 stand aber nur, dass der Empfänger nach 8 Items bestätigen SOLL. Einer, der das Fenster nicht vergrößert und in anderen Schritten bestätigt, hätte eine Bremse nach 32 Items zum Stehen gebracht. Die eigenen Bibliotheken bestätigen immer 8. | Bei schnellen Streams mit einer `queue` über 16 ist es jetzt ein MUSS (SPEC 0.217). |
 | FQ30 | Die Bremse meldete „zu langsam“, obwohl die Leitung frei war, sobald die Laufzeit schwankte: Sie vergleicht mit der kürzesten der letzten 20 s, und die ist dann ein Glücksfall. Eine Anwendung, die auf `slow` allein hört, wie es die Anleitung zeigt, sendete grundlos weniger. In echten Anrufen mit der Schwankung eines WLANs stand `slow` auf freier Leitung 7 bis 64 % der Zeit (unten). | `slow` gilt nur noch, wenn beim Sender auch ein Item schon mindestens `ahead`/2 wartet. Solange alles sofort hinausgeht, staut sich unterwegs höchstens etwa so viel, wie die Anwendung erlaubt hat. Es ändert sich nur der Bericht, nicht was gesendet wird. Für Datagramme galt schon eine solche Regel (30 ms). |
 | FQ31 | Bei einer Durchsicht nach 0.218 gefunden: Mit kurzer `queue` meldete die Bremse eine wirklich langsame Leitung oft nicht mehr. Ist die `queue` voll, fällt das älteste Item weg, und das nächste wartet erst seit Kurzem; die Grenze von `ahead`/2 aus FQ30 wird so nie erreicht, obwohl ständig etwas verfällt. | `slow` gilt auch, wenn beim Sender in den letzten 300 ms ein Item verfallen ist (so lange misst auch die Rate). Die erste Bedingung bleibt: Die `CREDIT`s müssen zu spät kommen. |
+| FQ32 | Datagramme hatten dieselbe Lücke wie FQ31, und schon länger: Ohne `streamPace` meldet `streamLine` über QUIC „zu langsam“, sobald ein Item über 30 ms wartet. Mit kurzer `queue` wird es vorher verworfen. In Rust geht außerdem so viel auf die Leitung, dass beim Sender kaum etwas wartet; der Rest geht unterwegs verloren. Die Regel aus FQ31 taugt hier nicht: Auf einer freien Leitung verwirft `queue` 1 bei drei Items auf einmal absichtlich zwei. | `slow` gilt auch, wenn mehreres zusammenkommt: Die Pakete brauchen im Mittel über 50 ms länger als im besten Fall, mindestens die Hälfte der Bytes sind Datagramme, und es gehen über 5 % verloren oder beim Sender verfällt wiederholt ein Item, an dessen Platz schon 5 ms etwas wartete. Nur Go und Rust, denn TypeScript hat keine Datagramme. Es ändert sich nur der Bericht, nicht was gesendet wird. |
 
 Gemessen in echten Anrufen einer Anwendung, alte und neue Fassung abwechselnd. „Steht“: so viele Sekunden stand das Bild je Seite und Anruf still; Datenrate nach dem Wechsel. 10 Mbit/s gehen nach 5 s auf die genannte Leitung:
 
@@ -8428,10 +8429,29 @@ Leitung mit Schwankung staut sich unterwegs zeitweise mehr als gewünscht (gerec
 Mit `ahead` 20 ms (dem Kleinsten) und `queue` 1 sind es auf der freien Leitung 11 %, vorher 52 %; dort verfällt jedes hundertste Item wirklich. Verworfen: nur zu zählen, wie lange beim Sender ohne Unterbrechung etwas wartet. Das meldet
 bei einem Drittel 60 %, bei neun Zehnteln aber weiter fast nichts. Eine Anwendung mit langer `queue`, wie die gemessene aus FQ30, merkt von der Änderung kaum etwas.
 
+**Datagramme (FQ32, SPEC 0.220).** Gemessen in Go und Rust über eine nachgebaute Leitung auf einem Computer: 1000 Byte je Item, 20 ms hin und zurück, Platz für 100 ms, je Fall 9 s. So viel der Zeit stand `slow`:
+
+| `queue`, Items | Leitung schafft | Go, alt | Go, neu | Rust, alt | Rust, neu |
+|---|---|---|---|---|---|
+| 1, eines alle 5 bis 33 ms | ein Drittel | 0 bis 3 % | 99 bis 100 % | 0 % | 100 % |
+| 4, eines alle 10 ms | ein Drittel | 74 % | 100 % | 67 % | 100 % |
+| 1, eines alle 5 bis 33 ms | zwei Drittel | 0 % | 99 bis 100 % | 0 % | 85 bis 100 % |
+| 1, eines alle 5 bis 33 ms | 85 % | 0 % | 72 bis 100 % | 0 % | 77 bis 100 % |
+| 24, eines alle 10 ms | 85 % | 87 % | 87 % | 6 % | 99 % |
+| 1, 4 und 24, einzeln und bis 30 auf einmal | alles (10 und 100 Mbit/s, ohne und mit 20 ms Schwankung) | 0 % | 0 % | 0 % | 0 % |
+| 1 und 4 | alles, daneben ein großer Upload | 0 % | 0 % | 0 % | 0 % |
+| 1 und 4 | alles, der Weg wird 80 ms länger | 0 % | 0 % | 0 % | 0 % |
+| 1 und 4 | alles, 3 und 10 % gehen über Funk verloren | 0 bis 1 % | 0 bis 1 % | 0 % | 0 bis 5 % |
+
+Daten in der Gegenrichtung ändern daran nichts. Wird der Weg länger und gehen zugleich 3 % über Funk verloren, sind es in Rust bis 9 %; in Go mit zehn Items auf einmal 89 bis 91 %, denn dort lässt QUIC dann wirklich weniger hinaus, und es verfällt mehr.
+Mit acht Items auf einmal und `queue` 4 bleibt die Meldung bei zwei Dritteln und 85 % aus. Das ist richtig: Die Hälfte verfällt schon beim Senden, und für den Rest reicht die Leitung.
+Verworfen, alles gemessen: nur, was beim Sender verfällt (in Rust bei zwei Dritteln und 85 % meist 10 bis 13 %); nur die Laufzeit (steht für immer, sobald der Weg länger wird); ohne die Frage, ob das meiste Datagramme sind (in Rust neben einem Upload bis 96 %);
+ein einziger Stau genügt (in Rust 11 bis 13 % nach einem längeren Weg, denn QUIC hält dort alle 10 s kurz an, um den Weg neu zu messen). Die Grenze von 50 ms ist auf beiden aufgenommenen WLANs aus FQ30 gerechnet: 0,0 % der Zeit darüber. Nicht gemessen: zwei Computer, ein echtes Mobilfunknetz.
+
 **Mit alten Knoten:** Alle Kombinationen verstehen sich. Den einen `CREDIT` über 8 der fünften Alpha bei einer `queue` von 24 erkennt ein neuer Sender, solange weniger als 8 Items unterwegs sind.
 
 Tests: `go/fast_pace_test.go`, `rust/src/fast_pace_tests.rs`, `js/src/fast-pace.test.ts` (der Weg wird länger; der Sender merkt das ohne Zurückhalten; er wartet mit einem Blick, der eine Pause kostet; der Weg bleibt eine Minute langsam; er ist weit und langsam; er wird langsamer und dann länger; Bilder statt einzelner Items, wenn er länger wird; die Anwendung hört auf; was aufgehoben wird; welche
-`CREDIT`s bestätigen; ein `CREDIT` für alles während eines Blicks; der erste Blick; eine schwankende Laufzeit; eine kurze `queue`), `go/fast_window_test.go`, `rust/tests/fast_window.rs`, `js/src/fast-window.test.ts` (`queue` 24), `rust/src/fast_pace_ways_tests.rs` (FQ21, FQ27, FQ30, FQ31, `CREDIT 0`), `go/fast_pace_ways_test.go`.
+`CREDIT`s bestätigen; ein `CREDIT` für alles während eines Blicks; der erste Blick; eine schwankende Laufzeit; eine kurze `queue`), `go/fast_window_test.go`, `rust/tests/fast_window.rs`, `js/src/fast-window.test.ts` (`queue` 24), `rust/src/fast_pace_ways_tests.rs` (FQ21, FQ27, FQ30, FQ31, `CREDIT 0`), `go/fast_pace_ways_test.go`; Datagramme (FQ32): `go/quic_line_test.go`, `go/fast_beside_test.go`, `rust/src/quic_line_tests.rs`, `rust/src/quic_datagram_tests.rs`, `rust/src/fast_beside_tests.rs`.
 
 ### RL Relay und Router: eigene Durchsicht (angenommen und umgesetzt 2026-12-29, SPEC 0.209)
 

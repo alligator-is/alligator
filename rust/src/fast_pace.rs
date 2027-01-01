@@ -3,9 +3,10 @@
 //! `ahead` of it waits on the way. The rest waits here, where the oldest can still go and where the application
 //! sees it (`stream_line`). Same behaviour as go/fast_pace.go and js/src/fast-pace.ts.
 
-use crate::fast::{datagrams, in_datagrams};
+use crate::fast::in_datagrams;
 use crate::fast_queue::fast_rule;
-use crate::quic_datagram::datagram_line;
+use crate::quic_datagram::{datagram_line, is_stuck};
+use crate::quic_line::slow_datagrams;
 use crate::rpc_service::Output;
 use crate::stream::Stream;
 use std::collections::VecDeque;
@@ -40,14 +41,13 @@ const LOOK_SOON: Duration = Duration::from_secs(3);
 const LOOK_WAITS: Duration = Duration::from_secs(4);
 /// A rate that has not grown for so long is that of the way.
 const RATE_SETTLED: Duration = Duration::from_secs(4);
-/// QUIC measures the way of datagrams itself; if one waits longer than that, the way takes no more.
-const DATAGRAM_WAITS: Duration = Duration::from_millis(30);
 
 /// What a sender knows about the way of a fast stream (`stream_line`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StreamLine {
     /// The way takes less than is sent: items take longer than at best, and here one has waited for half of `ahead`,
-    /// too, or one was dropped in the last 300 ms. A program that can send less does it now.
+    /// too, or one was dropped in the last 300 ms. With datagrams: one has waited here for 30 ms, or packets take
+    /// 50 ms longer than at best, and some do not get through. A program that can send less does it now.
     pub slow: bool,
     /// Own items that wait here, their bytes, and for how long the oldest does.
     pub waiting: usize,
@@ -493,11 +493,11 @@ pub fn stream_line(s: &Stream) -> StreamLine {
     let d = s.e.data.lock().unwrap();
     let mut l = d.own.line(now);
     if in_datagrams(&s.c, &d, queue).is_some()
-        && let Some(q) = datagrams(&s.c)
+        && let Some(q) = &s.c.streams
     {
-        let dropped = l.dropped;
-        l = datagram_line(q, s.e.lane.number, now);
-        l.slow = l.waits > DATAGRAM_WAITS;
+        let (dropped, stuck) = (l.dropped, is_stuck(&q.datagrams, s.e.lane.number, now));
+        l = datagram_line(&q.datagrams, s.e.lane.number, now);
+        l.slow = slow_datagrams(q, now, l.waits, stuck);
         l.dropped = dropped;
     } else if let Some(p) = &d.own.pace {
         l.slow = tells_slow(p, now, l.waits);

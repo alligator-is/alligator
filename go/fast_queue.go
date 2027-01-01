@@ -21,6 +21,7 @@ type fastItem struct {
 	value any
 	frame []byte
 	since time.Time
+	held  time.Time // since when its place is taken: by it, or by those dropped before it
 }
 
 // queueOf is "queue" in a description; without it only the newest item counts.
@@ -147,15 +148,25 @@ func lateItem(c *RPCConn, e *callEntry, v any) bool {
 
 // keepOwn puts an own item behind those of its call that wait; c.mu is locked.
 func keepOwn(c *RPCConn, e *callEntry, item fastItem) {
+	now := time.Now()
+	item.since, item.held = now, now
+	var held time.Time
 	for len(e.own) > 0 && (len(e.own) >= fastQueue(c, e) || c.fast.bytes+len(item.frame) > maxFastBytes) {
-		takeOwn(c, e)
+		if gone := takeOwn(c, e); held.IsZero() {
+			held = gone.held
+		}
 		e.dropped++
 		if e.pace != nil {
-			e.pace.droppedAt = time.Now()
+			e.pace.droppedAt = now
 		}
 	}
-	item.since = time.Now()
 	e.own = append(e.own, item)
+	if !held.IsZero() {
+		e.own[0].held = held
+		if now.Sub(held) >= datagramHeld {
+			e.stuck = noteStuck(e.stuck, now)
+		}
+	}
 	c.fast.bytes += len(item.frame)
 }
 

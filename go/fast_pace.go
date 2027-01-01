@@ -41,15 +41,13 @@ const (
 	lookWaits = 4 * time.Second
 	// A rate that has not grown for so long is that of the way.
 	rateSettled = 4 * time.Second
-	// datagramWaits: QUIC measures the way of datagrams itself; if one waits longer than that, the way takes no
-	// more.
-	datagramWaits = 30 * time.Millisecond
 )
 
 // LineState is what a sender knows about the way of a fast stream (StreamLine).
 type LineState struct {
 	// Slow: the way takes less than is sent. Items take longer than at best, and here one has waited for half of ahead,
-	// too, or one was dropped in the last 300 ms. A program that can send less does it now.
+	// too, or one was dropped in the last 300 ms. With datagrams: one has waited here for 30 ms, or packets take 50 ms
+	// longer than at best, and some do not get through. A program that can send less does it now.
 	Slow bool
 	// Waiting own items here, their bytes, and for how long the oldest does.
 	Waiting      int
@@ -467,7 +465,7 @@ func StreamLine(s *Stream) LineState {
 		l.Waits = now.Sub(e.own[0].since)
 	}
 	if inDatagrams(s.c, e) {
-		l.Rate, l.Slow = rateOf(e.lately, now), l.Waits > datagramWaits
+		l.Rate, l.Slow = rateOf(e.lately, now), slowDatagrams(s.c, e, now, l.Waits)
 	} else if p := e.pace; p != nil {
 		l.Rate, l.Slow, l.UnderWay, l.Trip = rateOf(p.lately, now), tellsSlow(p, now, l.Waits), p.bytes, p.lastTrip
 		if len(p.trips) > 0 {

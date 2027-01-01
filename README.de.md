@@ -1151,3 +1151,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   länger still. Was gesendet wird und das Protokoll ändern sich nicht. SPEC 0.218.
 - „Zu langsam“ auch mit kurzer `queue` (FQ31, 2027-01-01): Mit `queue` 1 bis 4 wird das älteste Item verworfen, bevor es lange wartet, und nach 0.218 blieb die Meldung auf einer wirklich langsamen Leitung oft aus. Jetzt
   zählt auch, was in den letzten 300 ms verworfen wurde. SPEC 0.219.
+- „Zu langsam“ auch bei Datagrammen mit kurzer `queue` (FQ32, 2027-01-01): Über QUIC ohne `streamPace` blieb die Meldung in Go und Rust auf einer wirklich langsamen Leitung fast immer aus. Jetzt zählt auch, was QUIC selbst
+  misst: Alles braucht länger, und ein Teil kommt nicht durch. Gemessen steht die Meldung auf langsamen Leitungen 72 bis 100 % der Zeit und auf freien, auch neben einem großen Upload, gar nicht. SPEC 0.220.

@@ -142,3 +142,81 @@ func TestNotifyBesideALargeUpload(t *testing.T) {
 	}
 	t.Logf("%d came, %v", len(late), late)
 }
+
+// Datagrams have no CREDIT, and with a short "queue" the oldest goes before it has waited for long. So what waits here
+// does not say enough about a way that is slow, and some are dropped or lost on a free one, too (PLANUNG FQ32). Same
+// test as in rust/src/quic_line_tests.rs.
+func TestDatagramsWithAShortQueue(t *testing.T) {
+	for _, x := range []struct {
+		name         string
+		queue, burst int
+		gap          time.Duration
+		rate         float64 // bytes a second; an item has about 1075 of them on the way
+		upload       bool    // beside it, as fast as it goes
+		slow         bool
+	}{
+		{"a third", 1, 1, 10 * time.Millisecond, 36_000, false, true},
+		{"a third, queue 4", 4, 1, 10 * time.Millisecond, 36_000, false, true},
+		{"two thirds", 1, 1, 10 * time.Millisecond, 72_000, false, true},
+		{"less than nine tenths, lost on the way", 1, 1, 20 * time.Millisecond, 46_000, false, true},
+		{"free", 1, 1, 10 * time.Millisecond, 1_250_000, false, false},
+		{"free, three at once", 1, 3, 33 * time.Millisecond, 1_250_000, false, false},
+		{"free, ten at once, queue 4", 4, 10, 33 * time.Millisecond, 1_250_000, false, false},
+		{"beside an upload", 1, 1, 10 * time.Millisecond, 1_250_000, true, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			t.Parallel()
+			take := func(_ context.Context, _ Request, in iter.Seq2[any, error], _ func(any) error) (any, error) {
+				for range in {
+				}
+				return nil, nil
+			}
+			svc := mustService(t, []ServiceMethod{
+				{Name: "flow", ID: 50, Kind: KindInput, Describe: queued(x.queue), Stream: take},
+				{Name: "bulk", ID: 51, Kind: KindInput, Stream: take},
+			})
+			n := quicTestNode(t, svc, RPCConfig{})
+			c := quicOver(t, n, slowLine(t, n.quic.Addr, x.rate))
+			up, err := OpenStreamName(quicContext(t), c, "flow", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "no $fast", knowsFast(c, 50))
+			if x.upload {
+				bulk, err := OpenStreamName(quicContext(t), c, "bulk", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				go func() {
+					for StreamSend(t.Context(), bulk, make([]byte, 20_000)) == nil {
+					}
+				}()
+			}
+			slow, all := 0, 0
+			start := time.Now()
+			for next := start; time.Since(start) < 5*time.Second; time.Sleep(time.Millisecond) {
+				if !time.Now().Before(next) {
+					next = next.Add(x.gap)
+					for range x.burst {
+						if err := StreamSend(quicContext(t), up, make([]byte, 1000)); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if time.Since(start) > 2*time.Second { // until then the way fills up
+					all++
+					if StreamLine(up).Slow {
+						slow++
+					}
+				}
+			}
+			l := StreamLine(up)
+			if x.slow && slow < all/2 || !x.slow && slow > all/4 { // a computer that is busy may hold the program up for a moment
+				t.Errorf("slow %d of %d times, %+v", slow, all, l)
+			}
+			if x.burst > x.queue && l.Dropped == 0 {
+				t.Error("none dropped")
+			}
+		})
+	}
+}

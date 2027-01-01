@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -43,6 +44,8 @@ type fastState struct {
 	waiting   []*datagram           // what waits for the way out
 	notes     int                   // how many of them are NOTIFYs
 	wake      chan struct{}
+	sent      atomic.Uint64 // bytes that went out in datagrams
+	line      []lineCount   // what was counted in the last moments (quic_line.go)
 }
 
 // datagram is a NOTIFY that waits for the way out, or the turn of a call that has items.
@@ -279,7 +282,10 @@ func nextDatagram(c *RPCConn) []byte {
 		}
 		if len(d.call.own) > 0 {
 			frame := takeOwn(c, d.call).frame
-			d.call.lately = wentThrough(d.call.lately, time.Now(), len(frame))
+			now := time.Now()
+			d.call.lately = wentThrough(d.call.lately, now, len(frame))
+			x, _ := countLine(c, now)
+			c.fast.line = noteLine(c.fast.line, x)
 			return frame
 		}
 	}
@@ -308,6 +314,7 @@ func sendDatagrams(c *RPCConn, s *DatagramSealer) {
 		var large *quic.DatagramTooLargeError
 		if err := c.SC.Streams.conn.SendDatagram(b); err == nil {
 			bytesSent.Add(uint64(len(b)))
+			c.fast.sent.Add(uint64(len(b)))
 		} else if !errors.As(err, &large) { // lost where the way takes only tiny packets
 			return // the connection has ended
 		}

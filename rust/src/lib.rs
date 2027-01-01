@@ -130,6 +130,7 @@ pub mod qr;
 pub mod quic;
 mod quic_datagram;
 pub mod quic_dial;
+mod quic_line;
 pub mod quic_node;
 mod quic_path;
 pub mod quic_punch;

@@ -29,6 +29,7 @@ use crate::dht_blind::blake2s_keyed;
 use crate::hello::Hello;
 use crate::noise::{HandshakeConfig, Transport};
 use crate::quic_datagram::{DatagramEndpoint, QuicDatagrams, datagrams_of};
+use crate::quic_line::LineEvents;
 use crate::quic_path::{Proven, ProvenPaths, proven_address};
 use crate::quic_socket::{ConnectionIds, DhtPackets, SharedIo, WakeAtEnd, open_shared_socket};
 use crate::quic_tls::{quic_client_tls, quic_server_tls};
@@ -197,7 +198,7 @@ fn start_client<const SEND: bool>(
         .expect(infallible)
         .with_datagram(DatagramEndpoint)
         .expect(infallible)
-        .with_event(ProvenPaths)
+        .with_event((ProvenPaths, LineEvents))
         .expect(infallible)
         .start()
         .map_err(io::Error::other)
@@ -228,7 +229,7 @@ fn start_server(
         .expect(infallible)
         .with_datagram(DatagramEndpoint)
         .expect(infallible)
-        .with_event(ProvenPaths)
+        .with_event((ProvenPaths, LineEvents))
         .expect(infallible)
         .start()
         .map_err(io::Error::other)
@@ -356,7 +357,7 @@ impl Drop for QuicKeys {
 pub struct QuicStreams {
     /// where the endpoint is bound
     pub(crate) local: SocketAddr,
-    handle: Handle,
+    pub(crate) handle: Handle,
     acceptor: Mutex<StreamAcceptor>,
     /// `None` once the connection has ended
     keys: StdMutex<Option<QuicKeys>>,

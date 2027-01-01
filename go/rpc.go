@@ -158,12 +158,13 @@ type callEntry struct {
 	widened      bool       // the other side may send as many items ahead as queue says (widen)
 	viaDatagram  bool       // an item came in a datagram, the last with the counter lastDatagram
 	lastDatagram uint64
-	pace         *pace     // how much may be under way (StreamPace); nil = no limit
-	sentDatagram bool      // an own item went in a datagram, so all others do, too
-	wider        uint64    // so many items the other side lets come at once besides the initial window (its widen)
-	credited     bool      // it has confirmed some
-	dropped      uint64    // own items that never went out
-	lately       []through // what went out in datagrams in the last moments
+	pace         *pace       // how much may be under way (StreamPace); nil = no limit
+	sentDatagram bool        // an own item went in a datagram, so all others do, too
+	wider        uint64      // so many items the other side lets come at once besides the initial window (its widen)
+	credited     bool        // it has confirmed some
+	dropped      uint64      // own items that never went out
+	lately       []through   // what went out in datagrams in the last moments
+	stuck        []time.Time // when some were dropped in whose place something had waited for long (quic_line.go)
 }
 
 // RPCConn is a connection over which both sides send calls.

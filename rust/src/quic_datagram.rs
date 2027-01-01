@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 use crate::datagram::{DATAGRAM_COST, DatagramSealer, seal_datagram};
 use crate::fast_pace::{Lately, RATE_OVER, StreamLine, rate_of, went_through};
 use crate::fast_queue::{keep, take};
+use crate::quic_line::{HELD, STUCK_COUNTS, note_stuck, stays_stuck};
 
 /// A peer that takes less gets none: this much fits into every packet of QUIC.
 const MIN_SIZE: u64 = 1200;
@@ -44,11 +45,15 @@ pub(crate) struct Out {
     bytes: usize,
     /// what went out of each call in the last moments
     lately: HashMap<u64, Lately>,
+    /// when some of each call were dropped in whose place something had waited for long
+    stuck: HashMap<u64, VecDeque<Instant>>,
 }
 
 pub(crate) struct Plaintext {
     pub(crate) bytes: Vec<u8>,
     since: Instant,
+    /// since when its place is taken: by it, or by those dropped before it
+    held: Instant,
 }
 
 /// The plaintexts of one call, or the NOTIFYs. A new one takes the last turn of those before it, if the oldest
@@ -84,14 +89,27 @@ pub(crate) fn datagrams_of(h: &Handle) -> Arc<QuicDatagrams> {
 /// many older ones never go out for it.
 pub(crate) fn queue_datagram(q: &QuicDatagrams, call: Option<(u64, usize)>, bytes: Vec<u8>) -> u64 {
     let mut gone = 0;
-    let since = Instant::now();
-    let plaintext = Plaintext { bytes, since };
+    let now = Instant::now();
+    let plaintext = Plaintext {
+        bytes,
+        since: now,
+        held: now,
+    };
     {
         let out = &mut *q.out.lock().unwrap();
         let w = match call {
             Some((stream, queue)) => {
                 let w = out.calls.entry(stream).or_default();
+                let held = w.plaintexts.front().map(|x| x.held);
                 gone = keep(&mut w.plaintexts, plaintext, queue, &mut out.bytes);
+                if let (1.., Some(held), Some(first)) = (gone, held, w.plaintexts.front_mut()) {
+                    first.held = held;
+                    if now.duration_since(held) >= HELD {
+                        let counts = |x: &Instant| now.duration_since(*x) < STUCK_COUNTS;
+                        out.stuck.retain(|_, x| x.back().is_some_and(counts));
+                        note_stuck(out.stuck.entry(stream).or_default(), now);
+                    }
+                }
                 w
             }
             None => {
@@ -128,6 +146,12 @@ pub(crate) fn datagram_line(q: &QuicDatagrams, stream: u64, now: Instant) -> Str
         l.waits = w.plaintexts.front().map(since).unwrap_or_default();
     }
     l
+}
+
+/// Are items of the call with this stream dropped again and again in whose place something had waited for long?
+pub(crate) fn is_stuck(q: &QuicDatagrams, stream: u64, now: Instant) -> bool {
+    let out = q.out.lock().unwrap();
+    out.stuck.get(&stream).is_some_and(|x| stays_stuck(x, now))
 }
 
 /// The size of the plaintext whose turn it is; turns for which nothing waits any more end here.
