@@ -132,16 +132,21 @@ async fn window_of_the_input() {
     let methods = vec![
         method("wide", 40, queued(20), stay()),
         method("usual", 41, queued(16), stay()),
+        method("by 8", 42, queued(24), stay()),
     ];
     let addr = serve(create_service(methods).unwrap(), None).await;
-    for (method, window) in [(40, 20), (41, STREAM_WINDOW)] {
+    for (method, more) in [(40, vec![4]), (41, vec![]), (42, vec![4, 4])] {
         let mut sc = raw(&addr).await;
         say(&mut sc, &[call(1, method)]).await;
-        let n = window - STREAM_WINDOW;
-        let first = hear(&mut sc, if n > 0 { 2 } else { 1 }).await;
+        let window = STREAM_WINDOW + more.iter().sum::<u64>();
+        let first = hear(&mut sc, 1 + more.len()).await;
         let told = |f: &Frame| matches!(f, Frame::Notify { method, .. } if *method == METHOD_FAST);
         assert!(told(&first[0]), "{first:?}");
-        assert!(n == 0 || first[1] == Frame::Credit { id: 1, n });
+        let credits: Vec<_> = more
+            .iter()
+            .map(|n| Frame::Credit { id: 1, n: *n })
+            .collect();
+        assert_eq!(first[1..], credits);
         let mut frames = items(1, window);
         frames.push(call(3, 99));
         say(&mut sc, &frames).await;

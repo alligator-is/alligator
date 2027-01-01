@@ -90,16 +90,23 @@ func fastQueue(c *RPCConn, e *callEntry) int {
 // widen lets the other side of a fast stream send as many items ahead as may wait, if that is more than the
 // initial window (SPEC 5.7). Otherwise a burst comes in pieces of 16, one for each time there and back. Once
 // per call, also where there are datagrams: the other side may still send over the stream (StreamPace). At the
-// caller only after the CALL. c.mu is locked.
+// caller only after the CALL. A CREDIT for 8 items would look like one for items that have come, so with a queue
+// of 24 it is two for 4. c.mu is locked.
 func widen(c *RPCConn, e *callEntry) {
 	more := fastQueue(c, e) - StreamWindow
 	if more <= 0 || e.widened {
 		return
 	}
 	e.widened = true
-	for _, f := range stepEntry(c, e, CallEvent{Type: EvWiden, N: uint64(more)}).Send {
-		if b, err := EncodeFrames(f); err == nil {
-			queueEncoded(c, e.lane, f, b, true)
+	parts := []int{more}
+	if more == paceStep {
+		parts = []int{more / 2, more / 2}
+	}
+	for _, n := range parts {
+		for _, f := range stepEntry(c, e, CallEvent{Type: EvWiden, N: uint64(n)}).Send {
+			if b, err := EncodeFrames(f); err == nil {
+				queueEncoded(c, e.lane, f, b, true)
+			}
 		}
 	}
 }

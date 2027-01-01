@@ -6,19 +6,29 @@ use super::*;
 const SIZE: usize = 1000;
 const QUEUE: usize = 128;
 
-/// An application that offers an item each millisecond, and a way with 20 ms in each direction that takes
-/// `rate(ms)` bytes a second. Gives back for each item that arrived when that was and how long it waited on
-/// the way, and how often `is_slow` was said.
-fn run(ms: u64, ahead: Option<u64>, rate: impl Fn(u64) -> f64) -> (Vec<(u64, u64)>, u64) {
+/// `run_over` with 20 ms in each direction.
+fn run(ms: u64, ahead: Option<u64>, rate: impl Fn(u64) -> f64) -> (Vec<(u64, u64)>, Vec<u64>) {
+    run_over(ms, (QUEUE, 0), ahead, rate, |_| 20)
+}
+
+/// An application that offers an item each millisecond, or with `pictures` above 0 so many each 33 ms, and a way with
+/// `one_way(ms)` in each direction that takes `rate(ms)` bytes a second. Gives back for each item that arrived when
+/// that was and how long it waited on the way, and when `tells_slow` was said.
+fn run_over(
+    ms: u64,
+    (queue, pictures): (usize, usize),
+    ahead: Option<u64>,
+    rate: impl Fn(u64) -> f64,
+    one_way: impl Fn(u64) -> u64,
+) -> (Vec<(u64, u64)>, Vec<u64>) {
     let start = Instant::now();
     let at = |t: u64| start + Duration::from_millis(t);
     let mut p = ahead.map(|x| new_pace(Duration::from_millis(x), start));
     let (mut waiting, mut way) = (0, VecDeque::new());
-    let (mut out, mut room, mut slow) = (QUEUE as u64, 0.0, 0);
+    let (mut out, mut room, mut slow) = (queue as u64, 0.0, vec![]);
     let mut credits: VecDeque<u64> = VecDeque::new();
     let mut arrived = vec![];
     for t in 0..ms {
-        waiting = QUEUE.min(waiting + 1);
         while credits.front().is_some_and(|x| *x <= t) {
             credits.pop_front();
             out += STEP;
@@ -26,15 +36,27 @@ fn run(ms: u64, ahead: Option<u64>, rate: impl Fn(u64) -> f64) -> (Vec<(u64, u64
                 pace_credit(p, at(t), STEP);
             }
         }
-        while waiting > 0 && out > 0 && p.as_ref().is_none_or(|p| may_pace(p, at(t))) {
-            waiting -= 1;
-            if let Some(p) = &mut p {
-                paced(p, at(t), SIZE, (QUEUE as u64, out), waiting > 0);
+        let offered = match pictures {
+            0 => 1,
+            n if t.is_multiple_of(33) => n,
+            _ => 0,
+        };
+        for i in 0..=offered {
+            if i > 0 {
+                waiting = queue.min(waiting + 1);
             }
-            out -= 1;
-            way.push_back(t);
+            while waiting > 0 && out > 0 && p.as_ref().is_none_or(|p| may_pace(p, at(t))) {
+                waiting -= 1;
+                if let Some(p) = &mut p {
+                    paced(p, at(t), SIZE, queue as u64 - out, waiting > 0);
+                }
+                out -= 1;
+                way.push_back(t);
+            }
         }
-        slow += u64::from(p.as_ref().is_some_and(|p| is_slow(p, at(t))));
+        if p.as_ref().is_some_and(|p| tells_slow(p, at(t))) {
+            slow.push(t);
+        }
         room = if way.is_empty() {
             0.0
         } else {
@@ -42,10 +64,13 @@ fn run(ms: u64, ahead: Option<u64>, rate: impl Fn(u64) -> f64) -> (Vec<(u64, u64
         };
         while room >= SIZE as f64 && !way.is_empty() {
             room -= SIZE as f64;
-            arrived.push((t + 20, t - way.pop_front().unwrap()));
+            arrived.push((t + one_way(t), t - way.pop_front().unwrap()));
             if (arrived.len() as u64).is_multiple_of(STEP) {
-                credits.push_back(t + 40);
+                credits.push_back(t + 2 * one_way(t));
             }
+        }
+        if way.is_empty() {
+            room = 0.0; // what the way could have taken is over
         }
     }
     (arrived, slow)
@@ -61,6 +86,14 @@ fn seen(arrived: &[(u64, u64)], from: u64, to: u64) -> (u64, f64) {
     (of.iter().map(|x| x.1).max().unwrap_or(0), rate)
 }
 
+/// So long four of five waited on the way at most.
+fn most_wait(arrived: &[(u64, u64)], from: u64, to: u64) -> u64 {
+    let of = arrived.iter().filter(|x| (from..to).contains(&x.0));
+    let mut waited: Vec<_> = of.map(|x| x.1).collect();
+    waited.sort_unstable();
+    waited[waited.len() * 4 / 5]
+}
+
 #[test]
 fn a_slow_way_does_not_fill_up() {
     let (free, _) = run(5000, None, |_| 125_000.0);
@@ -70,7 +103,7 @@ fn a_slow_way_does_not_fill_up() {
     let (waits, rate) = seen(&paced, 2000, 5000);
     assert!(waits <= 170, "{waits} ms");
     assert!(rate > 115_000.0, "{rate} bytes/s");
-    assert!(slow > 2000, "said only for {slow} ms");
+    assert!(slow.len() > 2000, "said only for {} ms", slow.len());
 }
 
 #[test]
@@ -78,27 +111,211 @@ fn a_free_way_is_not_held_up() {
     let (arrived, slow) = run(3000, Some(50), |_| 10_000_000.0);
     let (waits, rate) = seen(&arrived, 500, 3000);
     assert!(waits <= 2 && rate > 990_000.0, "{waits} ms, {rate} bytes/s");
-    assert_eq!(slow, 0);
+    assert_eq!(slow.len(), 0);
 }
 
 #[test]
 fn a_way_that_becomes_slower_and_free_again() {
     let rate = |t| {
-        if (2000..4000).contains(&t) {
+        if (2000..7000).contains(&t) {
             60_000.0
         } else {
             2_000_000.0
         }
     };
-    let (arrived, _) = run(6000, Some(50), rate);
-    let (waits, slowly) = seen(&arrived, 2800, 4000);
-    assert!(waits < 400, "{waits} ms");
-    assert!(slowly > 50_000.0, "{slowly} bytes/s");
-    let (waits, fast) = seen(&arrived, 4600, 6000);
+    let (arrived, _) = run(9000, Some(50), rate);
+    // Until then what was on the way has gone through.
+    let (waits, slowly) = seen(&arrived, 5000, 7000);
+    let most = most_wait(&arrived, 5000, 7000);
+    assert!(most < 200 && waits < 400, "{most} ms, at most {waits} ms");
+    assert!(slowly > 58_000.0, "{slowly} bytes/s");
+    let (waits, fast) = seen(&arrived, 7600, 9000);
     assert!(
         waits <= 20 && fast > 950_000.0,
         "{waits} ms, {fast} bytes/s"
     );
+}
+
+/// For how many ms the way was slow from then on.
+fn slow_from(slow: &[u64], from: u64) -> usize {
+    slow.iter().filter(|t| **t >= from).count()
+}
+
+/// From one network to another: the CREDITs take longer, but nothing waits on the way.
+#[test]
+fn a_way_that_becomes_longer() {
+    let one_way = |t| if t < 3000 { 20 } else { 60 };
+    let (arrived, slow) = run_over(10_000, (QUEUE, 0), Some(50), |_| 10_000_000.0, one_way);
+    let (waits, rate) = seen(&arrived, 5000, 10_000);
+    assert!(waits <= 2 && rate > 990_000.0, "{waits} ms, {rate} bytes/s");
+    assert_eq!(slow_from(&slow, 5000), 0);
+}
+
+/// What is known about the way without anything on it counts only for a time; it has to be looked at again.
+#[test]
+fn a_way_that_stays_slow_does_not_fill_up_later() {
+    let rate = |t| if t < 2000 { 2_000_000.0 } else { 40_000.0 };
+    let (arrived, slow) = run(60_000, Some(50), rate);
+    let (_, rate) = seen(&arrived, 40_000, 60_000);
+    let most = most_wait(&arrived, 40_000, 60_000);
+    assert!(most <= 300 && rate > 38_000.0, "{most} ms, {rate} bytes/s");
+    assert!(slow_from(&slow, 40_000) > 19_000);
+}
+
+/// The longer the way, the later the sender learns what it did. It must not send too much, then nothing, and again.
+#[test]
+fn a_way_that_is_far_and_slow_does_not_run_dry() {
+    for (ahead, one_way, slowly) in [
+        (50, 50, 125_000.0),
+        (50, 100, 60_000.0),
+        (50, 100, 250_000.0),
+        (20, 100, 125_000.0),
+        (20, 100, 250_000.0),
+    ] {
+        let rate = |t| if t < 3000 { 5.0 * slowly } else { slowly };
+        let (arrived, _) = run_over(20_000, (QUEUE, 0), Some(ahead), rate, |_| one_way);
+        let (_, rate) = seen(&arrived, 8000, 20_000);
+        let most = most_wait(&arrived, 8000, 20_000);
+        assert!(
+            rate > 0.97 * slowly && most <= 135,
+            "{ahead} ms ahead, {one_way} ms, {slowly} bytes/s: {rate} bytes/s, {most} ms"
+        );
+    }
+}
+
+/// Two things at once: the way is slow, and then it becomes longer, too. The sender has to tell one from the other.
+#[test]
+fn a_way_that_becomes_slower_and_then_longer() {
+    for (queue, ahead, before, slowly, least) in [
+        (128, 60, 30, 60_000.0, 58_000.0),
+        (128, 60, 60, 60_000.0, 58_000.0),
+        (128, 20, 60, 125_000.0, 121_000.0),
+        (24, 50, 60, 60_000.0, 58_000.0),
+        (24, 60, 30, 125_000.0, 121_000.0),
+        (16, 50, 30, 60_000.0, 58_000.0),
+    ] {
+        let rate = |t| if t < 3000 { 5.0 * slowly } else { slowly };
+        let one_way = |t| if t < 8000 { before } else { 2 * before };
+        let (arrived, _) = run_over(40_000, (queue, 0), Some(ahead), rate, one_way);
+        let (_, rate) = seen(&arrived, 28_000, 40_000);
+        let most = most_wait(&arrived, 28_000, 40_000);
+        assert!(
+            rate > least && most <= 200,
+            "queue {queue}, {ahead} ms ahead, {before} ms, {slowly} bytes/s: {rate} bytes/s, {most} ms"
+        );
+    }
+}
+
+/// To see how long the way is now, the sender lets less out for a moment. Pictures must not stand still because of
+/// that.
+#[test]
+fn pictures_keep_coming_while_the_sender_looks() {
+    for rate in [500_000.0, 1_250_000.0] {
+        let one_way = |t| if t < 3000 { 20 } else { 60 };
+        let (arrived, slow) = run_over(10_000, (QUEUE, 10), Some(50), |_| rate, one_way);
+        let at: Vec<_> = arrived.iter().map(|x| x.0).filter(|t| *t >= 3200).collect();
+        let pause = at.windows(2).map(|x| x[1] - x[0]).max().unwrap();
+        let late = slow_from(&slow, 8500);
+        assert!(
+            pause < 120 && late == 0,
+            "{rate} bytes/s: nothing for {pause} ms, slow for {late} ms"
+        );
+    }
+}
+
+/// Where 8 items take long, holding back for a look costs a pause. So nothing is held back at first: `slow` is said all
+/// the time.
+#[test]
+fn the_sender_waits_with_a_look_that_would_cost_a_pause() {
+    let rate = |t| if t < 2000 { 2_000_000.0 } else { 37_500.0 };
+    let (_, slow) = run(9000, Some(50), rate);
+    let then = slow_from(&slow, 6000);
+    let first = slow_from(&slow, 3000) - then;
+    assert!(
+        first == 3000 && then < 3000,
+        "slow for {first} ms, then for {then} ms"
+    );
+}
+
+/// If hardly anything is under way by itself for a moment, the look costs nothing.
+#[test]
+fn the_sender_sees_a_longer_way_without_holding_back() {
+    let one_way = |t| if t < 3000 { 60 } else { 120 };
+    let (_, slow) = run_over(12_000, (QUEUE, 3), Some(50), |_| 500_000.0, one_way);
+    let first = slow_from(&slow, 3500) - slow_from(&slow, 4500);
+    let late = slow_from(&slow, 6000);
+    assert!(
+        first == 1000 && late == 0,
+        "slow for {first} ms, later for {late} ms"
+    );
+}
+
+/// An application that stops is not told for ever that the way is slow.
+#[test]
+fn slow_ends_without_items() {
+    let t = Instant::now();
+    let ms = |n| t + Duration::from_millis(n);
+    let mut p = new_pace(Duration::from_millis(50), t);
+    for i in 0..24 {
+        paced(&mut p, ms(0), SIZE, i, true);
+    }
+    for at in [40, 200, 360] {
+        pace_credit(&mut p, ms(at), STEP);
+    }
+    assert_eq!(
+        [361, 859, 860].map(|t| is_slow(&p, ms(t))),
+        [true, true, false]
+    );
+    assert!(tells_slow(&p, ms(361)));
+    p.holds = true; // now the sender itself lets less out, to see how long the way is
+    assert!(!tells_slow(&p, ms(361)));
+    p.holds = false;
+    for i in 0..8 {
+        paced(&mut p, ms(1000), SIZE, i, true);
+    }
+    // those do not arrive
+    assert_eq!(
+        [1065, 1066, 9000].map(|t| is_slow(&p, ms(t))),
+        [false, true, true]
+    );
+}
+
+#[test]
+fn only_what_may_still_be_the_best_is_kept() {
+    let t = Instant::now();
+    let mut p = new_pace(Duration::from_millis(50), t);
+    for i in 0..80_000 {
+        let at = t + Duration::from_micros(100) * i; // 10 a millisecond
+        paced(&mut p, at, SIZE, 0, false);
+        if i % 8 == 7 {
+            pace_credit(&mut p, at + Duration::from_millis(5 + u64::from(i % 3)), 8);
+        }
+    }
+    let kept = (p.trips.len(), p.rates.len(), p.lately.len());
+    assert!(kept.0 < 5 && kept.1 < 50 && kept.2 < 400, "{kept:?}");
+}
+
+#[test]
+fn which_credits_only_widen_the_window() {
+    for (n, under_way, window, queue, only) in [
+        (48, 10, 16, Some(64), true),
+        (4, 10, 16, Some(24), true), // a queue of 24: two for 4
+        (4, 10, 20, Some(24), true),
+        (4, 10, 24, Some(24), false), // more than the queue
+        (8, 10, 16, Some(24), false),
+        (8, 7, 16, Some(24), true), // for more than are under way
+        (8, 7, 16, Some(16), false),
+        (0, 10, 16, Some(64), true),
+        (48, 10, 16, None, true),
+        (8, 10, 16, None, false),
+        (16, 16, 16, Some(1), false),
+    ] {
+        let got = widens(n, under_way, window, queue);
+        assert_eq!(
+            got, only,
+            "{n} with {under_way} of {window}, queue {queue:?}"
+        );
+    }
 }
 
 /// Items that were under way before the pace began are not confused with later ones.
@@ -108,7 +325,7 @@ fn older_items_are_confirmed_first() {
     let ms = |n| t + Duration::from_millis(n);
     let mut p = new_pace(Duration::from_millis(50), t);
     for i in 0..10 {
-        paced(&mut p, ms(100), SIZE, (16, 11 - i), true); // 5 were under way
+        paced(&mut p, ms(100), SIZE, 5 + i, true); // 5 were under way
     }
     pace_credit(&mut p, ms(110), STEP);
     assert_eq!((p.sent.len(), p.bytes), (7, 7 * SIZE));

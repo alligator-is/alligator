@@ -196,11 +196,7 @@ func flushFast(s *Stream) <-chan struct{} {
 		}
 		item := takeOwn(c, e)
 		if e.pace != nil {
-			all := StreamWindow
-			if peerWidened(c, e) {
-				all = fastQueue(c, e)
-			}
-			pacedOut(e.pace, now, len(item.frame), all-int(min(e.st.Out, uint64(all))), len(e.own) > 0)
+			pacedOut(e.pace, now, len(item.frame), int(underWay(e)), len(e.own) > 0)
 		}
 		r := stepEntry(c, e, CallEvent{Type: EvSendItem, Value: item.value})
 		for _, f := range r.Send {

@@ -7,8 +7,10 @@ use crate::bundle::pad_message;
 use crate::callstate::{CallEvent, STREAM_WINDOW, may_receive_item, may_send_item};
 use crate::cbor::Value;
 use crate::datagram::{DatagramOpener, datagram_frame, open_datagram};
-use crate::fast_pace::{Pace, STEP, StreamLine, all_credits, may_pace, pace_credit, paced};
-use crate::fast_queue::{MAX_FAST_ITEMS, Rule, fast_entry, fast_rule, keep, make_room, take};
+use crate::fast_pace::{Pace, STEP, StreamLine, may_pace, pace_credit, paced, widens};
+use crate::fast_queue::{
+    MAX_FAST_ITEMS, MAX_FAST_QUEUE, Rule, fast_entry, fast_rule, keep, make_room, take,
+};
 use crate::frames::Frame;
 use crate::goaway::value_size;
 use crate::lanes::break_off;
@@ -67,10 +69,10 @@ pub(crate) struct Own {
     flushing: bool,
     /// how much may be under way (`stream_pace`)
     pub(crate) pace: Option<Pace>,
-    /// the first CREDIT, and whether it came before one for 8 items can
-    first_credit: Option<(u64, bool)>,
-    /// a later one was that of `widen`
-    widened: bool,
+    /// so many items the other side lets come at once besides the initial window (its `widen`)
+    wider: u64,
+    /// a CREDIT has confirmed some
+    credited: bool,
     /// one went in a datagram, so all others do, too
     in_datagrams: bool,
     /// never went out
@@ -90,25 +92,23 @@ impl Own {
     }
 }
 
-/// Has the other side let more items come at once than the initial window (`widen`)?
-fn peer_widened(own: &Own, queue: usize) -> bool {
-    let is = |(n, early): (u64, bool)| n + STREAM_WINDOW == queue as u64 && (early || n != STEP);
-    own.widened || own.first_credit.is_some_and(is)
+/// So many items this side has sent without a CREDIT for them yet: of the initial window and of what came to it
+/// (`widen`).
+fn under_way(d: &EntryData) -> u64 {
+    (STREAM_WINDOW + d.own.wider).saturating_sub(d.st.out)
 }
 
 /// A CREDIT for what this side sends; before the step of the call.
 pub(crate) fn on_credit(c: &RpcConn, e: &EntryRef, n: u64) {
-    let queue = fast_rule(c, e).queue;
+    let known = e.callee || c.fast.lock().unwrap().peer.is_some();
+    let queue = known.then(|| fast_rule(c, e).queue);
     let d = &mut *e.data.lock().unwrap();
-    let before = peer_widened(&d.own, queue);
-    let own = &mut d.own;
-    let early = STREAM_WINDOW.saturating_sub(d.st.out) < STEP;
-    own.first_credit.get_or_insert((n, early));
-    own.widened |= n + STREAM_WINDOW == queue as u64 && n != STEP;
-    if !before && peer_widened(own, queue) {
-        return; // it confirms nothing
+    if widens(n, under_way(d), STREAM_WINDOW + d.own.wider, queue) {
+        d.own.wider = (d.own.wider + n).min(MAX_FAST_QUEUE as u64);
+        return;
     }
-    if let Some(p) = &mut own.pace {
+    d.own.credited = true;
+    if let Some(p) = &mut d.own.pace {
         pace_credit(p, Instant::now(), n);
     }
 }
@@ -132,8 +132,7 @@ pub(crate) fn in_datagrams<'a>(
     queue: usize,
 ) -> Option<&'a Arc<QuicDatagrams>> {
     let own = &d.own;
-    let wide =
-        queue as u64 > STREAM_WINDOW && (own.first_credit.is_none() || peer_widened(own, queue));
+    let wide = queue as u64 > STREAM_WINDOW && (own.wider > 0 || !own.credited);
     let stream = own.pace.is_some() && wide && !own.in_datagrams;
     datagrams(c).filter(|_| !stream)
 }
@@ -177,7 +176,8 @@ pub(crate) fn on_fast(st: &mut FastState, args: &[Value]) {
 /// Lets the other side of a fast stream send as many items ahead as may wait, if that is more than the initial
 /// window (SPEC 5.7). Otherwise a burst comes in pieces of 16, one for each time there and back. Once per call,
 /// also where there are datagrams: the other side may still send over the stream (`stream_pace`). At the caller
-/// only after the CALL.
+/// only after the CALL. A CREDIT for 8 items would look like one for items that have come, so with a queue of 24 it
+/// is two for 4.
 pub(crate) fn widen(c: &RpcConn, e: &EntryRef) {
     let n = (fast_rule(c, e).queue as u64).saturating_sub(STREAM_WINDOW);
     if n == 0 {
@@ -186,8 +186,12 @@ pub(crate) fn widen(c: &RpcConn, e: &EntryRef) {
     if std::mem::replace(&mut e.data.lock().unwrap().widened, true) {
         return;
     }
-    if let Some(b) = encode_fitting(&Frame::Credit { id: e.id, n }) {
-        step_encoded(c, e, CallEvent::Widen(n), b);
+    let parts = if n == STEP { 2 } else { 1 };
+    let n = n / parts;
+    for _ in 0..parts {
+        if let Some(b) = encode_fitting(&Frame::Credit { id: e.id, n }) {
+            step_encoded(c, e, CallEvent::Widen(n), b);
+        }
     }
 }
 
@@ -219,7 +223,8 @@ pub(crate) fn send_fast(s: &Stream, value: Value, b: Vec<u8>) -> Result<(), Call
     if !may_send_item(&d.st) {
         return Err(end_error(&s.e, d));
     }
-    if in_datagrams(&s.c, d, queue).is_some() && d.own.items.is_empty() {
+    // while somebody still sends an older one over the stream, this one waits behind it
+    if in_datagrams(&s.c, d, queue).is_some() && !d.own.flushing {
         let sent = item_in_datagram(&s.c, &s.e, d, queue, value);
         return sent.ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("item not encodable")));
     }
@@ -297,10 +302,9 @@ fn flush_fast(c: &RpcConn, e: &EntryRef) -> Flushed {
                 d.own.flushing = false;
                 return Flushed::All;
             };
-            let credits = (all_credits(peer_widened(&d.own, queue), queue), d.st.out);
-            let more = !d.own.items.is_empty();
+            let (under_way, more) = (under_way(d), !d.own.items.is_empty());
             if let Some(p) = &mut d.own.pace {
-                paced(p, now, item.frame.len(), credits, more);
+                paced(p, now, item.frame.len(), under_way, more);
             }
             item
         };

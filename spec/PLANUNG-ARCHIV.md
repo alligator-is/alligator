@@ -8352,6 +8352,43 @@ Tests: `rust/src/fast_pace_tests.rs`, `go/fast_pace_test.go`, `js/src/fast-pace.
 Aufrufer, der das Fenster nicht vergrößert), `rust/src/quic_datagram_tests.rs`, `rust/src/fast_beside_tests.rs`, `go/fast_beside_test.go` (FQ16); über alle Sprachen `pieces` mit `streamPace` (`interop/run.ts`,
 `interop/quic.ts`): 200 von 200 Items, auch über eine Leitung, die 10 % verliert.
 
+### FQ17 Die Bremse überprüft (angenommen und umgesetzt 2027-01-01, SPEC 0.216)
+
+Die Bremse aus FQ12 bis FQ15 noch einmal ganz durchgesehen und nachgerechnet, bevor eine Version mit ihr erscheint. Protokoll und FQ16 waren in Ordnung. Acht Stellen sind geändert, eine nach einem Versuch nicht (FQ24):
+
+| Nr. | Befund | Entscheid |
+|---|---|---|
+| FQ17 | Wird der Weg länger, aber nicht langsamer (WLAN zu Mobilfunk, 30 auf 150 ms hin und zurück), hielt die Bremse das bis zu 20 s lang für einen Stau und ließ von 2,4 Mbit/s noch 0,4 bis 0,6 durch. Auf einem Weg, der lange langsam blieb, vergaß sie umgekehrt nach 20 s, wie kurz er leer ist, und ließ mehr sich stauen als gewünscht. | Kommen die `CREDIT`s seit über 0,5 s immer zu spät, schaut der Sender auf 8 Items, vor denen unterwegs fast nichts wartet. Die 8 danach warten auf sie; aus dem Abstand der beiden `CREDIT`s ergibt sich, wie lange der Weg für 8 Items braucht, und daraus, wie viel der Laufzeit Warten war. Ist der Rest deutlich länger als bekannt, schaut er ein zweites Mal. Sieht er dasselbe, gilt der neue Wert, sonst ist der alte bestätigt, und er schaut nach 3 s noch einmal. Damit ein solcher Moment kommt, hält er Items zurück. Wo 8 Items länger brauchen als die halbe Laufzeit, kostet das eine Pause, in der ein Bild stillsteht, und wenn beide Seiten senden, trifft sie beide. Dort wartet er darum zuerst 4 s, ob der Moment von selbst kommt, und hält erst danach etwas zurück. Ohne Zurückhalten ist nicht sicher, dass die 8 direkt aufeinander folgten; dann zählt höchstens die Zeit, die sie beim höchsten Durchsatz seit dem Langsamwerden brauchen. Ganz leer laufen lässt er den Weg nur, wenn sich zwei Blicke widersprochen haben und 8 Items länger brauchen als der leere Weg: Sonst gäbe es bei jedem Wechsel eine Pause, in der ein Bild stillsteht. Solange es langsam bleibt, wiederholt er das alle 15 s, und schon nach 3 s, wenn viel weniger durchkommt als beim letzten Mal. Bevor der Durchsatz des langsam gewordenen Weges bekannt ist, schaut er nicht: Sonst ließe er danach nach dem alten Durchsatz hinaus. Einfach nach kürzerer Zeit zu vergessen ginge nicht: Auf einem vollen Weg ist jede gemessene Laufzeit zu lang. |
+| FQ18 | „Zu langsam“ blieb für immer stehen, wenn die Anwendung darauf ganz aufhörte zu senden. | Die letzte Laufzeit zählt dafür nur noch 0,5 s. Kommen Items gar nicht an, bleibt es bei „zu langsam“. |
+| FQ19 | Bei einer `queue` von 24 war der zusätzliche `CREDIT` einer über 8, wie die gewöhnlichen. Waren schon 8 Items unterwegs, hielt der Sender sie für angekommen. | Der Empfänger vergibt dann zwei zu 4. Damit gilt einfach: Ein `CREDIT` über 8 bestätigt, einer über eine andere Zahl vergrößert das Fenster. Die `queue` 24 zu verbieten hätte bestehende Beschreibungen ungültig gemacht. |
+| FQ20 | Rechenzeit: Für jedes Item ging der Sender alle Laufzeiten der letzten 20 s durch. In TypeScript waren das bei 2000 Items pro Sekunde 11 % eines Kerns, bei 10 000 mehr als ein ganzer. In Rust kostete die Zählung für `stream_line` bei Datagrammen auch ohne Bremse Zeit. | Aufgehoben wird nur, was noch das Beste werden kann; das Beste steht immer vorn. Jetzt sind es bei 20 000 Items pro Sekunde wenige Millisekunden je Sekunde. |
+| FQ21 | Nur Rust: Beim Wechsel vom Stream zu Datagrammen konnte ein neues Item eines überholen, das der Sender gerade für den Stream genommen hatte. Ein alter Empfänger verwarf das ältere dann. | Solange noch jemand über den Stream sendet, stellt sich das neue hinten an, wie in Go. |
+| FQ22 | Der Text in 5.7 sagte, jeder `CREDIT` bestätige 8 Items. Auf einen `CREDIT 0` als ersten reagierte Go anders als Rust und TypeScript. | Text ergänzt; `CREDIT 0` sagt in allen drei Sprachen nichts. |
+| FQ23 | Auf langsamen Wegen mit langer Laufzeit schwang die Bremse: Kam ein einziger `CREDIT` rechtzeitig, ließ sie doppelt so viel hinaus, dann staute es sich, dann kam eine Zeit lang nichts. Bei 200 ms hin und zurück nutzte sie von 1 oder 2 Mbit/s nur rund drei Viertel (`ahead` 20 ms). Dazu vergaß sie nach 0,5 s, was der Weg schafft, weil sie selbst weniger hinausließ, und bremste sich so weiter herunter. | Nach einem verspäteten `CREDIT` auf einem Weg, der voll ist, lässt sie eine Laufzeit lang nicht mehr doppelt hinaus. Der bekannte Durchsatz gilt weiter, solange Items beim Sender warten und sich unterwegs nichts staut. Zeigt ein Blick nach FQ17, dass mehr durchginge, darf etwas mehr unterwegs warten, damit der Weg zwischen zwei `CREDIT`s nicht leer läuft. |
+| FQ24 | Brach ein weiter Weg plötzlich ein (200 ms, 10 auf 1 Mbit/s), rechnete der Sender noch fast eine Sekunde mit dem alten Durchsatz und ließ zu viel hinaus: Ein niedrigerer galt nur, wenn beim Sender noch Items warteten, und Bilder gehen auf einem freien Weg alle sofort hinaus. | Bleibt so. Versucht und wieder entfernt: Kommen zwei `CREDIT`s nacheinander zu spät und der zweite noch deutlich später als der erste, galt der niedrigere Durchsatz sofort. Gerechnet half das. In echten Anrufen über QUIC standen die Bilder dadurch länger still: Gehen Pakete verloren, kommen die `CREDIT`s stoßweise, und der Sender hielt den Weg für langsamer, als er war. |
+| FQ25 | Hält der Sender für einen Blick nach FQ17 Items zurück, lässt er selbst weniger hinaus. `streamLine` meldete dabei „zu langsam“, und eine Anwendung senkte ihre Datenrate stark, obwohl der Weg gleich danach wieder mehr durchließ. | Solange er dafür zurückhält, meldet `slow` nichts. Was wartet und wie lange, steht weiter im Bericht. |
+
+Gemessen in echten Anrufen einer Anwendung, alte und neue Fassung abwechselnd. „Steht“: so viele Sekunden stand das Bild je Seite und Anruf still; Datenrate nach dem Wechsel. 10 Mbit/s gehen nach 5 s auf die genannte Leitung:
+
+| Leitung | Runden | steht, alt | steht, neu | kbit/s, alt | kbit/s, neu |
+|---|---|---|---|---|---|
+| TCP, 1 Mbit/s | 10 | 0,22 ± 0,04 | 0,30 ± 0,05 | 675 | 672 |
+| TCP, 0,5 Mbit/s | 8 | 1,16 ± 0,09 | 1,12 ± 0,10 | 249 | 244 |
+| TCP, 1 Mbit/s, 200 ms hin und zurück | 8 | 0,89 ± 0,08 | 0,70 ± 0,07 | 607 | 591 |
+| TCP, nur länger (30 auf 150 ms) | 7 | 0 | 0 | 168 | 1733 |
+| TCP, 2 Mbit/s, 10 s später länger (30 auf 120 ms) | 14 | 0,02 ± 0,02 | 0,13 ± 0,05 | 299 | 1163 |
+| QUIC, 1 Mbit/s | 10 | 0,70 ± 0,05 | 0,63 ± 0,05 | 569 | 566 |
+| QUIC, 1 Mbit/s, 2 % Verlust | 10 | 0,85 ± 0,09 | 0,95 ± 0,07 | 461 | 441 |
+| QUIC, 1 Mbit/s, 200 ms hin und zurück | 12 | 2,21 ± 0,13 | 1,93 ± 0,14 | 451 | 496 |
+| QUIC, nur länger (30 auf 150 ms) | 7 | 0,05 ± 0,03 | 0,08 ± 0,04 | 191 | 1602 |
+
+Nur in einem Fall ist ein Nachteil gesichert: Wird die Leitung erst langsamer und dann länger, steht das Bild etwas öfter still. Dafür kommt viermal so viel an, und das Bild hat 95 statt 35 % der Zeit die volle Größe. Die alte Fassung blieb so weit unter dem, was die Leitung schafft, dass nichts stocken konnte; die neue kommt ihr nahe, und ein Blick nach FQ17 kostet dann gelegentlich eine Pause. Elf Varianten dagegen halfen in der Rechnung nicht deutlich. Nachgerechnet steht das Bild auch auf einer Leitung von 1 Mbit/s, die zugleich langsamer und länger wird, später im Anruf öfter still (0,2 bis 0,3 s in 14 s), bei zwei- bis dreimal so viel Bild.
+
+**Mit alten Knoten:** Alle Kombinationen verstehen sich. Den einen `CREDIT` über 8 der fünften Alpha bei einer `queue` von 24 erkennt ein neuer Sender, solange weniger als 8 Items unterwegs sind.
+
+Tests: `go/fast_pace_test.go`, `rust/src/fast_pace_tests.rs`, `js/src/fast-pace.test.ts` (der Weg wird länger; der Sender merkt das ohne Zurückhalten; er wartet mit einem Blick, der eine Pause kostet; der Weg bleibt eine Minute langsam; er ist weit und langsam; er wird langsamer und dann länger; Bilder statt einzelner Items, wenn er länger wird; die Anwendung hört auf; was aufgehoben wird; welche
+`CREDIT`s bestätigen), `go/fast_window_test.go`, `rust/tests/fast_window.rs`, `js/src/fast-window.test.ts` (`queue` 24), `rust/src/fast_pace_ways_tests.rs` (FQ21, `CREDIT 0`), `go/fast_pace_ways_test.go`.
+
 ### RL Relay und Router: eigene Durchsicht (angenommen und umgesetzt 2026-12-29, SPEC 0.209)
 
 Das Relay und das Hole Punching noch einmal ganz durchgesehen, mit der Frage: Was kann ein einzelner Peer, ein Inhaber einer Reservierung oder ein Relay anderen antun?

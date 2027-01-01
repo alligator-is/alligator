@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { type AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { Value } from "./cbor.ts";
-import { isSlow, mayPace, newPace, paceCredit, pacedOut } from "./fast-pace.ts";
+import { isSlow, mayPace, newPace, paceCredit, pacedOut, tellsSlow, widens } from "./fast-pace.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND } from "./manifest.ts";
@@ -19,42 +19,47 @@ const QUEUE = 128;
 type Arrival = { at: number; waited: number };
 
 /**
- * An application that offers an item each millisecond, and a way with 20 ms in each direction that takes `rate(ms)`
- * bytes a second. Gives back for each item that arrived when that was and how long it waited on the way, and how
- * often `isSlow` was said.
+ * An application that offers an item each millisecond, or `pictures` items each 33 ms, and a way with 20 ms in each
+ * direction, or `oneWay(ms)`, that takes `rate(ms)` bytes a second. Gives back for each item that arrived when that was and how long it waited
+ * on the way, and when `tellsSlow` was said.
  */
-function run(ms: number, aheadMs: number | undefined, rate: (ms: number) => number): { arrived: Arrival[]; slow: number } {
+function run(ms: number, aheadMs: number | undefined, rate: (ms: number) => number, oneWay: (ms: number) => number = () => 20, queue = QUEUE, pictures = 0): { arrived: Arrival[]; slow: number[] } {
 	const p = aheadMs === undefined ? undefined : newPace(aheadMs);
-	const [way, credits, arrived]: [number[], number[], Arrival[]] = [[], [], []];
-	let [waiting, out, room, slow] = [0, QUEUE, 0, 0];
+	const [way, credits, arrived, slow]: [number[], number[], Arrival[], number[]] = [[], [], [], []];
+	let [waiting, out, room] = [0, queue, 0];
 	for (let t = 0; t < ms; t++) {
-		waiting = Math.min(waiting + 1, QUEUE);
 		while (credits.length > 0 && credits[0]! <= t) {
 			credits.shift();
 			out += 8;
 			if (p) paceCredit(p, t, 8);
 		}
-		while (waiting > 0 && out > 0 && (!p || mayPace(p, t))) {
-			waiting--;
-			if (p) pacedOut(p, t, SIZE, QUEUE - out, waiting > 0);
-			out--;
-			way.push(t);
+		const offered = pictures === 0 ? 1 : t % 33 === 0 ? pictures : 0;
+		for (let i = 0; i <= offered; i++) {
+			if (i > 0) waiting = Math.min(waiting + 1, queue);
+			while (waiting > 0 && out > 0 && (!p || mayPace(p, t))) {
+				waiting--;
+				if (p) pacedOut(p, t, SIZE, queue - out, waiting > 0);
+				out--;
+				way.push(t);
+			}
 		}
-		if (p && isSlow(p, t)) slow++;
+		if (p && tellsSlow(p, t)) slow.push(t);
 		room = way.length === 0 ? 0 : room + rate(t) / 1000;
 		while (room >= SIZE && way.length > 0) {
 			room -= SIZE;
-			arrived.push({ at: t + 20, waited: t - way.shift()! });
-			if (arrived.length % 8 === 0) credits.push(t + 40);
+			arrived.push({ at: t + oneWay(t), waited: t - way.shift()! });
+			if (arrived.length % 8 === 0) credits.push(t + 2 * oneWay(t));
 		}
+		if (way.length === 0) room = 0; // what the way could have taken is over
 	}
 	return { arrived, slow };
 }
 
-/** The longest wait on the way, and how many bytes a second came through. */
-function seen(arrived: Arrival[], from: number, to: number): { waits: number; rate: number } {
+/** The longest wait on the way, that which four of five do not exceed, and how many bytes a second came through. */
+function seen(arrived: Arrival[], from: number, to: number): { waits: number; most: number; rate: number } {
 	const of = arrived.filter((x) => x.at >= from && x.at < to);
-	return { waits: Math.max(0, ...of.map((x) => x.waited)), rate: (of.length * SIZE * 1000) / (to - from) };
+	const waited = of.map((x) => x.waited).sort((a, b) => a - b);
+	return { waits: waited.at(-1) ?? 0, most: waited[Math.floor(waited.length * 0.8)] ?? 0, rate: (of.length * SIZE * 1000) / (to - from) };
 }
 
 test("a slow way does not fill up", () => {
@@ -62,21 +67,133 @@ test("a slow way does not fill up", () => {
 	assert.ok(free.waits > 900, `${free.waits} ms without a pace`); // the whole queue is on the way
 	const { arrived, slow } = run(5000, 50, () => 125_000);
 	const { waits, rate } = seen(arrived, 2000, 5000);
-	assert.ok(waits <= 170 && rate > 115_000 && slow > 2000, `${waits} ms, ${rate} bytes/s, slow for ${slow} ms`);
+	assert.ok(waits <= 170 && rate > 115_000 && slow.length > 2000, `${waits} ms, ${rate} bytes/s, slow for ${slow.length} ms`);
 });
 
 test("a free way is not held up", () => {
 	const { arrived, slow } = run(3000, 50, () => 10_000_000);
 	const { waits, rate } = seen(arrived, 500, 3000);
-	assert.ok(waits <= 2 && rate > 990_000 && slow === 0, `${waits} ms, ${rate} bytes/s, slow for ${slow} ms`);
+	assert.ok(waits <= 2 && rate > 990_000 && slow.length === 0, `${waits} ms, ${rate} bytes/s, slow for ${slow.length} ms`);
 });
 
 test("a way that becomes slower and free again", () => {
-	const { arrived } = run(6000, 50, (t) => (t >= 2000 && t < 4000 ? 60_000 : 2_000_000));
-	const slowly = seen(arrived, 2800, 4000);
-	assert.ok(slowly.waits < 400 && slowly.rate > 50_000, `${slowly.waits} ms, ${slowly.rate} bytes/s`);
-	const free = seen(arrived, 4600, 6000);
+	const { arrived } = run(9000, 50, (t) => (t >= 2000 && t < 7000 ? 60_000 : 2_000_000));
+	const slowly = seen(arrived, 5000, 7000); // until then what was on the way has gone through
+	assert.ok(slowly.most < 200 && slowly.waits < 400 && slowly.rate > 58_000, `${slowly.most} ms, at most ${slowly.waits} ms, ${slowly.rate} bytes/s`);
+	const free = seen(arrived, 7600, 9000);
 	assert.ok(free.waits <= 20 && free.rate > 950_000, `${free.waits} ms, ${free.rate} bytes/s`);
+});
+
+// From one network to another: the CREDITs take longer, but nothing waits on the way.
+test("a way that becomes longer", () => {
+	const { arrived, slow } = run(10_000, 50, () => 10_000_000, (t) => (t < 3000 ? 20 : 60));
+	const { waits, rate } = seen(arrived, 5000, 10_000);
+	const late = slow.filter((t) => t >= 5000).length;
+	assert.ok(waits <= 2 && rate > 990_000 && late === 0, `${waits} ms, ${rate} bytes/s, slow for ${late} ms`);
+});
+
+// What is known about the way without anything on it counts only for a time; it has to be looked at again.
+test("a way that stays slow does not fill up later", () => {
+	const { arrived, slow } = run(60_000, 50, (t) => (t < 2000 ? 2_000_000 : 40_000));
+	const { most, rate } = seen(arrived, 40_000, 60_000);
+	const said = slow.filter((t) => t >= 40_000).length;
+	assert.ok(most <= 300 && rate > 38_000 && said > 19_000, `${most} ms, ${rate} bytes/s, slow for ${said} ms`);
+});
+
+// The longer the way, the later the sender learns what it did. It must not send too much, then nothing, and again.
+test("a way that is far and slow does not run dry", () => {
+	for (const [aheadMs, oneWay, slowly] of [
+		[50, 50, 125_000],
+		[50, 100, 60_000],
+		[50, 100, 250_000],
+		[20, 100, 125_000],
+		[20, 100, 250_000],
+	] as const) {
+		const { arrived } = run(20_000, aheadMs, (t) => (t < 3000 ? 5 * slowly : slowly), () => oneWay);
+		const { most, rate } = seen(arrived, 8000, 20_000);
+		assert.ok(rate > 0.97 * slowly && most <= 135, `${aheadMs} ms ahead, ${oneWay} ms, ${slowly} bytes/s: ${rate} bytes/s, ${most} ms`);
+	}
+});
+
+// Two things at once: the way is slow, and then it becomes longer, too. The sender has to tell one from the other.
+test("a way that becomes slower and then longer", () => {
+	for (const [queue, aheadMs, before, slowly, least] of [
+		[128, 60, 30, 60_000, 58_000],
+		[128, 60, 60, 60_000, 58_000],
+		[128, 20, 60, 125_000, 121_000],
+		[24, 50, 60, 60_000, 58_000],
+		[24, 60, 30, 125_000, 121_000],
+		[16, 50, 30, 60_000, 58_000],
+	] as const) {
+		const { arrived } = run(40_000, aheadMs, (t) => (t < 3000 ? 5 * slowly : slowly), (t) => (t < 8000 ? before : 2 * before), queue);
+		const { most, rate } = seen(arrived, 28_000, 40_000);
+		assert.ok(rate > least && most <= 200, `queue ${queue}, ${aheadMs} ms ahead, ${before} ms, ${slowly} bytes/s: ${rate} bytes/s, ${most} ms`);
+	}
+});
+
+// To see how long the way is now, the sender lets less out for a moment. Pictures must not stand still because of that.
+test("pictures keep coming while the sender looks", () => {
+	for (const rate of [500_000, 1_250_000]) {
+		const { arrived, slow } = run(10_000, 50, () => rate, (t) => (t < 3000 ? 20 : 60), QUEUE, 10);
+		const at = arrived.map((x) => x.at).filter((t) => t >= 3200);
+		const pause = Math.max(...at.slice(1).map((t, i) => t - at[i]!));
+		const late = slow.filter((t) => t >= 8500).length;
+		assert.ok(pause < 120 && late === 0, `${rate} bytes/s: nothing for ${pause} ms, slow for ${late} ms`);
+	}
+});
+
+// Where 8 items take long, holding back for a look costs a pause. So nothing is held back at first: `slow` is said all the time.
+test("the sender waits with a look that would cost a pause", () => {
+	const { slow } = run(9000, 50, (t) => (t < 2000 ? 2_000_000 : 37_500));
+	const [first, then] = [slow.filter((t) => t >= 3000 && t < 6000).length, slow.filter((t) => t >= 6000).length];
+	assert.ok(first === 3000 && then < 3000, `slow for ${first} ms, then for ${then} ms`);
+});
+
+// If hardly anything is under way by itself for a moment, the look costs nothing.
+test("the sender sees a longer way without holding back", () => {
+	const { slow } = run(12_000, 50, () => 500_000, (t) => (t < 3000 ? 60 : 120), QUEUE, 3);
+	const [first, late] = [slow.filter((t) => t >= 3500 && t < 4500).length, slow.filter((t) => t >= 6000).length];
+	assert.ok(first === 1000 && late === 0, `slow for ${first} ms, later for ${late} ms`);
+});
+
+test("an application that stops is not told for ever that the way is slow", () => {
+	const p = newPace(50);
+	for (let i = 0; i < 24; i++) pacedOut(p, 0, SIZE, i, true);
+	paceCredit(p, 40, 8);
+	paceCredit(p, 200, 8);
+	paceCredit(p, 360, 8);
+	assert.deepEqual([isSlow(p, 361), isSlow(p, 859), isSlow(p, 860)], [true, true, false]);
+	assert.ok(tellsSlow(p, 361));
+	p.holds = true; // now the sender itself lets less out, to see how long the way is
+	assert.ok(!tellsSlow(p, 361));
+	p.holds = false;
+	for (let i = 0; i < 8; i++) pacedOut(p, 1000, SIZE, i, true);
+	assert.deepEqual([isSlow(p, 1065), isSlow(p, 1066), isSlow(p, 9000)], [false, true, true]); // those do not arrive
+});
+
+test("only what may still be the best is kept", () => {
+	const p = newPace(50);
+	for (let i = 0; i < 80_000; i++) {
+		pacedOut(p, i / 10, SIZE, 0, false); // 10 a millisecond
+		if (i % 8 === 7) paceCredit(p, i / 10 + 5 + (i % 3), 8);
+	}
+	assert.ok(p.trips.length < 5 && p.rates.length < 50 && p.lately.length < 400, `${p.trips.length}, ${p.rates.length}, ${p.lately.length}`);
+});
+
+test("which CREDITs only widen the window", () => {
+	for (const [n, underWay, window, queue, only] of [
+		[48, 10, 16, 64, true],
+		[4, 10, 16, 24, true], // a queue of 24: two for 4
+		[4, 10, 20, 24, true],
+		[4, 10, 24, 24, false], // more than the queue
+		[8, 10, 16, 24, false],
+		[8, 7, 16, 24, true], // for more than are under way
+		[8, 7, 16, 16, false],
+		[0, 10, 16, 64, true],
+		[48, 10, 16, undefined, true],
+		[8, 10, 16, undefined, false],
+		[16, 16, 16, 1, false],
+	] as const) assert.equal(widens(n, underWay, window, queue), only, `${n} with ${underWay} under way of ${window}, queue ${queue}`);
 });
 
 test("items that were under way before the pace began are not confused with later ones", () => {

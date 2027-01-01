@@ -1,6 +1,7 @@
 package alligator
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -16,9 +17,14 @@ const (
 type paceArrival struct{ at, waited int }
 
 // runPace: an application that offers an item each millisecond, and a way with 20 ms in each direction that takes
-// rate(ms) bytes a second. Gives back for each item that arrived when that was and how long it waited on the way,
-// and how often isSlow was said. ahead 0: without a pace.
-func runPace(ms int, ahead time.Duration, rate func(ms int) float64) (arrived []paceArrival, slow int) {
+// rate(ms) bytes a second. ahead 0: without a pace.
+func runPace(ms int, ahead time.Duration, rate func(ms int) float64) (arrived []paceArrival, slow []int) {
+	return runPaceOver(ms, paceQueue, 0, ahead, rate, func(int) int { return 20 })
+}
+
+// runPaceOver: with oneWay(ms) in each direction, and with pictures above 0 so many items each 33 ms. Gives back for
+// each item that arrived when that was and how long it waited on the way, and when tellsSlow was said.
+func runPaceOver(ms, queue, pictures int, ahead time.Duration, rate func(ms int) float64, oneWay func(ms int) int) (arrived []paceArrival, slow []int) {
 	start := time.Now()
 	at := func(t int) time.Time { return start.Add(time.Duration(t) * time.Millisecond) }
 	var p *pace
@@ -26,9 +32,8 @@ func runPace(ms int, ahead time.Duration, rate func(ms int) float64) (arrived []
 		p = newPace(ahead)
 	}
 	var way, credits []int
-	waiting, out, room := 0, paceQueue, 0.0
+	waiting, out, room := 0, queue, 0.0
 	for t := range ms {
-		waiting = min(waiting+1, paceQueue)
 		for len(credits) > 0 && credits[0] <= t {
 			credits = credits[1:]
 			out += paceStep
@@ -36,27 +41,41 @@ func runPace(ms int, ahead time.Duration, rate func(ms int) float64) (arrived []
 				paceCredit(p, at(t), paceStep)
 			}
 		}
-		for waiting > 0 && out > 0 && (p == nil || mayPace(p, at(t))) {
-			waiting--
-			if p != nil {
-				pacedOut(p, at(t), paceSize, paceQueue-out, waiting > 0)
-			}
-			out--
-			way = append(way, t)
+		offered := 1
+		if pictures > 0 && t%33 != 0 {
+			offered = 0
+		} else if pictures > 0 {
+			offered = pictures
 		}
-		if p != nil && isSlow(p, at(t)) {
-			slow++
+		for i := 0; i <= offered; i++ {
+			if i > 0 {
+				waiting = min(waiting+1, queue)
+			}
+			for waiting > 0 && out > 0 && (p == nil || mayPace(p, at(t))) {
+				waiting--
+				if p != nil {
+					pacedOut(p, at(t), paceSize, queue-out, waiting > 0)
+				}
+				out--
+				way = append(way, t)
+			}
+		}
+		if p != nil && tellsSlow(p, at(t)) {
+			slow = append(slow, t)
 		}
 		if room += rate(t) / 1000; len(way) == 0 {
 			room = 0
 		}
 		for room >= paceSize && len(way) > 0 {
 			room -= paceSize
-			arrived = append(arrived, paceArrival{t + 20, t - way[0]})
+			arrived = append(arrived, paceArrival{t + oneWay(t), t - way[0]})
 			way = way[1:]
 			if len(arrived)%paceStep == 0 {
-				credits = append(credits, t+40)
+				credits = append(credits, t+2*oneWay(t))
 			}
+		}
+		if len(way) == 0 {
+			room = 0 // what the way could have taken is over
 		}
 	}
 	return arrived, slow
@@ -74,6 +93,18 @@ func paceSeen(arrived []paceArrival, from, to int) (waits int, rate float64) {
 	return waits, float64(n*paceSize) * 1000 / float64(to-from)
 }
 
+// paceMostWait: so long four of five waited on the way at most.
+func paceMostWait(arrived []paceArrival, from, to int) int {
+	var waited []int
+	for _, x := range arrived {
+		if x.at >= from && x.at < to {
+			waited = append(waited, x.waited)
+		}
+	}
+	slices.Sort(waited)
+	return waited[len(waited)*4/5]
+}
+
 func constantRate(r float64) func(int) float64 { return func(int) float64 { return r } }
 
 func TestPaceSlowWayDoesNotFillUp(t *testing.T) {
@@ -82,30 +113,231 @@ func TestPaceSlowWayDoesNotFillUp(t *testing.T) {
 		t.Errorf("%d ms without a pace", waits)
 	}
 	paced, slow := runPace(5000, 50*time.Millisecond, constantRate(125_000))
-	if waits, rate := paceSeen(paced, 2000, 5000); waits > 170 || rate < 115_000 || slow < 2000 {
-		t.Errorf("%d ms, %.0f bytes/s, slow for %d ms", waits, rate, slow)
+	if waits, rate := paceSeen(paced, 2000, 5000); waits > 170 || rate < 115_000 || len(slow) < 2000 {
+		t.Errorf("%d ms, %.0f bytes/s, slow for %d ms", waits, rate, len(slow))
 	}
 }
 
 func TestPaceFreeWayIsNotHeldUp(t *testing.T) {
 	arrived, slow := runPace(3000, 50*time.Millisecond, constantRate(10_000_000))
-	if waits, rate := paceSeen(arrived, 500, 3000); waits > 2 || rate < 990_000 || slow != 0 {
-		t.Errorf("%d ms, %.0f bytes/s, slow for %d ms", waits, rate, slow)
+	if waits, rate := paceSeen(arrived, 500, 3000); waits > 2 || rate < 990_000 || len(slow) != 0 {
+		t.Errorf("%d ms, %.0f bytes/s, slow for %d ms", waits, rate, len(slow))
 	}
 }
 
 func TestPaceSlowerAndFreeAgain(t *testing.T) {
-	arrived, _ := runPace(6000, 50*time.Millisecond, func(ms int) float64 {
-		if ms >= 2000 && ms < 4000 {
+	arrived, _ := runPace(9000, 50*time.Millisecond, func(ms int) float64 {
+		if ms >= 2000 && ms < 7000 {
 			return 60_000
 		}
 		return 2_000_000
 	})
-	if waits, rate := paceSeen(arrived, 2800, 4000); waits >= 400 || rate < 50_000 {
+	// Until then what was on the way has gone through.
+	if waits, rate := paceSeen(arrived, 5000, 7000); waits >= 400 || rate < 58_000 {
 		t.Errorf("slow: %d ms, %.0f bytes/s", waits, rate)
 	}
-	if waits, rate := paceSeen(arrived, 4600, 6000); waits > 20 || rate < 950_000 {
+	if most := paceMostWait(arrived, 5000, 7000); most >= 200 {
+		t.Errorf("slow: mostly %d ms", most)
+	}
+	if waits, rate := paceSeen(arrived, 7600, 9000); waits > 20 || rate < 950_000 {
 		t.Errorf("free again: %d ms, %.0f bytes/s", waits, rate)
+	}
+}
+
+// slowFrom: for how many ms the way was slow from then on.
+func slowFrom(slow []int, from int) int {
+	i, _ := slices.BinarySearch(slow, from)
+	return len(slow) - i
+}
+
+// From one network to another: the CREDITs take longer, but nothing waits on the way.
+func TestPaceLongerWay(t *testing.T) {
+	arrived, slow := runPaceOver(10_000, paceQueue, 0, 50*time.Millisecond, constantRate(10_000_000), func(ms int) int {
+		if ms < 3000 {
+			return 20
+		}
+		return 60
+	})
+	if waits, rate := paceSeen(arrived, 5000, 10_000); waits > 2 || rate < 990_000 || slowFrom(slow, 5000) != 0 {
+		t.Errorf("%d ms, %.0f bytes/s, slow for %d ms", waits, rate, slowFrom(slow, 5000))
+	}
+}
+
+// What is known about the way without anything on it counts only for a time; it has to be looked at again.
+func TestPaceStaysSlowDoesNotFillUpLater(t *testing.T) {
+	arrived, slow := runPace(60_000, 50*time.Millisecond, func(ms int) float64 {
+		if ms < 2000 {
+			return 2_000_000
+		}
+		return 40_000
+	})
+	most := paceMostWait(arrived, 40_000, 60_000)
+	if _, rate := paceSeen(arrived, 40_000, 60_000); most > 300 || rate < 38_000 || slowFrom(slow, 40_000) <= 19_000 {
+		t.Errorf("%d ms, %.0f bytes/s, slow for %d ms", most, rate, slowFrom(slow, 40_000))
+	}
+}
+
+// The longer the way, the later the sender learns what it did. It must not send too much, then nothing, and again.
+func TestPaceFarAndSlowWayDoesNotRunDry(t *testing.T) {
+	for _, x := range []struct {
+		ahead, oneWay int
+		slowly        float64
+	}{{50, 50, 125_000}, {50, 100, 60_000}, {50, 100, 250_000}, {20, 100, 125_000}, {20, 100, 250_000}} {
+		arrived, _ := runPaceOver(20_000, paceQueue, 0, time.Duration(x.ahead)*time.Millisecond, func(ms int) float64 {
+			if ms < 3000 {
+				return 5 * x.slowly
+			}
+			return x.slowly
+		}, func(int) int { return x.oneWay })
+		most := paceMostWait(arrived, 8000, 20_000)
+		if _, rate := paceSeen(arrived, 8000, 20_000); rate < 0.97*x.slowly || most > 135 {
+			t.Errorf("%+v: %.0f bytes/s, %d ms", x, rate, most)
+		}
+	}
+}
+
+// Two things at once: the way is slow, and then it becomes longer, too. The sender has to tell one from the other.
+func TestPaceSlowerAndThenLongerWay(t *testing.T) {
+	for _, x := range []struct {
+		queue, ahead, before int
+		slowly, least        float64
+	}{
+		{128, 60, 30, 60_000, 58_000},
+		{128, 60, 60, 60_000, 58_000},
+		{128, 20, 60, 125_000, 121_000},
+		{24, 50, 60, 60_000, 58_000},
+		{24, 60, 30, 125_000, 121_000},
+		{16, 50, 30, 60_000, 58_000},
+	} {
+		arrived, _ := runPaceOver(40_000, x.queue, 0, time.Duration(x.ahead)*time.Millisecond, func(ms int) float64 {
+			if ms < 3000 {
+				return 5 * x.slowly
+			}
+			return x.slowly
+		}, func(ms int) int {
+			if ms < 8000 {
+				return x.before
+			}
+			return 2 * x.before
+		})
+		most := paceMostWait(arrived, 28_000, 40_000)
+		if _, rate := paceSeen(arrived, 28_000, 40_000); rate < x.least || most > 200 {
+			t.Errorf("%+v: %.0f bytes/s, %d ms", x, rate, most)
+		}
+	}
+}
+
+// To see how long the way is now, the sender lets less out for a moment. Pictures must not stand still because of that.
+func TestPacePicturesKeepComing(t *testing.T) {
+	for _, rate := range []float64{500_000, 1_250_000} {
+		arrived, slow := runPaceOver(10_000, paceQueue, 10, 50*time.Millisecond, constantRate(rate), func(ms int) int {
+			if ms < 3000 {
+				return 20
+			}
+			return 60
+		})
+		pause, last := 0, 0
+		for _, x := range arrived {
+			if x.at >= 3200 && last > 0 {
+				pause = max(pause, x.at-last)
+			}
+			last = x.at
+		}
+		if pause >= 120 || slow[len(slow)-1] >= 8500 {
+			t.Errorf("%.0f bytes/s: nothing for %d ms, slow until %d ms", rate, pause, slow[len(slow)-1])
+		}
+	}
+}
+
+// slowBetween: for how many ms of these the way was slow.
+func slowBetween(slow []int, from, to int) int { return slowFrom(slow, from) - slowFrom(slow, to) }
+
+// Where 8 items take long, holding back for a look costs a pause. So nothing is held back at first: Slow is said all
+// the time.
+func TestPaceWaitsWithALook(t *testing.T) {
+	_, slow := runPace(9000, 50*time.Millisecond, func(ms int) float64 {
+		if ms < 2000 {
+			return 2_000_000
+		}
+		return 37_500
+	})
+	if first, then := slowBetween(slow, 3000, 6000), slowFrom(slow, 6000); first != 3000 || then >= 3000 {
+		t.Errorf("slow for %d ms, then for %d ms", first, then)
+	}
+}
+
+// If hardly anything is under way by itself for a moment, the look costs nothing.
+func TestPaceSeesALongerWayWithoutHoldingBack(t *testing.T) {
+	_, slow := runPaceOver(12_000, paceQueue, 3, 50*time.Millisecond, constantRate(500_000), func(ms int) int {
+		if ms < 3000 {
+			return 60
+		}
+		return 120
+	})
+	if first, late := slowBetween(slow, 3500, 4500), slowFrom(slow, 6000); first != 1000 || late != 0 {
+		t.Errorf("slow for %d ms, later for %d ms", first, late)
+	}
+}
+
+// An application that stops is not told for ever that the way is slow.
+func TestPaceSlowEnds(t *testing.T) {
+	start := time.Now()
+	ms := func(n int) time.Time { return start.Add(time.Duration(n) * time.Millisecond) }
+	p := newPace(50 * time.Millisecond)
+	for i := range 24 {
+		pacedOut(p, ms(0), paceSize, i, true)
+	}
+	for _, at := range []int{40, 200, 360} {
+		paceCredit(p, ms(at), paceStep)
+	}
+	wantEqual(t, "nothing under way", []bool{isSlow(p, ms(361)), isSlow(p, ms(859)), isSlow(p, ms(860))}, []bool{true, true, false})
+	wantEqual(t, "told", tellsSlow(p, ms(361)), true)
+	p.holds = true // now the sender itself lets less out, to see how long the way is
+	wantEqual(t, "told while it looks", tellsSlow(p, ms(361)), false)
+	p.holds = false
+	for i := range 8 {
+		pacedOut(p, ms(1000), paceSize, i, true)
+	}
+	wantEqual(t, "those do not arrive", []bool{isSlow(p, ms(1065)), isSlow(p, ms(1066)), isSlow(p, ms(9000))}, []bool{false, true, true})
+}
+
+// Only what may still be the best is kept.
+func TestPaceKeepsLittle(t *testing.T) {
+	start := time.Now()
+	p := newPace(50 * time.Millisecond)
+	for i := range 80_000 { // 10 a millisecond
+		at := start.Add(time.Duration(i) * 100 * time.Microsecond)
+		pacedOut(p, at, paceSize, 0, false)
+		if i%8 == 7 {
+			paceCredit(p, at.Add(time.Duration(5+i%3)*time.Millisecond), paceStep)
+		}
+	}
+	if len(p.trips) >= 5 || len(p.rates) >= 50 || len(p.lately) >= 400 {
+		t.Errorf("%d trips, %d rates, %d lately", len(p.trips), len(p.rates), len(p.lately))
+	}
+}
+
+func TestWhichCreditsWiden(t *testing.T) {
+	for _, x := range []struct {
+		n, underWay, window uint64
+		queue               int
+		want                bool
+	}{
+		{48, 10, 16, 64, true},
+		{4, 10, 16, 24, true}, // a queue of 24: two for 4
+		{4, 10, 20, 24, true},
+		{4, 10, 24, 24, false}, // more than the queue
+		{8, 10, 16, 24, false},
+		{8, 7, 16, 24, true}, // for more than are under way
+		{8, 7, 16, 16, false},
+		{0, 10, 16, 64, true},
+		{48, 10, 16, 0, true},
+		{8, 10, 16, 0, false},
+		{16, 16, 16, 1, false},
+	} {
+		if widens(x.n, x.underWay, x.window, x.queue) != x.want {
+			t.Errorf("%+v", x)
+		}
 	}
 }
 

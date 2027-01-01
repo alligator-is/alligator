@@ -60,13 +60,13 @@ const tooMany = (id: number): Frame => ({ type: "error", id, code: CODE.badReque
 
 test("the callee lets as many items come as may wait, and not one more", async (t) => {
 	const stay = (name: string, id: number, queue: number): ServiceMethod => ({ name, id, kind: KIND.input, describe: queued(queue), stream: async (_c, _i, _o, signal) => new Promise((r) => signal.addEventListener("abort", () => r(null))) });
-	const port = await listening(serve(t, 2, [stay("wide", 40, 20), stay("usual", 41, 16)]));
-	for (const [method, window] of [[40, 20], [41, 16]] as const) {
+	const port = await listening(serve(t, 2, [stay("wide", 40, 20), stay("usual", 41, 16), stay("by 8", 42, 24)]));
+	for (const [method, window, more] of [[40, 20, [4]], [41, 16, []], [42, 24, [4, 4]]] as const) {
 		const { say, hear } = await raw(t, port);
 		say({ type: "call", id: 1, method, args: [] });
-		const [said, ...more] = await hear(window > 16 ? 2 : 1);
+		const [said, ...credits] = await hear(1 + more.length);
 		assert.ok(said!.type === "notify" && said!.method === METHOD.fast);
-		assert.deepEqual(more, window > 16 ? [credit(1, window - 16)] : []);
+		assert.deepEqual(credits, more.map((n) => credit(1, n)));
 		say(...items(1, window), { type: "call", id: 3, method: 99, args: [] });
 		assert.deepEqual(await hear(1), [{ type: "error", id: 3, code: CODE.notFound }]); // all the items were fine
 		say(...items(1, 1));

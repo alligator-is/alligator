@@ -103,6 +103,25 @@ async fn datagrams_without_a_pace() {
     assert!(datagrams);
 }
 
+/// An older node: from now on in datagrams. As long as somebody still sends an item over the stream, a newer one waits
+/// behind it. Otherwise it would overtake that, and an older node would drop the one that comes late.
+#[tokio::test]
+async fn no_datagram_overtakes_an_item_on_the_stream() {
+    let (svc, mut got) = flowing();
+    let (c, s, _open) = pair(Way::Quic, &svc).await;
+    let (c, _s) = (serve(c, None), serve(s, Some(svc)));
+    let up = open_stream_name(&c, "flow", vec![]).await.unwrap();
+    until("no $fast", || peer_takes_fast(&c, FLOW)).await;
+    up.e.data.lock().unwrap().own.flushing = true; // it has just taken the last item
+    stream_send(&up, int(1)).await.unwrap();
+    let waiting = || up.e.data.lock().unwrap().own.items.len();
+    assert_eq!(waiting(), 1);
+    assert!(flush_fast(&c, &up.e) == Flushed::All); // now it goes on
+    assert_eq!(waiting(), 0);
+    assert!(up.e.data.lock().unwrap().own.in_datagrams);
+    assert_eq!(next(&mut got).await, int(1));
+}
+
 /// A caller of an earlier draft does not widen the window over QUIC. Its first CREDIT says so, and from then on
 /// the items come in datagrams.
 #[tokio::test]
@@ -122,12 +141,19 @@ async fn a_caller_that_does_not_widen() {
         args,
     };
     put(&mut call, &[film]).await;
-    for i in 0..16 {
-        assert_eq!(answer_on(&mut call).await, item(1, int(i)));
+    let mut came = vec![]; // several may come in one message
+    while came.len() < 16 {
+        let msg = timeout(SECOND, recv_quic(&mut call.recv)).await;
+        let msg = msg.expect("no more items").unwrap().unwrap();
+        came.extend(decode_frames(&msg).unwrap());
     }
+    let first: Vec<_> = (0..16).map(|i| item(1, int(i))).collect();
+    assert_eq!(came, first);
     let nothing = timeout(Duration::from_millis(50), recv_quic(&mut call.recv)).await;
     assert!(nothing.is_err(), "more than the window");
-    put(&mut call, &[Frame::Credit { id: 1, n: 8 }]).await;
+    // one for nothing says nothing
+    let credits = [0, 8].map(|n| Frame::Credit { id: 1, n });
+    put(&mut call, &credits).await;
     let mut o = quic_datagram_opener(&streams).unwrap();
     let mut least = 16;
     for _ in 0..50 {

@@ -66,10 +66,8 @@ export type CallEntry = {
 	widened?: boolean;
 	/** how much may be under way (`streamPace`, fast-pace.ts); none: no limit */
 	pace?: Pace;
-	/** the first CREDIT of the other side, and whether it came before one for 8 items can */
-	firstCredit?: { n: number; early: boolean };
-	/** a later one was that of `widen` */
-	laterWide?: boolean;
+	/** so many items the other side lets come at once besides the initial window (its `widen`) */
+	wider?: number;
 	/** own fast items that never went out */
 	dropped?: number;
 };

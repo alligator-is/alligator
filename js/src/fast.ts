@@ -7,7 +7,7 @@
 import { isUint, type Value } from "./cbor.ts";
 import { maySendItem, STREAM_WINDOW } from "./callstate.ts";
 import { alligatorError } from "./errors.ts";
-import { mayPace, pacedOut, underWay } from "./fast-pace.ts";
+import { mayPace, PACE_STEP, pacedOut, underWay } from "./fast-pace.ts";
 import { dropOwn, fastQueue, isFastEntry, keepOwn, takeOwn } from "./fast-queue.ts";
 import { METHOD } from "./manifest.ts";
 import { roomToSend, SEND_HIGH, sendEncoded, sendFrame } from "./outbox.ts";
@@ -48,13 +48,14 @@ export function onFast(c: { peerFast?: Set<number>; peerQueues?: Map<number, num
 /**
  * Lets the other side of a fast stream send as many items ahead as may wait, if that is more than the initial
  * window (SPEC 5.7). Otherwise a burst comes in pieces of 16, one for each time there and back. Once per call;
- * not where the items go in datagrams, which need no credit. At the caller only after the CALL.
+ * not where the items go in datagrams, which need no credit. At the caller only after the CALL. A CREDIT for 8 items
+ * would look like one for items that have come, so with a queue of 24 it is two for 4.
  */
 export function widen(c: RpcConn, e: CallEntry): void {
 	const n = fastQueue(c, e) - STREAM_WINDOW;
 	if (n <= 0 || e.widened || hasDatagrams(c)) return;
 	e.widened = true;
-	stepEntry(c, e, { type: "widen", n });
+	for (const part of n === PACE_STEP ? [n / 2, n / 2] : [n]) stepEntry(c, e, { type: "widen", n: part });
 }
 
 /** Do the own items of this call go fast? */
@@ -81,7 +82,7 @@ function flushFast(c: RpcConn, e: CallEntry): boolean {
 		const now = performance.now();
 		if (waitsForCredit(e, now) || c.outbox.waiting > SEND_HIGH) return false;
 		const { value, frame } = takeOwn(c, e);
-		if (e.pace) pacedOut(e.pace, now, frame.length, underWay(c, e), e.own!.length > 0);
+		if (e.pace) pacedOut(e.pace, now, frame.length, underWay(e), e.own!.length > 0);
 		stepEntry(c, e, { type: "send_item", value }, undefined, frame);
 	}
 	dropOwn(c, e);

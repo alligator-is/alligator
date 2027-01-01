@@ -1139,3 +1139,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Älteres ersetzt. `streamLine` sagt, was die Leitung gerade schafft, damit die Anwendung rechtzeitig weniger sendet. Über QUIC gehen solche Streams mit einer `queue` über 16 über den Stream statt in
   Datagrammen, und Verlorenes wird wiederholt. In einem Videoanruf über 1 Mbit/s kam das Bild so nach 0,2 statt 0,7 s an und der Ton nach 0,16 statt 1,5 s (TCP); über QUIC stand das Bild 3 bis 5 statt
   9 bis 20 % der Zeit still. Behoben ist ein Fehler in Rust: Neben einer großen Übertragung über QUIC ging kein Datagramm hinaus. Alte und neue Knoten verstehen sich; für QUIC müssen beide neu sein. SPEC 0.215.
+- Die Bremse überprüft (FQ17 bis FQ25, 2027-01-01): Beim Wechsel in ein Netz mit längeren Wegen, etwa von WLAN auf Mobilfunk, bremste `streamPace` gut 20 s viel zu stark; jetzt sind es rund 5 s.
+  Auf langsamen Leitungen mit langer Laufzeit schwankte sie und nutzte zum Teil nur rund drei Viertel davon; jetzt ist es fast alles. „Zu langsam“ endet, auch wenn die Anwendung ganz aufhört zu senden, und viele
+  kleine Items kosten kaum noch Rechenzeit. In Rust konnte beim Wechsel zu Datagrammen selten ein Item verfallen; das ist behoben. Bei einer `queue` von 24 vergibt der Empfänger das größere Fenster in zwei
+  Teilen. Alte und neue Knoten verstehen sich. SPEC 0.216.

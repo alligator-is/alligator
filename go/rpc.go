@@ -160,9 +160,8 @@ type callEntry struct {
 	lastDatagram uint64
 	pace         *pace     // how much may be under way (StreamPace); nil = no limit
 	sentDatagram bool      // an own item went in a datagram, so all others do, too
-	firstCredit  uint64    // the first CREDIT of the other side; 0 = none yet
-	earlyCredit  bool      // it came before one for 8 items can
-	laterWide    bool      // a later one was that of widen
+	wider        uint64    // so many items the other side lets come at once besides the initial window (its widen)
+	credited     bool      // it has confirmed some
 	dropped      uint64    // own items that never went out
 	lately       []through // what went out in datagrams in the last moments
 }

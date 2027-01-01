@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.215)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.216)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2241,7 +2241,8 @@ gleich; es kann nachsehen, ob eine Verbindung Datagramme hat.
 
 **Größeres Fenster** (seit 0.214, PLANUNG FQ8): Mit 16 Credits kämen bei 50 ms hin und zurück höchstens rund 320 Items pro
 Sekunde an, gleich wie groß die `queue` ist; der Rest verfiele beim Sender. Darum SOLL der Empfänger eines schnellen Streams
-mit einer `queue` über 16 einmal je Aufruf zusätzlich `CREDIT [id, queue − 16]` vergeben:
+mit einer `queue` über 16 einmal je Aufruf zusätzlich `CREDIT [id, queue − 16]` vergeben, bei einer `queue` von 24 zweimal
+`CREDIT [id, 4]` (seit 0.216, PLANUNG FQ19):
 
 - Der **Aufgerufene** tut das für die Eingabe, sobald er den Aufruf angenommen hat.
 - Der **Aufrufer** tut es für die Ausgabe gleich nach dem `CALL`. Kennt er die `queue` da noch nicht, tut er es für die laufenden
@@ -2251,6 +2252,10 @@ mit einer `queue` über 16 einmal je Aufruf zusätzlich `CREDIT [id, queue − 1
 - Ein Sender DARF sich nie selbst mehr als 16 Credits geben, auch wenn er die `queue` kennt: Ein Empfänger, der sie nicht vergeben hat,
   bricht den Aufruf mit `ERROR 400` ab. Für den Sender ist der zusätzliche `CREDIT` einer wie jeder andere, darum
   verstehen ihn auch ältere Knoten.
+- **Was ein `CREDIT` bestätigt** (seit 0.216): Der Sender muss das nur für die beiden Abschnitte unten wissen. Einer über 8
+  bestätigt 8 verarbeitete Items. Einer über eine andere Zahl bestätigt nichts, er vergrößert nur das Fenster, solange es damit nicht
+  größer wird als `queue`. Dasselbe gilt für einen über 8, wenn weniger als 8 Items unterwegs sind: So kommt der zusätzliche bei einer
+  `queue` von 24 von einem Knoten vor 0.216. `CREDIT 0` sagt nichts.
 - Seit 0.215 vergibt er ihn auch auf Verbindungen mit Datagrammen. Items in Datagrammen brauchen ihn nicht; er erlaubt dem Sender
   den Stream (unten).
 - Bei einer `queue` bis 16 und bei Streams ohne `delivery` ändert sich nichts.
@@ -2260,14 +2265,24 @@ Aufrufs auch auf einer Verbindung mit Datagrammen über dessen Stream senden, mi
 dann, was verloren geht, und die Credits sagen dem Sender, was der Weg schafft. Das passt, wenn Schübe ganz ankommen sollen.
 
 - Er entscheidet sich vor dem ersten Item. Nach dem ersten Datagramm gilt „Wechsel“ von oben.
-- Bis der erste `CREDIT` da ist, DARF er die 16 Items vom Anfang so senden. Ist dieser erste ein gewöhnlicher, hat der Empfänger
-  das Fenster nicht vergrößert (ein Knoten vor 0.215). Dann sendet er ab da in Datagrammen, sonst kämen je Hin- und Rückweg nur 16.
+- Bis der erste `CREDIT` da ist, DARF er die 16 Items vom Anfang so senden. Bestätigt dieser erste schon Items, hat der Empfänger
+  das Fenster nicht oder noch nicht vergrößert: Es ist ein Knoten vor 0.215, oder ein Aufrufer, der die `queue` erst später aus `$fast`
+  erfährt. Dann sendet er ab da in Datagrammen, sonst kämen je Hin- und Rückweg nur 16.
+- Beim Wechsel gehen die Items, die noch warten, in ihrer Reihenfolge in Datagrammen hinaus. Kein neueres darf eines überholen, das noch auf
+  den Stream muss; ein Empfänger würde das ältere sonst verwerfen.
 - Für den Empfänger ist nichts neu: Items eines schnellen Streams nimmt er auf beiden Wegen an.
 
 **Bremse** (seit 0.215, PLANUNG FQ13): Ein langsamer Weg nimmt mehr an, als er weitergibt, und was sich unterwegs staut, kann niemand mehr
-durch Neueres ersetzen. Darum DARF ein Sender weniger unterwegs haben, als die Credits erlauben: Jeder `CREDIT` bestätigt 8 Items, daraus
+durch Neueres ersetzen. Darum DARF ein Sender weniger unterwegs haben, als die Credits erlauben: Aus den `CREDIT`s, die Items bestätigen,
 ergeben sich Durchsatz und Laufzeit. Der Rest wartet beim Sender, wo über `queue` das älteste verfällt. Auf der Leitung ändert das nichts,
 und die Gegenseite muss davon nichts wissen. Ohne Auftrag der Anwendung bremst die Bibliothek nicht (6, „Form der Bibliotheken“).
+
+- Weniger als 8 Items unterwegs genügen nicht: Dann kommt kein `CREDIT` mehr, und alles steht.
+- Brauchen die `CREDIT`s länger, staut sich etwas, oder der Weg ist länger geworden, etwa beim Wechsel von WLAN auf Mobilfunk (seit 0.216,
+  PLANUNG FQ17). Nur gegen das Erste hilft es, weniger zu senden. Wer bremst, muss beides unterscheiden. Solange der Weg
+  ständig zu langsam scheint, sendet die Bibliothek dafür ab und zu erst weiter, wenn fast alles angekommen ist, was unterwegs war. Aus den
+  nächsten beiden `CREDIT`s ergibt sich, wie viel der Laufzeit Warten war und wie viel der Weg selbst. Auf einem langsamen Weg
+  kostet das eine Pause; dort wartet sie zuerst einige Sekunden, ob ohnehin einmal fast nichts unterwegs ist.
 
 **Rechte** sind die gewohnten: Der Aufruf wird zuverlässig geöffnet und dabei geprüft, seine Datagramme gehören zu ihm. Jedes
 `NOTIFY` wird einzeln geprüft (8.5). **Größe und Takt** verraten mehr als bei Streams, denn jedes Item ist ein eigenes

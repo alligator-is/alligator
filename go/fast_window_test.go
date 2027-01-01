@@ -64,20 +64,19 @@ func TestFastWindowOfTheInput(t *testing.T) {
 	n := startNode(t, mustService(t, []ServiceMethod{
 		{Name: "wide", ID: 40, Kind: KindInput, Describe: queued(20), Stream: stay},
 		{Name: "usual", ID: 41, Kind: KindInput, Describe: queued(16), Stream: stay},
+		{Name: "by 8", ID: 42, Kind: KindInput, Describe: queued(24), Stream: stay},
 	}), RPCConfig{}, Limits{})
-	for method, window := range map[uint64]int{40: 20, 41: 16} {
+	for method, more := range map[uint64][]uint64{40: {4}, 41: nil, 42: {4, 4}} {
 		sc := rawPeer(t, n)
 		sendFrames(t, sc, Frame{Type: FrameCall, ID: 1, Method: method, Args: []any{}})
-		first := 1 // $fast, and for the wide one a CREDIT
-		if window > StreamWindow {
-			first = 2
-		}
-		f := recvFrames(t, sc, first)
+		f := recvFrames(t, sc, 1+len(more)) // $fast, and for the wide ones CREDITs
 		if f[0].Type != FrameNotify || f[0].Method != MethodFast {
 			t.Fatalf("%+v", f)
 		}
-		if first == 2 {
-			isCredit(t, f[1], 1, uint64(window-StreamWindow))
+		window := StreamWindow
+		for i, n := range more {
+			isCredit(t, f[1+i], 1, n)
+			window += int(n)
 		}
 		sendFrames(t, sc, append(items(1, window), Frame{Type: FrameCall, ID: 3, Method: 99, Args: []any{}})...)
 		isError(t, recvFrames(t, sc, 1)[0], 3, CodeNotFound) // all the items were fine

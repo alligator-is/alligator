@@ -157,7 +157,7 @@ func TestPaceWithACallerThatDoesNotWiden(t *testing.T) {
 	if len(frames) > 0 {
 		t.Fatal("more than the window")
 	}
-	framesOnStream(t, s, Frame{Type: FrameCredit, ID: 1, N: 8})
+	framesOnStream(t, s, Frame{Type: FrameCredit, ID: 1, N: 0}, Frame{Type: FrameCredit, ID: 1, N: 8}) // one for nothing says nothing
 	o, least := NewDatagramOpener(c.recv), uint64(16)
 	for range 50 {
 		b, err := c.conn.ReceiveDatagram(quicContext(t))
