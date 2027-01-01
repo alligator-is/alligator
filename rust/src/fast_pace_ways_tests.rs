@@ -10,12 +10,27 @@ const AHEAD: Duration = Duration::from_millis(50);
 
 /// `flow` takes items, `film` sends the numbers up to its argument, one each millisecond.
 fn flowing() -> (Arc<Service>, mpsc::UnboundedReceiver<Value>) {
+    let (svc, got, _) = flowing_until();
+    (svc, got)
+}
+
+/// With what `flow` waits for after number 299: until somebody sends `true`, or nobody can any more.
+fn flowing_until() -> (
+    Arc<Service>,
+    mpsc::UnboundedReceiver<Value>,
+    watch::Sender<bool>,
+) {
     let (item, got) = mpsc::unbounded_channel();
+    let (hold, held) = watch::channel(false);
     let flow = move |_: Call, input: Input, _: Output| {
-        let item = item.clone();
+        let (item, mut held) = (item.clone(), held.clone());
         async move {
             while let Some(v) = input_next(&input).await? {
+                let last = v == int(299);
                 let _ = item.send(v);
+                if last {
+                    let _ = held.wait_for(|x| *x).await;
+                }
             }
             Ok(Value::Null)
         }
@@ -33,7 +48,7 @@ fn flowing() -> (Arc<Service>, mpsc::UnboundedReceiver<Value>) {
         method("flow", FLOW, describe(), stream_handler(KIND_INPUT, flow)),
         method("film", FILM, describe(), stream_handler(KIND_OUTPUT, film)),
     ];
-    (create_service(methods).unwrap(), got)
+    (create_service(methods).unwrap(), got, hold)
 }
 
 fn over_datagrams(s: &Stream) -> bool {
@@ -43,7 +58,7 @@ fn over_datagrams(s: &Stream) -> bool {
 #[tokio::test]
 async fn all_items_come_over_the_stream() {
     for way in WAYS {
-        let (svc, mut got) = flowing();
+        let (svc, mut got, hold) = flowing_until();
         let (c, s, _open) = pair(way, &svc).await;
         let (c, s2) = (serve(c, None), serve(s, Some(svc)));
         let up = open_stream_name(&c, "flow", vec![]).await.unwrap();
@@ -66,6 +81,16 @@ async fn all_items_come_over_the_stream() {
             "{way:?} {l:?}"
         );
         assert!(l.quickest > Duration::ZERO && l.trip >= l.quickest, "{l:?}");
+        for i in 300..400 {
+            stream_send(&up, int(i)).await.unwrap(); // the last ones wait here, 64 at most
+        }
+        until("not slow", || stream_line(&up).slow).await;
+        let l = stream_line(&up);
+        assert!(l.waits >= AHEAD / 2, "{way:?}: slow too early: {l:?}");
+        hold.send(true).unwrap();
+        while next(&mut got).await != int(399) {}
+        let l = stream_line(&up);
+        assert!(!l.slow, "{way:?}: slow with nothing waiting: {l:?}");
 
         let down = source(&c, "film", vec![int(100)]).await.unwrap();
         for i in 0..100 {

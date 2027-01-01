@@ -12,9 +12,10 @@ import (
 
 const paceAhead = 50 * time.Millisecond
 
-// flowNode: flow (50) takes items, film (51) sends the numbers up to its argument, one each millisecond.
+// flowNode: flow (50) takes items, after number 299 only once hold closes. film (51) sends the numbers up to its argument,
+// one each millisecond.
 func flowNode(t *testing.T) *fastNode {
-	n := &fastNode{got: make(chan any, 4096)}
+	n := &fastNode{got: make(chan any, 4096), hold: make(chan struct{})}
 	n.svc = mustService(t, []ServiceMethod{
 		{Name: "flow", ID: 50, Kind: KindInput, Describe: queued(64), Stream: func(_ context.Context, _ Request, in iter.Seq2[any, error], _ func(any) error) (any, error) {
 			for v, err := range in {
@@ -22,6 +23,9 @@ func flowNode(t *testing.T) *fastNode {
 					return nil, err
 				}
 				n.got <- v
+				if v == uint64(299) {
+					<-n.hold
+				}
 			}
 			return nil, nil
 		}},
@@ -81,6 +85,20 @@ func TestPaceOverTheStream(t *testing.T) {
 		}
 		if l := StreamLine(up); l.Waiting != 0 || l.Dropped != 0 || l.Slow || l.Rate <= 0 || l.Trip < l.Quickest { // a trip may take less than a tick of the clock
 			t.Errorf("%+v", l)
+		}
+		for i := range uint64(100) { // the last ones wait here, 64 at most
+			if err := StreamSend(quicContext(t), up, 300+i); err != nil {
+				t.Fatal(err)
+			}
+		}
+		eventually(t, "not slow", func() bool { return StreamLine(up).Slow })
+		if l := StreamLine(up); l.Waits < paceAhead/2 {
+			t.Errorf("slow too early: %+v", l)
+		}
+		close(n.hold)
+		eventually(t, "the last one did not come", func() bool { return <-n.got == uint64(399) })
+		if l := StreamLine(up); l.Slow {
+			t.Errorf("slow with nothing waiting: %+v", l)
 		}
 		down, err := Source(quicContext(t), c, "film", uint64(100))
 		if err != nil {

@@ -26,7 +26,8 @@ type Arrival = { at: number; waited: number };
 function run(ms: number, aheadMs: number | undefined, rate: (ms: number) => number, oneWay: (ms: number) => number = () => 20, queue = QUEUE, pictures = 0): { arrived: Arrival[]; slow: number[] } {
 	const p = aheadMs === undefined ? undefined : newPace(aheadMs);
 	const [way, credits, arrived, slow]: [number[], number[], Arrival[], number[]] = [[], [], [], []];
-	let [waiting, out, room] = [0, queue, 0];
+	const waiting: number[] = []; // since when
+	let [out, room] = [queue, 0];
 	for (let t = 0; t < ms; t++) {
 		while (credits.length > 0 && credits[0]! <= t) {
 			credits.shift();
@@ -35,15 +36,15 @@ function run(ms: number, aheadMs: number | undefined, rate: (ms: number) => numb
 		}
 		const offered = pictures === 0 ? 1 : t % 33 === 0 ? pictures : 0;
 		for (let i = 0; i <= offered; i++) {
-			if (i > 0) waiting = Math.min(waiting + 1, queue);
-			while (waiting > 0 && out > 0 && (!p || mayPace(p, t))) {
-				waiting--;
-				if (p) pacedOut(p, t, SIZE, queue - out, waiting > 0);
+			if (i > 0 && waiting.push(t) > queue) waiting.shift();
+			while (waiting.length > 0 && out > 0 && (!p || mayPace(p, t))) {
+				waiting.shift();
+				if (p) pacedOut(p, t, SIZE, queue - out, waiting.length > 0);
 				out--;
 				way.push(t);
 			}
 		}
-		if (p && tellsSlow(p, t)) slow.push(t);
+		if (p && tellsSlow(p, t, t - (waiting[0] ?? t))) slow.push(t);
 		room = way.length === 0 ? 0 : room + rate(t) / 1000;
 		while (room >= SIZE && way.length > 0) {
 			room -= SIZE;
@@ -90,6 +91,15 @@ test("a way that becomes longer", () => {
 	const { waits, rate } = seen(arrived, 5000, 10_000);
 	const late = slow.filter((t) => t >= 5000).length;
 	assert.ok(waits <= 2 && rate > 990_000 && late === 0, `${waits} ms, ${rate} bytes/s, slow for ${late} ms`);
+});
+
+// Over WLAN hardly a trip is as short as the quickest. The CREDITs are late then, but nothing waits here.
+test("a free way whose trip varies is not slow", () => {
+	for (const [aheadMs, by] of [[20, 20], [50, 30]] as const) {
+		const { slow } = run(10_000, aheadMs, () => 10_000_000, (t) => 20 + ((t * 7) % by));
+		const late = slow.filter((t) => t >= 1000).length;
+		assert.equal(late, 0, `${aheadMs} ms ahead, up to ${by} ms longer: slow for ${late} ms`);
+	}
 });
 
 // What is known about the way without anything on it counts only for a time; it has to be looked at again.
@@ -146,7 +156,7 @@ test("pictures keep coming while the sender looks", () => {
 test("the sender waits with a look that would cost a pause", () => {
 	const { slow } = run(9000, 50, (t) => (t < 2000 ? 2_000_000 : 37_500));
 	const [first, then] = [slow.filter((t) => t >= 3000 && t < 6000).length, slow.filter((t) => t >= 6000).length];
-	assert.ok(first === 3000 && then < 3000, `slow for ${first} ms, then for ${then} ms`);
+	assert.ok(first > 2900 && then < 2000, `slow for ${first} ms, then for ${then} ms`);
 });
 
 // If hardly anything is under way by itself for a moment, the look costs nothing.
@@ -163,9 +173,9 @@ test("an application that stops is not told for ever that the way is slow", () =
 	paceCredit(p, 200, 8);
 	paceCredit(p, 360, 8);
 	assert.deepEqual([isSlow(p, 361), isSlow(p, 859), isSlow(p, 860)], [true, true, false]);
-	assert.ok(tellsSlow(p, 361));
+	assert.deepEqual([0, 24, 25].map((waits) => tellsSlow(p, 361, waits)), [false, false, true]); // half of 50 ms
 	p.holds = true; // now the sender itself lets less out, to see how long the way is
-	assert.ok(!tellsSlow(p, 361));
+	assert.ok(!tellsSlow(p, 361, 1000));
 	p.holds = false;
 	for (let i = 0; i < 8; i++) pacedOut(p, 1000, SIZE, i, true);
 	assert.deepEqual([isSlow(p, 1065), isSlow(p, 1066), isSlow(p, 9000)], [false, true, true]); // those do not arrive
@@ -245,8 +255,9 @@ test("paced items all arrive over TCP, in both directions", async (t) => {
 	const describe = { delivery: "fast", queue: 64 };
 	const got: Value[] = [];
 	const conns = new Set<RpcConn>();
+	let goOn: () => void = () => {}, free = Promise.resolve(); // until then the handler takes nothing
 	const svc = createService([
-		{ name: "flow", id: 50, kind: KIND.input, describe, stream: async (_c, input) => { for await (const v of input) got.push(v); return null; } },
+		{ name: "flow", id: 50, kind: KIND.input, describe, stream: async (_c, input) => { for await (const v of input) { got.push(v); await free; } return null; } },
 		{
 			name: "film", id: 51, kind: KIND.output, describe,
 			stream: async (call, _i, output, signal) => {
@@ -281,6 +292,14 @@ test("paced items all arrive over TCP, in both directions", async (t) => {
 	assert.deepEqual(got, Array.from({ length: 300 }, (_, i) => i));
 	const l = streamLine(up);
 	assert.ok(l.waiting === 0 && l.dropped === 0 && l.rate > 0 && l.tripMs >= l.quickestMs && l.quickestMs > 0, JSON.stringify(l));
+	assert.ok(!l.slow);
+	free = new Promise((r) => (goOn = r));
+	for (let i = 300; i < 400; i++) await streamSend(up, i); // the last ones wait here, 64 at most
+	await until("not slow", () => streamLine(up).slow);
+	assert.ok(streamLine(up).waitsMs >= 25, "slow too early");
+	goOn();
+	await until("the last one did not come", () => got.at(-1) === 399);
+	assert.ok(!streamLine(up).slow, "slow with nothing waiting");
 	const down = await openStreamName(c, "film");
 	for (let i = 0; i < 100; i++) assert.deepEqual(await streamRecv(down), { done: false, value: i });
 });

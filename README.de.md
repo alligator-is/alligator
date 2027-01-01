@@ -1146,3 +1146,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Die Bremse noch einmal geprüft (FQ26 bis FQ29, 2027-01-01): In Rust blieb ein Stream mit `streamPace` manchmal nach 32 Items für immer stehen; das ist behoben. Go und TypeScript konnten abstürzen, wenn die
   Gegenstelle sehr viele Items auf einmal bestätigte; auch das ist behoben. Beides war nie in einer veröffentlichten Version. Die SPEC schreibt jetzt fest vor, in welchen Schritten der Empfänger bestätigt.
   Alte und neue Knoten verstehen sich. SPEC 0.217.
+- „Zu langsam“ nur noch, wenn beim Sender wirklich etwas wartet (FQ30, 2027-01-01): Über WLAN schwankt die Laufzeit, und `streamLine` meldete auch auf einer freien Leitung oft „zu langsam“. Eine Anwendung,
+  die darauf allein hört, sendete grundlos viel weniger; in echten Anrufen kommt jetzt knapp doppelt bis dreimal so viel Bild an. Bricht eine Leitung wirklich ein, steht das Bild bei einer solchen Anwendung danach etwas
+  länger still. Was gesendet wird und das Protokoll ändern sich nicht. SPEC 0.218.

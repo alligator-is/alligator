@@ -8371,6 +8371,7 @@ Die Bremse aus FQ12 bis FQ15 noch einmal ganz durchgesehen und nachgerechnet, be
 | FQ27 | Nur Rust, bei einer Durchsicht nach 0.216 gefunden: Ein Stream mit Bremse blieb manchmal für immer stehen, nach genau 32 Items und ohne Fehler. Rust verarbeitete den `CREDIT`, der das Fenster vergrößert, in zwei Schritten und gab die Sperre dazwischen frei. Ging genau dann das erste Item hinaus, hielt die Bremse 48 Items für unterwegs, die es nicht gab, und wartete auf ihre `CREDIT`s. Mit vielen Aufrufen zugleich traf es 9 von 1512. Nie veröffentlicht. | Fenster und Credits ändern sich unter einer Sperre, wie in Go. Der Test sieht dem Aufruf beim Verarbeiten zu. |
 | FQ28 | Nur Go: Vor dem ersten Blick nach FQ17 ist noch kein `CREDIT` gekommen. Go rechnete mit dieser leeren Uhrzeit weiter, die Zahl lief über, und der erste Blick bestätigte immer den bekannten Wert. Der nächste glich das aus. | Ohne früheren `CREDIT` hat nichts gewartet, wie in Rust und TypeScript. Derselbe Test in allen drei Sprachen. |
 | FQ29 | Der Sender erkennt an der Zahl 8, dass ein `CREDIT` Items bestätigt (FQ19). In 6.3 stand aber nur, dass der Empfänger nach 8 Items bestätigen SOLL. Einer, der das Fenster nicht vergrößert und in anderen Schritten bestätigt, hätte eine Bremse nach 32 Items zum Stehen gebracht. Die eigenen Bibliotheken bestätigen immer 8. | Bei schnellen Streams mit einer `queue` über 16 ist es jetzt ein MUSS (SPEC 0.217). |
+| FQ30 | Die Bremse meldete „zu langsam“, obwohl die Leitung frei war, sobald die Laufzeit schwankte: Sie vergleicht mit der kürzesten der letzten 20 s, und die ist dann ein Glücksfall. Eine Anwendung, die auf `slow` allein hört, wie es die Anleitung zeigt, sendete grundlos weniger. In echten Anrufen mit der Schwankung eines WLANs stand `slow` auf freier Leitung 7 bis 64 % der Zeit (unten). | `slow` gilt nur noch, wenn beim Sender auch ein Item schon mindestens `ahead`/2 wartet. Solange alles sofort hinausgeht, staut sich unterwegs höchstens etwa so viel, wie die Anwendung erlaubt hat. Es ändert sich nur der Bericht, nicht was gesendet wird. Für Datagramme galt schon eine solche Regel (30 ms). |
 
 Gemessen in echten Anrufen einer Anwendung, alte und neue Fassung abwechselnd. „Steht“: so viele Sekunden stand das Bild je Seite und Anruf still; Datenrate nach dem Wechsel. 10 Mbit/s gehen nach 5 s auf die genannte Leitung:
 
@@ -8388,10 +8389,32 @@ Gemessen in echten Anrufen einer Anwendung, alte und neue Fassung abwechselnd. �
 
 Nur in einem Fall ist ein Nachteil gesichert: Wird die Leitung erst langsamer und dann länger, steht das Bild etwas öfter still. Dafür kommt viermal so viel an, und das Bild hat 95 statt 35 % der Zeit die volle Größe. Die alte Fassung blieb so weit unter dem, was die Leitung schafft, dass nichts stocken konnte; die neue kommt ihr nahe, und ein Blick nach FQ17 kostet dann gelegentlich eine Pause. Elf Varianten dagegen halfen in der Rechnung nicht deutlich. Nachgerechnet steht das Bild auch auf einer Leitung von 1 Mbit/s, die zugleich langsamer und länger wird, später im Anruf öfter still (0,2 bis 0,3 s in 14 s), bei zwei- bis dreimal so viel Bild.
 
+**Schwankende Laufzeit (FQ30, SPEC 0.218).** Gemessen in echten Anrufen einer Anwendung (Rust), alter und neuer Bericht abwechselnd, je Fall 4 bis 12 Werte. Frei sind 10 Mbit/s, langsam heißt: nach 5 s noch 1 Mbit/s. Die Schwankung des
+WLANs ist aufgenommen (Hälfte über 6,7 ms, jede zehnte über 16,8 ms, kürzeste 1,5 ms), Mobilfunk ist ein Modell. „Allein“: Die Anwendung sendet weniger, sobald `slow` gilt; „wartet“: nur wenn auch etwas über 50 ms wartet.
+
+| Leitung | `ahead` | Anwendung | `slow`, alt | `slow`, neu | kbit/s, alt | kbit/s, neu | steht, alt | steht, neu |
+|---|---|---|---|---|---|---|---|---|
+| TCP, frei, WLAN | 60 ms | allein | 10 % | 0 % | 1024 | 1911 | 0 | 0 |
+| TCP, frei, ruhiges WLAN | 60 ms | allein | 7 % | 0 % | 1671 | 2061 | 0,10 ± 0,06 | 0 |
+| TCP, frei, ruhiges WLAN | 20 ms | allein | 17 % | 3 % | 310 | 1640 | 0,92 ± 0,53 | 0 |
+| TCP, frei, Mobilfunk | 60 ms | allein | 5 % | 0 % | 1531 | 2214 | 0 | 0 |
+| QUIC, frei, WLAN | 60 ms | allein | 12 % | 0 % | 648 | 1874 | 0 | 0 |
+| QUIC, frei, WLAN | 20 ms | allein | 64 % | 3 % | 98 | 835 | 0 | 0 |
+| TCP, frei, WLAN | 60 ms | wartet | 12 % | 0 % | 1989 | 1976 | 0 | 0 |
+| TCP, langsam | 60 ms | allein | 14 % | 3 % | 392 | 700 | 0 | 0,09 ± 0,04 |
+| TCP, langsam, WLAN | 60 ms | allein | 18 % | 5 % | 202 | 562 | 0 | 0,28 ± 0,07 |
+| QUIC, langsam, WLAN | 60 ms | allein | 22 % | 6 % | 229 | 511 | 0,14 ± 0,09 | 0,62 ± 0,09 |
+| TCP, langsam, WLAN | 60 ms | wartet | 70 % | 6 % | 549 | 587 | 0,27 ± 0,07 | 0,21 ± 0,05 |
+| QUIC, langsam, WLAN | 60 ms | wartet | 60 % | 5 % | 487 | 500 | 0,62 ± 0,05 | 0,72 ± 0,07 |
+
+Der Preis: Bricht eine Leitung wirklich ein, steht das Bild bei einer Anwendung, die auf `slow` allein hört, etwas länger still, so wie heute schon bei einer, die auch auf das Warten sieht. Dafür kommt zwei- bis dreimal so viel an.
+Verworfen, nur gerechnet: die übliche Schwankung mitlernen wie TCP (schlechter auf langsamen Leitungen), und `slow` erst nach 100 oder 200 ms ohne rechtzeitigen `CREDIT` (hilft bei `ahead` 20 ms zu wenig). Nicht geändert: Auf einer langsamen
+Leitung mit Schwankung staut sich unterwegs zeitweise mehr als gewünscht (gerechnet 275 statt 96 ms); alles, was dagegen half, kostete anderswo Durchsatz. Nicht gemessen: ein echtes Mobilfunknetz, zwei Computer, Go und TypeScript.
+
 **Mit alten Knoten:** Alle Kombinationen verstehen sich. Den einen `CREDIT` über 8 der fünften Alpha bei einer `queue` von 24 erkennt ein neuer Sender, solange weniger als 8 Items unterwegs sind.
 
 Tests: `go/fast_pace_test.go`, `rust/src/fast_pace_tests.rs`, `js/src/fast-pace.test.ts` (der Weg wird länger; der Sender merkt das ohne Zurückhalten; er wartet mit einem Blick, der eine Pause kostet; der Weg bleibt eine Minute langsam; er ist weit und langsam; er wird langsamer und dann länger; Bilder statt einzelner Items, wenn er länger wird; die Anwendung hört auf; was aufgehoben wird; welche
-`CREDIT`s bestätigen; ein `CREDIT` für alles während eines Blicks; der erste Blick), `go/fast_window_test.go`, `rust/tests/fast_window.rs`, `js/src/fast-window.test.ts` (`queue` 24), `rust/src/fast_pace_ways_tests.rs` (FQ21, FQ27, `CREDIT 0`), `go/fast_pace_ways_test.go`.
+`CREDIT`s bestätigen; ein `CREDIT` für alles während eines Blicks; der erste Blick; eine schwankende Laufzeit), `go/fast_window_test.go`, `rust/tests/fast_window.rs`, `js/src/fast-window.test.ts` (`queue` 24), `rust/src/fast_pace_ways_tests.rs` (FQ21, FQ27, FQ30, `CREDIT 0`), `go/fast_pace_ways_test.go`.
 
 ### RL Relay und Router: eigene Durchsicht (angenommen und umgesetzt 2026-12-29, SPEC 0.209)
 

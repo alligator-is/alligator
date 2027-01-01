@@ -39,7 +39,10 @@ const RATE_SETTLED_MS = 4000;
 
 /** What a sender knows about the way of a fast stream (`streamLine`). */
 export type LineState = {
-	/** The way is slower than it can be: something waits on it. A program that can send less does it now, before items are dropped. */
+	/**
+	 * The way takes less than is sent: items take longer than at best, and here one has waited for half of `aheadMs`, too. A
+	 * program that can send less does it now, before items are dropped.
+	 */
 	slow: boolean;
 	/** Own items that wait here, their bytes, and for how long the oldest does. */
 	waiting: number;
@@ -128,8 +131,12 @@ export function isSlow(p: Pace, now: number): boolean {
 /** Does the sender hold items back to look? Then less is under way than there may be, and what waits here says nothing about the way. */
 const looks = (p: Pace): boolean => p.holds || !!p.look?.forced;
 
-/** What `streamLine` says of it: nothing during such a look. An application that then sent less would do so for no reason. */
-export const tellsSlow = (p: Pace, now: number): boolean => !looks(p) && isSlow(p, now);
+/**
+ * What `streamLine` says of it, if the oldest item here has waited for `waitsMs`. Nothing during such a look, and nothing as long
+ * as all goes out at once: where the trip varies, most take longer than the quickest, and the way is free. An application that
+ * then sent less would do so for no reason.
+ */
+export const tellsSlow = (p: Pace, now: number, waitsMs: number): boolean => waitsMs >= p.aheadMs / 2 && !looks(p) && isSlow(p, now);
 
 /** A CREDIT that takes even longer: so much waits on the way that nothing more goes out. */
 const latest = (p: Pace, best: number): number => best + LATE * Math.max(p.aheadMs, best / 4);
@@ -299,12 +306,12 @@ export function streamPace(s: Stream, aheadMs: number): void {
 /** How the way of a fast stream is right now. All but `waiting…`, `waitsMs` and `dropped` need `streamPace`. */
 export function streamLine(s: Stream): LineState {
 	const { own = [], pace: p, dropped = 0 } = s.entry;
-	const now = performance.now();
+	const now = performance.now(), waitsMs = own[0] ? now - own[0].since : 0;
 	return {
-		slow: !!p && tellsSlow(p, now),
+		slow: !!p && tellsSlow(p, now, waitsMs),
 		waiting: own.length,
 		waitingBytes: own.reduce((sum, x) => sum + x.frame.length, 0),
-		waitsMs: own[0] ? now - own[0].since : 0,
+		waitsMs,
 		rate: ((p?.lately ?? []).filter((x) => now - x.at < RATE_OVER_MS).reduce((sum, x) => sum + x.bytes, 0) * 1000) / RATE_OVER_MS,
 		underWay: p?.bytes ?? 0,
 		tripMs: p?.lastTrip ?? 0,

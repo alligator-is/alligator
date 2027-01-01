@@ -24,7 +24,7 @@ fn run_over(
     let start = Instant::now();
     let at = |t: u64| start + Duration::from_millis(t);
     let mut p = ahead.map(|x| new_pace(Duration::from_millis(x), start));
-    let (mut waiting, mut way) = (0, VecDeque::new());
+    let (mut waiting, mut way) = (VecDeque::new(), VecDeque::new()); // `waiting`: since when
     let (mut out, mut room, mut slow) = (queue as u64, 0.0, vec![]);
     let mut credits: VecDeque<u64> = VecDeque::new();
     let mut arrived = vec![];
@@ -43,18 +43,20 @@ fn run_over(
         };
         for i in 0..=offered {
             if i > 0 {
-                waiting = queue.min(waiting + 1);
+                waiting.push_back(t);
+                waiting.drain(..waiting.len().saturating_sub(queue));
             }
-            while waiting > 0 && out > 0 && p.as_ref().is_none_or(|p| may_pace(p, at(t))) {
-                waiting -= 1;
+            while !waiting.is_empty() && out > 0 && p.as_ref().is_none_or(|p| may_pace(p, at(t))) {
+                waiting.pop_front();
                 if let Some(p) = &mut p {
-                    paced(p, at(t), SIZE, queue as u64 - out, waiting > 0);
+                    paced(p, at(t), SIZE, queue as u64 - out, !waiting.is_empty());
                 }
                 out -= 1;
                 way.push_back(t);
             }
         }
-        if p.as_ref().is_some_and(|p| tells_slow(p, at(t))) {
+        let waits = Duration::from_millis(waiting.front().map_or(0, |since| t - since));
+        if p.as_ref().is_some_and(|p| tells_slow(p, at(t), waits)) {
             slow.push(t);
         }
         room = if way.is_empty() {
@@ -151,6 +153,17 @@ fn a_way_that_becomes_longer() {
     assert_eq!(slow_from(&slow, 5000), 0);
 }
 
+/// Over WLAN hardly a trip is as short as the quickest. The CREDITs are late then, but nothing waits here.
+#[test]
+fn a_free_way_whose_trip_varies_is_not_slow() {
+    for (ahead, by) in [(20, 20), (50, 30)] {
+        let one_way = |t| 20 + t * 7 % by;
+        let (_, slow) = run_over(10_000, (QUEUE, 0), Some(ahead), |_| 10_000_000.0, one_way);
+        let late = slow_from(&slow, 1000);
+        assert_eq!(late, 0, "{ahead} ms ahead, up to {by} ms longer");
+    }
+}
+
 /// What is known about the way without anything on it counts only for a time; it has to be looked at again.
 #[test]
 fn a_way_that_stays_slow_does_not_fill_up_later() {
@@ -232,7 +245,7 @@ fn the_sender_waits_with_a_look_that_would_cost_a_pause() {
     let then = slow_from(&slow, 6000);
     let first = slow_from(&slow, 3000) - then;
     assert!(
-        first == 3000 && then < 3000,
+        first > 2900 && then < 2000,
         "slow for {first} ms, then for {then} ms"
     );
 }
@@ -266,9 +279,13 @@ fn slow_ends_without_items() {
         [361, 859, 860].map(|t| is_slow(&p, ms(t))),
         [true, true, false]
     );
-    assert!(tells_slow(&p, ms(361)));
+    let half = Duration::from_millis(25);
+    assert_eq!(
+        [Duration::ZERO, half - Duration::from_nanos(1), half].map(|x| tells_slow(&p, ms(361), x)),
+        [false, false, true]
+    );
     p.holds = true; // now the sender itself lets less out, to see how long the way is
-    assert!(!tells_slow(&p, ms(361)));
+    assert!(!tells_slow(&p, ms(361), Duration::from_secs(1)));
     p.holds = false;
     for i in 0..8 {
         paced(&mut p, ms(1000), SIZE, i, true);

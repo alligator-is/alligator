@@ -46,8 +46,8 @@ const DATAGRAM_WAITS: Duration = Duration::from_millis(30);
 /// What a sender knows about the way of a fast stream (`stream_line`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StreamLine {
-    /// The way is slower than it can be: something waits on it. A program that can send less does it now, before
-    /// items are dropped.
+    /// The way takes less than is sent: items take longer than at best, and here one has waited for half of `ahead`,
+    /// too. A program that can send less does it now, before items are dropped.
     pub slow: bool,
     /// Own items that wait here, their bytes, and for how long the oldest does.
     pub waiting: usize,
@@ -201,10 +201,11 @@ fn looks(p: &Pace) -> bool {
     p.holds || p.look.as_ref().is_some_and(|l| l.forced)
 }
 
-/// What `stream_line` says of it: nothing during such a look. An application that then sent less would do so for no
-/// reason.
-fn tells_slow(p: &Pace, now: Instant) -> bool {
-    !looks(p) && is_slow(p, now)
+/// What `stream_line` says of it, if the oldest item here has waited for so long. Nothing during such a look, and
+/// nothing as long as all goes out at once: where the trip varies, most take longer than the quickest, and the way is
+/// free. An application that then sent less would do so for no reason.
+fn tells_slow(p: &Pace, now: Instant, waits: Duration) -> bool {
+    waits >= p.ahead / 2 && !looks(p) && is_slow(p, now)
 }
 
 /// A CREDIT that takes even longer than this: so much waits on the way that nothing more goes out.
@@ -494,7 +495,7 @@ pub fn stream_line(s: &Stream) -> StreamLine {
         l.slow = l.waits > DATAGRAM_WAITS;
         l.dropped = dropped;
     } else if let Some(p) = &d.own.pace {
-        l.slow = tells_slow(p, now);
+        l.slow = tells_slow(p, now, l.waits);
         l.rate = rate_of(&p.lately, now);
         l.under_way = p.bytes;
         l.trip = p.last_trip;

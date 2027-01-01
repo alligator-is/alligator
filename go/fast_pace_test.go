@@ -31,8 +31,8 @@ func runPaceOver(ms, queue, pictures int, ahead time.Duration, rate func(ms int)
 	if ahead > 0 {
 		p = newPace(ahead)
 	}
-	var way, credits []int
-	waiting, out, room := 0, queue, 0.0
+	var way, credits, waiting []int // waiting: since when
+	out, room := queue, 0.0
 	for t := range ms {
 		for len(credits) > 0 && credits[0] <= t {
 			credits = credits[1:]
@@ -49,18 +49,23 @@ func runPaceOver(ms, queue, pictures int, ahead time.Duration, rate func(ms int)
 		}
 		for i := 0; i <= offered; i++ {
 			if i > 0 {
-				waiting = min(waiting+1, queue)
+				waiting = append(waiting, t)
+				waiting = waiting[max(len(waiting)-queue, 0):]
 			}
-			for waiting > 0 && out > 0 && (p == nil || mayPace(p, at(t))) {
-				waiting--
+			for len(waiting) > 0 && out > 0 && (p == nil || mayPace(p, at(t))) {
+				waiting = waiting[1:]
 				if p != nil {
-					pacedOut(p, at(t), paceSize, queue-out, waiting > 0)
+					pacedOut(p, at(t), paceSize, queue-out, len(waiting) > 0)
 				}
 				out--
 				way = append(way, t)
 			}
 		}
-		if p != nil && tellsSlow(p, at(t)) {
+		waits := time.Duration(0)
+		if len(waiting) > 0 {
+			waits = at(t).Sub(at(waiting[0]))
+		}
+		if p != nil && tellsSlow(p, at(t), waits) {
 			slow = append(slow, t)
 		}
 		if room += rate(t) / 1000; len(way) == 0 {
@@ -163,6 +168,18 @@ func TestPaceLongerWay(t *testing.T) {
 	}
 }
 
+// Over WLAN hardly a trip is as short as the quickest. The CREDITs are late then, but nothing waits here.
+func TestPaceTripThatVariesIsNotSlow(t *testing.T) {
+	for _, x := range []struct{ ahead, by int }{{20, 20}, {50, 30}} {
+		_, slow := runPaceOver(10_000, paceQueue, 0, time.Duration(x.ahead)*time.Millisecond, constantRate(10_000_000), func(ms int) int {
+			return 20 + ms*7%x.by
+		})
+		if late := slowFrom(slow, 1000); late != 0 {
+			t.Errorf("%d ms ahead, up to %d ms longer: slow for %d ms", x.ahead, x.by, late)
+		}
+	}
+}
+
 // What is known about the way without anything on it counts only for a time; it has to be looked at again.
 func TestPaceStaysSlowDoesNotFillUpLater(t *testing.T) {
 	arrived, slow := runPace(60_000, 50*time.Millisecond, func(ms int) float64 {
@@ -261,7 +278,7 @@ func TestPaceWaitsWithALook(t *testing.T) {
 		}
 		return 37_500
 	})
-	if first, then := slowBetween(slow, 3000, 6000), slowFrom(slow, 6000); first != 3000 || then >= 3000 {
+	if first, then := slowBetween(slow, 3000, 6000), slowFrom(slow, 6000); first <= 2900 || then >= 2000 {
 		t.Errorf("slow for %d ms, then for %d ms", first, then)
 	}
 }
@@ -291,9 +308,10 @@ func TestPaceSlowEnds(t *testing.T) {
 		paceCredit(p, ms(at), paceStep)
 	}
 	wantEqual(t, "nothing under way", []bool{isSlow(p, ms(361)), isSlow(p, ms(859)), isSlow(p, ms(860))}, []bool{true, true, false})
-	wantEqual(t, "told", tellsSlow(p, ms(361)), true)
+	half := 25 * time.Millisecond
+	wantEqual(t, "told", []bool{tellsSlow(p, ms(361), 0), tellsSlow(p, ms(361), half-1), tellsSlow(p, ms(361), half)}, []bool{false, false, true})
 	p.holds = true // now the sender itself lets less out, to see how long the way is
-	wantEqual(t, "told while it looks", tellsSlow(p, ms(361)), false)
+	wantEqual(t, "told while it looks", tellsSlow(p, ms(361), time.Second), false)
 	p.holds = false
 	for i := range 8 {
 		pacedOut(p, ms(1000), paceSize, i, true)

@@ -48,8 +48,8 @@ const (
 
 // LineState is what a sender knows about the way of a fast stream (StreamLine).
 type LineState struct {
-	// Slow: the way is slower than it can be, something waits on it. A program that can send less does it now,
-	// before items are dropped.
+	// Slow: the way takes less than is sent. Items take longer than at best, and here one has waited for half of ahead,
+	// too. A program that can send less does it now, before items are dropped.
 	Slow bool
 	// Waiting own items here, their bytes, and for how long the oldest does.
 	Waiting      int
@@ -178,9 +178,12 @@ func stepBytes(p *pace) float64 {
 // nothing about the way.
 func looks(p *pace) bool { return p.holds || p.look != nil && p.look.forced }
 
-// tellsSlow is what StreamLine says of it: nothing during such a look. An application that then sent less would do so for
-// no reason.
-func tellsSlow(p *pace, now time.Time) bool { return !looks(p) && isSlow(p, now) }
+// tellsSlow is what StreamLine says of it, if the oldest item here has waited for so long. Nothing during such a look, and
+// nothing as long as all goes out at once: where the trip varies, most take longer than the quickest, and the way is free. An
+// application that then sent less would do so for no reason.
+func tellsSlow(p *pace, now time.Time, waits time.Duration) bool {
+	return waits >= p.ahead/2 && !looks(p) && isSlow(p, now)
+}
 
 // latest: a CREDIT that takes even longer than this: so much waits on the way that nothing more goes out.
 func latest(p *pace, best time.Duration) time.Duration { return best + paceLate*max(p.ahead, best/4) }
@@ -464,7 +467,7 @@ func StreamLine(s *Stream) LineState {
 	if inDatagrams(s.c, e) {
 		l.Rate, l.Slow = rateOf(e.lately, now), l.Waits > datagramWaits
 	} else if p := e.pace; p != nil {
-		l.Rate, l.Slow, l.UnderWay, l.Trip = rateOf(p.lately, now), tellsSlow(p, now), p.bytes, p.lastTrip
+		l.Rate, l.Slow, l.UnderWay, l.Trip = rateOf(p.lately, now), tellsSlow(p, now, l.Waits), p.bytes, p.lastTrip
 		if len(p.trips) > 0 {
 			l.Quickest = p.trips[0].took
 		}
