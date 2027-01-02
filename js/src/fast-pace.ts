@@ -8,6 +8,7 @@ import { STREAM_WINDOW } from "./callstate.ts";
 import { fastQueue } from "./fast-queue.ts";
 import type { CallEntry } from "./rpc-calls.ts";
 import type { RpcConn } from "./rpc.ts";
+import { MAX_FAST_QUEUE } from "./schema.ts";
 import type { Stream } from "./stream.ts";
 
 /** So many items one CREDIT confirms. */
@@ -20,6 +21,8 @@ const FIRST = 32;
 const LATE = 3;
 /** `aheadMs` is at least that: the clock and the other side are not more exact. */
 const LEAST_AHEAD_MS = 20;
+/** And at most that: what is older is not fast data any more. */
+const MOST_AHEAD_MS = 60_000;
 /** How long the quickest trip counts, the fastest rate, and the last trip for `slow`. */
 const TRIP_COUNTS_MS = 20_000;
 const RATE_COUNTS_MS = 500;
@@ -111,7 +114,9 @@ export type Pace = {
 	doubt: boolean;
 };
 
-export const newPace = (aheadMs: number): Pace => ({ aheadMs: Math.max(aheadMs, LEAST_AHEAD_MS), sent: [], bytes: 0, confirmed: 0, confirmedAt: 0, trips: [], rates: [], lastTrip: 0, lastTripAt: 0, lately: [], droppedAt: -Infinity, fullAt: -Infinity, grewAt: -Infinity, dry: false, holds: false, wants: false, askedAt: -Infinity, askedRate: 0, doubt: false });
+const aheadWithin = (aheadMs: number): number => Math.min(Math.max(aheadMs, LEAST_AHEAD_MS), MOST_AHEAD_MS);
+
+export const newPace = (aheadMs: number): Pace => ({ aheadMs: aheadWithin(aheadMs), sent: [], bytes: 0, confirmed: 0, confirmedAt: 0, trips: [], rates: [], lastTrip: 0, lastTripAt: 0, lately: [], droppedAt: -Infinity, fullAt: -Infinity, grewAt: -Infinity, dry: false, holds: false, wants: false, askedAt: -Infinity, askedRate: 0, doubt: false });
 
 /** So many ms the way needs for these bytes at the rate that is known. */
 const needs = (p: Pace, bytes: number): number => (p.rates[0] ? (bytes * 1000) / p.rates[0].rate : 0);
@@ -155,6 +160,7 @@ function drained(p: Pace): boolean {
 
 /** May the next item go out? If not, it may with the next CREDIT, never only because time goes by. */
 export function mayPace(p: Pace, now: number): boolean {
+	if (p.sent.length >= MAX_FAST_QUEUE) return false; // no `queue` allows more, whatever credits the other side gives
 	if (p.holds) return p.sent.length % PACE_STEP !== 0 || drained(p); // a CREDIT comes only for 8
 	if (p.sent.length < (p.look?.forced ? p.look.before + 2 * PACE_STEP : LEAST)) return true;
 	const best = p.trips[0]?.took;
@@ -290,18 +296,19 @@ export const widens = (n: number, underWay: number, window: number, queue: numbe
 export function onCredit(c: RpcConn, e: CallEntry, n: number): void {
 	const queue = e.callee || c.peerFast ? fastQueue(c, e) : undefined;
 	const wider = e.wider ?? 0;
-	if (widens(n, underWay(e), STREAM_WINDOW + wider, queue)) e.wider = wider + n;
+	if (widens(n, underWay(e), STREAM_WINDOW + wider, queue)) e.wider = Math.min(wider + n, MAX_FAST_QUEUE);
 	else if (e.pace) paceCredit(e.pace, performance.now(), n);
 }
 
 /**
  * From now on at most so much of what this side sends in this fast stream waits on the way, for example 50 ms.
  * Without it a slow way fills up with items that are old when they arrive. What does not go out waits here, up to
- * `queue` items, and `streamLine` says so. A handler finds its stream in `call.stream`.
+ * `queue` items, and `streamLine` says so. A handler finds its stream in `call.stream`. Less than 20 ms counts as
+ * 20 ms, more than a minute as a minute.
  */
 export function streamPace(s: Stream, aheadMs: number): void {
 	const e = s.entry;
-	if (e.pace) e.pace.aheadMs = Math.max(aheadMs, LEAST_AHEAD_MS);
+	if (e.pace) e.pace.aheadMs = aheadWithin(aheadMs);
 	else e.pace = newPace(aheadMs);
 }
 

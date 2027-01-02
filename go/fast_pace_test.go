@@ -445,3 +445,85 @@ func TestPaceOlderItemsFirst(t *testing.T) {
 	wantEqual(t, "after two", []int{len(p.sent), p.bytes}, []int{0, 0})
 	wantEqual(t, "last trip", p.lastTrip, 30*time.Millisecond)
 }
+
+// maxCredit is the largest CREDIT a frame can carry.
+const maxCredit = 1<<53 - 1
+
+// A receiver that gives credits without end and confirms late: the sender still keeps no more than a "queue" can have
+// under way, and goes on with the next CREDIT (FQ33).
+func TestPaceCreditsWithoutEnd(t *testing.T) {
+	now := time.Now()
+	p := newPace(time.Hour)
+	wantEqual(t, "ahead", p.ahead, time.Minute)
+	send := func() {
+		for i := 0; i < 10_000 && mayPace(p, now); i++ {
+			pacedOut(p, now, paceSize, 0, true)
+		}
+	}
+	send()
+	wantEqual(t, "at first", len(p.sent), paceFirst)
+	now = now.Add(time.Second)
+	paceCredit(p, now, paceFirst)
+	send()
+	wantEqual(t, "without a CREDIT", len(p.sent), MaxFastQueue)
+	now = now.Add(time.Second)
+	paceCredit(p, now, paceStep)
+	wantEqual(t, "after one", len(p.sent), MaxFastQueue-paceStep)
+	send()
+	wantEqual(t, "and again", len(p.sent), MaxFastQueue)
+}
+
+// Any CREDITs at any time: nothing breaks, the sender keeps little, and it goes on as soon as all is confirmed (FQ33).
+func TestPaceRandomCredits(t *testing.T) {
+	x := uint32(1)
+	random := func(n int) int { // the same numbers in all three languages
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		return int(x % uint32(n))
+	}
+	most := 0
+	for run := range 300 {
+		now := time.Now()
+		p := newPace(time.Duration([]int{0, 50, 1000, 100_000}[random(4)]) * time.Millisecond)
+		for range 500 {
+			now = now.Add(time.Duration([]int{0, 1, 3, 10, 40, 400}[random(6)]) * time.Millisecond)
+			offered, underWay := random(40), random(20)
+			for i := 0; i < offered && mayPace(p, now); i++ {
+				pacedOut(p, now, 1+random(1024), underWay, i+1 < offered)
+			}
+			tellsSlow(p, now, time.Duration(random(100))*time.Millisecond)
+			most = max(most, len(p.sent))
+			if random(3) > 0 {
+				paceCredit(p, now, []int{0, 1, 7, 8, 9, 256, maxCredit}[random(7)])
+			}
+			bytes := 0
+			for _, s := range p.sent {
+				bytes += s.size
+			}
+			if bytes != p.bytes || len(p.sent) > MaxFastQueue || len(p.trips) > 500 || len(p.rates) > 500 {
+				t.Fatalf("run %d: %d of %d bytes, %d items, %d trips, %d rates", run, p.bytes, bytes, len(p.sent), len(p.trips), len(p.rates))
+			}
+		}
+		paceCredit(p, now, maxCredit)
+		for i := range paceLeast { // so that the next CREDIT can come
+			if !mayPace(p, now) {
+				t.Fatalf("run %d stands still after %d", run, i)
+			}
+			pacedOut(p, now, paceSize, 0, true)
+		}
+	}
+	if most < 100 {
+		t.Errorf("at most %d under way, that tests little", most)
+	}
+}
+
+// A huge CREDIT before $fast: no items count as under way that are not there (FQ33).
+func TestHugeCreditBeforeFast(t *testing.T) {
+	e := &callEntry{}
+	onCredit(&RPCConn{}, e, maxCredit)
+	onCredit(&RPCConn{}, e, maxCredit)
+	e.st.Out = maxCredit
+	wantEqual(t, "wider", e.wider, uint64(MaxFastQueue))
+	wantEqual(t, "under way", underWay(e), uint64(0))
+}

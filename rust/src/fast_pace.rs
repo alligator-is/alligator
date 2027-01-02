@@ -4,7 +4,7 @@
 //! sees it (`stream_line`). Same behaviour as go/fast_pace.go and js/src/fast-pace.ts.
 
 use crate::fast::in_datagrams;
-use crate::fast_queue::fast_rule;
+use crate::fast_queue::{MAX_FAST_QUEUE, fast_rule};
 use crate::quic_datagram::{datagram_line, is_stuck};
 use crate::quic_line::slow_datagrams;
 use crate::rpc_service::Output;
@@ -23,6 +23,8 @@ const FIRST: usize = 32;
 const LATE: u32 = 3;
 /// `ahead` is at least that: the clock and the other side are not more exact.
 const LEAST_AHEAD: Duration = Duration::from_millis(20);
+/// And at most that: what is older is not fast data any more.
+const MOST_AHEAD: Duration = Duration::from_secs(60);
 /// How long the quickest trip counts, the fastest rate, and the last trip for `StreamLine::slow`.
 const TRIP_COUNTS: Duration = Duration::from_secs(20);
 const RATE_COUNTS: Duration = Duration::from_millis(500);
@@ -158,9 +160,13 @@ pub(crate) struct Pace {
     doubt: bool,
 }
 
+fn ahead_within(ahead: Duration) -> Duration {
+    ahead.clamp(LEAST_AHEAD, MOST_AHEAD)
+}
+
 pub(crate) fn new_pace(ahead: Duration, now: Instant) -> Pace {
     Pace {
-        ahead: ahead.max(LEAST_AHEAD),
+        ahead: ahead_within(ahead),
         older: None,
         sent: VecDeque::new(),
         bytes: 0,
@@ -253,6 +259,9 @@ fn is_slow(p: &Pace, now: Instant) -> bool {
 
 /// May the next item go out? If not, it may with the next CREDIT, never only because time goes by.
 pub(crate) fn may_pace(p: &Pace, now: Instant) -> bool {
+    if p.sent.len() >= MAX_FAST_QUEUE {
+        return false; // no `queue` allows more, whatever credits the other side gives
+    }
     if p.holds {
         return !p.sent.len().is_multiple_of(STEP as usize) || drained(p); // a CREDIT comes only for 8
     }
@@ -474,7 +483,7 @@ pub(crate) fn widens(n: u64, under_way: u64, window: u64, queue: Option<usize>) 
 
 /// From now on at most so much of what this side sends in this fast stream waits on the way, for example 50 ms.
 /// Without it a slow way fills up with items that are old when they arrive. What does not go out waits here, up to
-/// `queue` items, and `stream_line` says so.
+/// `queue` items, and `stream_line` says so. Less than 20 ms counts as 20 ms, more than a minute as a minute.
 ///
 /// Over QUIC the items of a method with a `queue` above 16 then go over the stream of the call and not in
 /// datagrams, if the other side lets enough of them come at once: QUIC sends again there what is lost.
@@ -482,7 +491,7 @@ pub(crate) fn widens(n: u64, under_way: u64, window: u64, queue: Option<usize>) 
 pub fn stream_pace(s: &Stream, ahead: Duration) {
     let mut d = s.e.data.lock().unwrap();
     match &mut d.own.pace {
-        Some(p) => p.ahead = ahead.max(LEAST_AHEAD),
+        Some(p) => p.ahead = ahead_within(ahead),
         none => *none = Some(new_pace(ahead, Instant::now())),
     }
 }

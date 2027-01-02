@@ -675,11 +675,12 @@ async fn notify_keeps_the_connection() {
 fn fast_from_a_stranger() {
     let st = Mutex::new(FastState::default());
     let mut st = st.lock().unwrap();
-    on_fast(
-        &mut st,
-        &[int(5), text("x"), Value::Null, Value::Int(-1), int(6)],
+    let strange = [int(5), text("x"), Value::Null, Value::Int(-1), int(6)];
+    assert!(on_fast(&mut st, &strange));
+    assert!(
+        !on_fast(&mut st, &[int(7)]),
+        "no reason to look at the calls"
     );
-    on_fast(&mut st, &[int(7)]);
     assert_eq!(st.peer, Some(HashSet::from([5, 6])));
     let mut st = FastState::default();
     on_fast(&mut st, &(0..5000).map(int).collect::<Vec<_>>());

@@ -159,10 +159,10 @@ pub(crate) fn tell_fast(c: &RpcConn) {
     send_frame(c, &c.lane, &f);
 }
 
-/// `$fast` of the other side; a second one is ignored.
-pub(crate) fn on_fast(st: &mut FastState, args: &[Value]) {
+/// `$fast` of the other side. `false`: it was not the first one, and is ignored.
+pub(crate) fn on_fast(st: &mut FastState, args: &[Value]) -> bool {
     if st.peer.is_some() {
-        return;
+        return false;
     }
     let args = &args[..args.len().min(MAX_FAST_METHODS)];
     let ids = args.iter().filter_map(|a| match a {
@@ -171,6 +171,7 @@ pub(crate) fn on_fast(st: &mut FastState, args: &[Value]) {
     });
     st.peer = Some(ids.collect());
     st.rules = args.iter().filter_map(fast_entry).collect();
+    true
 }
 
 /// Lets the other side of a fast stream send as many items ahead as may wait, if that is more than the initial

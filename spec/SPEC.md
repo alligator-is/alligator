@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.221)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.222)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2287,6 +2287,11 @@ und die Gegenseite muss davon nichts wissen. Ohne Auftrag der Anwendung bremst d
   ständig zu langsam scheint, sendet die Bibliothek dafür ab und zu erst weiter, wenn fast alles angekommen ist, was unterwegs war. Aus den
   nächsten beiden `CREDIT`s ergibt sich, wie viel der Laufzeit Warten war und wie viel der Weg selbst. Auf einem langsamen Weg
   kostet das eine Pause; dort wartet sie zuerst einige Sekunden, ob ohnehin einmal fast nichts unterwegs ist.
+- **Höchstens 256 Items unterwegs** (seit 0.222, PLANUNG FQ33): Wer bremst, merkt sich zu jedem Item, wann es hinausging. Mehr als 256 darf er
+  nicht unterwegs haben, auch wenn die Gegenseite mehr Credits vergibt; sonst bestimmte sie, wie viel Speicher das kostet. Wer die `queue`
+  einhält, kommt nie dorthin.
+- Was die Bremse über den Weg meldet, ergibt sich aus dem, was die Gegenseite bestätigt: Wer spät bestätigt, lässt ihn langsam aussehen. Eine
+  Anwendung, die dasselbe an mehrere sendet, SOLL darum für jeden Empfänger einzeln entscheiden.
 
 **Rechte** sind die gewohnten: Der Aufruf wird zuverlässig geöffnet und dabei geprüft, seine Datagramme gehören zu ihm. Jedes
 `NOTIFY` wird einzeln geprüft (8.5). **Größe und Takt** verraten mehr als bei Streams, denn jedes Item ist ein eigenes
@@ -2755,7 +2760,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 - `$goaway` (seit 0.111, 6.6, PLANUNG VM11) verarbeitet ein Knoten immer, auch vor der
   Zulassung und ohne Prüfung der Rechte. Ein zweites auf derselben Verbindung übergeht er. Als
   `CALL` gibt die ID wie jede ohne Methode dieser Art `ERROR 404`.
-- `$fast` (seit 0.187, 5.7) gilt für die Verbindung, auf der es kommt. Ein zweites übergeht der Knoten, ebenso Einträge, die
+- `$fast` (seit 0.187, 5.7) gilt für die Verbindung, auf der es kommt. Ein zweites übergeht der Knoten ohne weitere Arbeit, ebenso Einträge, die
   weder eine ID noch von der Form `[methode, queue, ? ordered]` sind, und alles nach dem 1024. Eintrag; beide Arten zählen dabei
   zusammen. Was in einem Eintrag nach `ordered` steht, übergeht er; so kann später etwas dazukommen. Ein Eintrag mit `queue`
   macht eine Methode nicht schnell, das tut nur ihre ID. Ältere Knoten kennen `$fast` nicht und verwerfen es still; sie
@@ -3847,7 +3852,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Bytes pro Verbindung, die auf das Senden warten (MUSS, 6.5, seit 0.170) | 1 MiB für Items und `NOTIFY`s der Anwendung, 16 MiB insgesamt | die Anwendung wartet; ab 16 MiB nicht mehr vom Socket lesen |
 | etwas wartet auf das Senden, und der Peer nimmt nichts ab (6.5, seit 0.170) | 30 s | Verbindung schließen |
 | eigene Aufrufe, abgebrochen und noch ohne Antwort (6.5, seit 0.171) | 1024 | weitere zählen als offene eigene Aufrufe |
-| schnelle Daten (5.7, seit 0.187) | Frame 1024 Byte; je Aufruf wartet beim Sender ein Item, mit `queue` bis 256 (seit 0.201), beim Empfänger 16 oder so viele wie `queue`, wenn das mehr ist; je Verbindung beim Sender zusammen 1 MiB, beim Empfänger das Byte-Budget (seit 0.201); 32 wartende `NOTIFY`s; Zähler der letzten 1024 Datagramme; 1024 Einträge in `$fast` | größerer Frame: lokaler Fehler; sonst verfällt das älteste. Methoden darüber gelten als zuverlässig |
+| schnelle Daten (5.7, seit 0.187) | Frame 1024 Byte; je Aufruf wartet beim Sender ein Item, mit `queue` bis 256 (seit 0.201), beim Empfänger 16 oder so viele wie `queue`, wenn das mehr ist; mit Bremse höchstens 256 unterwegs (seit 0.222); je Verbindung beim Sender zusammen 1 MiB, beim Empfänger das Byte-Budget (seit 0.201); 32 wartende `NOTIFY`s; Zähler der letzten 1024 Datagramme; 1024 Einträge in `$fast` | größerer Frame: lokaler Fehler; sonst verfällt das älteste. Methoden darüber gelten als zuverlässig |
 | Schritte einer Prüfung gegen ein Schema (7.2, seit 0.171) | 1 000 000 | Verstoß `work` |
 | Tokens pro Peer | 8 | weitere ignorieren |
 | Vollmachten (8.13, seit 0.204) | 4 je Partner und Token, 64 zusammen, je 16 KiB | weitere ignorieren; bei 4 je Partner bleiben die, die am spätesten enden (seit 0.207) |

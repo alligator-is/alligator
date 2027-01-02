@@ -1159,3 +1159,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Fehler steckte auch in den veröffentlichten Versionen. Alte und neue Knoten verstehen sich. SPEC 0.221.
 - Sechste Alpha veröffentlicht (2027-01-02): `2.0.0-alpha.6` auf crates.io und npm, `v0.1.0-alpha.6` für Go und der Befehl als fertiges Programm; die App bleibt bei `0.4.0`.
   Neu sind eine Grenze für schnelle Streams auf langsamen Leitungen und die Meldung, dass eine Leitung zu langsam ist. Knoten der fünften Alpha und neue verstehen sich. SPEC 0.221.
+- Grenzen für schnelle Streams gegenüber einem unehrlichen Empfänger (FQ33, 2027-01-02): Ein Sender mit `streamPace` hat nie mehr als 256 Items unterwegs, auch wenn der Empfänger mehr erlaubt, und ein wiederholtes
+  `$fast` kostet nichts mehr. Gefunden bei einer eigenen Durchsicht. Alte und neue Knoten verstehen sich. SPEC 0.222.

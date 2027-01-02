@@ -258,8 +258,7 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
 function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	if (method === METHOD.goaway) return onGoaway(c, args); // protocol: always, also before admission
 	if (method === METHOD.fast) {
-		onFast(c, args);
-		for (const e of c.out.values()) widen(c, e); // those that did not wait for it
+		if (onFast(c, args)) for (const e of c.out.values()) widen(c, e); // those that did not wait for it
 		return;
 	}
 	if (c.goawaySent !== undefined) return; // after the own $goaway nothing more runs (VM11)

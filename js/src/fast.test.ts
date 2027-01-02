@@ -174,8 +174,8 @@ test("a simple call is never fast", () => {
 
 test("only the first $fast counts, and strange entries do no harm", async (t) => {
 	const c: { peerFast?: Set<number> } = {};
-	onFast(c, [5, "x", null, -1, 1.5, 6]);
-	onFast(c, [7]);
+	assert.ok(onFast(c, [5, "x", null, -1, 1.5, 6]));
+	assert.ok(!onFast(c, [7]), "no reason to look at the calls");
 	assert.deepEqual([...c.peerFast!], [5, 6]);
 	const many: { peerFast?: Set<number> } = {};
 	onFast(many, Array.from({ length: 5000 }, (_, i) => i));

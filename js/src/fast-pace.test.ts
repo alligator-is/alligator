@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 import { type AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { Value } from "./cbor.ts";
-import { isSlow, mayPace, newPace, paceCredit, pacedOut, tellsSlow, widens } from "./fast-pace.ts";
+import { isSlow, mayPace, newPace, onCredit, paceCredit, pacedOut, tellsSlow, underWay, widens } from "./fast-pace.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
+import type { CallEntry } from "./rpc-calls.ts";
 import { closeRpc, createService, openStreamName, serveRpc, streamLine, streamPace, streamRecv, streamSend, type RpcConn } from "./rpc.ts";
+import { MAX_FAST_QUEUE } from "./schema.ts";
 import { connectHello } from "./transport.ts";
 
 const SIZE = 1000;
@@ -336,4 +338,60 @@ test("paced items all arrive over TCP, in both directions", async (t) => {
 	assert.ok(newest.entry.pace!.droppedAt > 0);
 	goOn();
 	await until("slow for ever", () => !streamLine(newest).slow);
+});
+
+/** A receiver that gives credits without end and confirms late: the sender still keeps no more than a `queue` can have under way, and goes on with the next CREDIT (FQ33). */
+test("credits without end", () => {
+	const p = newPace(3_600_000);
+	assert.equal(p.aheadMs, 60_000);
+	let t = 0;
+	const send = (): number => {
+		for (let i = 0; i < 10_000 && mayPace(p, t); i++) pacedOut(p, t, SIZE, 0, true);
+		return p.sent.length;
+	};
+	assert.equal(send(), 32, "at first");
+	paceCredit(p, (t += 1000), 32);
+	assert.equal(send(), MAX_FAST_QUEUE, "without a CREDIT");
+	paceCredit(p, (t += 1000), 8);
+	assert.equal(p.sent.length, MAX_FAST_QUEUE - 8);
+	assert.equal(send(), MAX_FAST_QUEUE, "and again");
+});
+
+/** Any CREDITs at any time: nothing breaks, the sender keeps little, and it goes on as soon as all is confirmed (FQ33). */
+test("random CREDITs", () => {
+	let x = 1;
+	const random = (n: number): number => { // the same numbers in all three languages
+		x ^= x << 13;
+		x ^= x >>> 17;
+		x ^= x << 5;
+		return (x >>> 0) % n;
+	};
+	let most = 0;
+	for (let run = 0; run < 300; run++) {
+		let t = 0;
+		const p = newPace([0, 50, 1000, 100_000][random(4)]!);
+		for (let step = 0; step < 500; step++) {
+			t += [0, 1, 3, 10, 40, 400][random(6)]!;
+			const offered = random(40), before = random(20);
+			for (let i = 0; i < offered && mayPace(p, t); i++) pacedOut(p, t, 1 + random(1024), before, i + 1 < offered);
+			tellsSlow(p, t, random(100));
+			most = Math.max(most, p.sent.length);
+			if (random(3) > 0) paceCredit(p, t, [0, 1, 7, 8, 9, 256, Number.MAX_SAFE_INTEGER][random(7)]!);
+			const bytes = p.sent.reduce((sum, s) => sum + s.size, 0);
+			assert.ok(bytes === p.bytes && p.sent.length <= MAX_FAST_QUEUE && p.trips.length <= 500 && p.rates.length <= 500, `run ${run}: ${p.bytes} of ${bytes} bytes, ${p.sent.length} items, ${p.trips.length} trips, ${p.rates.length} rates`);
+		}
+		paceCredit(p, t, Number.MAX_SAFE_INTEGER);
+		for (let i = 0; i < 12; i++) { // so that the next CREDIT can come
+			assert.ok(mayPace(p, t), `run ${run} stands still after ${i}`);
+			pacedOut(p, t, SIZE, 0, true);
+		}
+	}
+	assert.ok(most >= 100, `at most ${most} under way, that tests little`);
+});
+
+/** No items count as under way that are not there (FQ33). */
+test("a huge CREDIT before $fast", () => {
+	const e = { st: { out: Number.MAX_SAFE_INTEGER } } as CallEntry;
+	for (let i = 0; i < 2; i++) onCredit({} as RpcConn, e, Number.MAX_SAFE_INTEGER);
+	assert.deepEqual([e.wider, underWay(e)], [MAX_FAST_QUEUE, 0]);
 });

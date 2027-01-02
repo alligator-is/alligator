@@ -23,6 +23,8 @@ const (
 	paceLate = 3
 	// leastAhead: the clock and the other side are not more exact.
 	leastAhead = 20 * time.Millisecond
+	// mostAhead: what is older than that is not fast data any more.
+	mostAhead = time.Minute
 	// How long the quickest trip counts, the fastest rate, and the last trip for LineState.Slow.
 	tripCounts = 20 * time.Second
 	rateCounts = 500 * time.Millisecond
@@ -155,7 +157,9 @@ type pace struct {
 	doubt      bool          // the second one did not
 }
 
-func newPace(ahead time.Duration) *pace { return &pace{ahead: max(ahead, leastAhead)} }
+func newPace(ahead time.Duration) *pace { return &pace{ahead: aheadWithin(ahead)} }
+
+func aheadWithin(ahead time.Duration) time.Duration { return min(max(ahead, leastAhead), mostAhead) }
 
 // needs is how long the way needs for these bytes at the rate that is known.
 func needs(p *pace, bytes float64) time.Duration {
@@ -223,6 +227,9 @@ func isSlow(p *pace, now time.Time) bool {
 
 // mayPace: may the next item go out? If not, it may with the next CREDIT, never only because time goes by.
 func mayPace(p *pace, now time.Time) bool {
+	if len(p.sent) >= MaxFastQueue {
+		return false // no "queue" allows more, whatever credits the other side gives
+	}
 	if p.holds {
 		return len(p.sent)%paceStep != 0 || drained(p) // a CREDIT comes only for 8
 	}
@@ -437,7 +444,8 @@ func lookAtWay(p *pace, now time.Time, n, bytes int, many bool) {
 
 // StreamPace: from now on at most so much of what this side sends in this fast stream waits on the way, for example
 // 50 ms. Without it a slow way fills up with items that are old when they arrive. What does not go out waits here,
-// up to "queue" items, and StreamLine says so. A handler finds its stream in Request.Stream.
+// up to "queue" items, and StreamLine says so. A handler finds its stream in Request.Stream. Less than 20 ms counts
+// as 20 ms, more than a minute as a minute.
 //
 // Over QUIC the items of a method with a "queue" above 16 then go over the stream of the call and not in datagrams,
 // if the other side lets enough of them come at once: QUIC sends again there what is lost. It has to be called
@@ -448,7 +456,7 @@ func StreamPace(s *Stream, ahead time.Duration) {
 	if s.e.pace == nil {
 		s.e.pace = newPace(ahead)
 	} else {
-		s.e.pace.ahead = max(ahead, leastAhead)
+		s.e.pace.ahead = aheadWithin(ahead)
 	}
 }
 

@@ -590,7 +590,9 @@ pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         return on_goaway(c, &args); // protocol: always, also before admission
     }
     if method == METHOD_FAST {
-        on_fast(&mut c.fast.lock().unwrap(), &args);
+        if !on_fast(&mut c.fast.lock().unwrap(), &args) {
+            return;
+        }
         // an own call is there once its CALL is on its way
         let calls: Vec<_> = c.state.lock().unwrap().out.values().cloned().collect();
         return calls.iter().for_each(|e| widen(c, e)); // those that did not wait for it

@@ -167,3 +167,21 @@ async fn items_in_the_budget() {
     let kept = (0..3).fold(0, |_, n| take(&second, n));
     assert_eq!(kept, 1, "without room");
 }
+
+/// A huge CREDIT before `$fast`: no items count as under way that are not there (FQ33).
+#[tokio::test]
+async fn a_huge_credit_before_fast() {
+    const MAX: u64 = (1 << 53) - 1;
+    let q = queued();
+    let (c, s, _open) = pair(Way::Tcp, &q.svc).await;
+    let (c, _s) = (serve(c, None), serve(s, Some(q.svc.clone())));
+    let s = open_stream_name(&c, "take", vec![]).await.unwrap();
+    until("no $fast", || knows_queue(&c, TAKE)).await;
+    c.fast.lock().unwrap().peer = None;
+    let mut d = s.e.data.lock().unwrap();
+    for _ in 0..2 {
+        on_credit(&c, &s.e, &mut d, MAX);
+    }
+    d.st.out = MAX;
+    assert_eq!((d.own.wider, under_way(&d)), (MAX_FAST_QUEUE as u64, 0));
+}

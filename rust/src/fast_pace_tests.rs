@@ -426,3 +426,79 @@ fn older_items_are_confirmed_first() {
     assert_eq!((p.sent.len(), p.bytes), (0, 0));
     assert_eq!(p.last_trip, Duration::from_millis(30));
 }
+
+/// The largest CREDIT a frame can carry.
+const MAX_CREDIT: u64 = (1 << 53) - 1;
+
+/// A receiver that gives credits without end and confirms late: the sender still keeps no more than a `queue` can have
+/// under way, and goes on with the next CREDIT (FQ33).
+#[test]
+fn credits_without_end() {
+    let mut now = Instant::now();
+    let mut p = new_pace(Duration::MAX, now);
+    assert_eq!(p.ahead, Duration::from_secs(60));
+    let send = |p: &mut Pace, now| {
+        for _ in 0..10_000 {
+            if !may_pace(p, now) {
+                break;
+            }
+            paced(p, now, SIZE, 0, true);
+        }
+        p.sent.len()
+    };
+    assert_eq!(send(&mut p, now), FIRST, "at first");
+    now += Duration::from_secs(1);
+    pace_credit(&mut p, now, FIRST as u64);
+    assert_eq!(send(&mut p, now), MAX_FAST_QUEUE, "without a CREDIT");
+    now += Duration::from_secs(1);
+    pace_credit(&mut p, now, STEP);
+    assert_eq!(p.sent.len(), MAX_FAST_QUEUE - 8);
+    assert_eq!(send(&mut p, now), MAX_FAST_QUEUE, "and again");
+}
+
+/// Any CREDITs at any time: nothing breaks, the sender keeps little, and it goes on as soon as all is confirmed (FQ33).
+#[test]
+fn random_credits() {
+    let mut x = 1_u32;
+    let mut random = |n: u32| {
+        // the same numbers in all three languages
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x % n
+    };
+    let ms = |n: u32| Duration::from_millis(n.into());
+    let mut most = 0;
+    for run in 0..300 {
+        let mut now = Instant::now();
+        let mut p = new_pace(ms([0, 50, 1000, 100_000][random(4) as usize]), now);
+        for _ in 0..500 {
+            now += ms([0, 1, 3, 10, 40, 400][random(6) as usize]);
+            let (offered, before) = (random(40), random(20));
+            for i in 0..offered {
+                if !may_pace(&p, now) {
+                    break;
+                }
+                let size = 1 + random(1024) as usize;
+                paced(&mut p, now, size, before.into(), i + 1 < offered);
+            }
+            tells_slow(&p, now, ms(random(100)));
+            most = most.max(p.sent.len());
+            if random(3) > 0 {
+                let n = [0, 1, 7, 8, 9, 256, MAX_CREDIT][random(7) as usize];
+                pace_credit(&mut p, now, n);
+            }
+            assert_eq!(p.sent.iter().map(|s| s.size).sum::<usize>(), p.bytes);
+            let kept = (p.sent.len(), p.trips.len(), p.rates.len());
+            let little = kept.0 <= MAX_FAST_QUEUE && kept.1 <= 500 && kept.2 <= 500;
+            assert!(little, "run {run}: {kept:?}");
+        }
+        pace_credit(&mut p, now, MAX_CREDIT);
+        for i in 0..LEAST {
+            // so that the next CREDIT can come
+            assert!(may_pace(&p, now), "run {run} stands still after {i}");
+            paced(&mut p, now, SIZE, 0, true);
+        }
+    }
+    assert!(most >= 100, "at most {most} under way, that tests little");
+}

@@ -37,12 +37,13 @@ export function tellFast(c: RpcConn): void {
 	sendFrame(c, { type: "notify", method: METHOD.fast, args: c.service.fastArgs });
 }
 
-/** `$fast` of the other side; a second one is ignored. */
-export function onFast(c: { peerFast?: Set<number>; peerQueues?: Map<number, number> }, args: Value[]): void {
-	if (c.peerFast) return;
+/** `$fast` of the other side. false: it was not the first one, and is ignored. */
+export function onFast(c: { peerFast?: Set<number>; peerQueues?: Map<number, number> }, args: Value[]): boolean {
+	if (c.peerFast) return false;
 	const said = args.slice(0, MAX_FAST_METHODS);
 	c.peerFast = new Set(said.filter(isUint));
 	c.peerQueues = new Map(said.filter(isFastEntry).map(([id, queue]) => [id, queue]));
+	return true;
 }
 
 /**
