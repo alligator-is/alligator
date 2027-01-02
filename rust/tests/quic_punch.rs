@@ -159,6 +159,29 @@ async fn pair(a: (&str, &str), b: (&str, &str)) -> (Node, Node, Node, RpcConn) {
     (r, na, nb, c.unwrap())
 }
 
+/// Like `pair`, and A has punched to B. TCP follows 250 ms after QUIC (12.4) and may win on a computer so busy that QUIC
+/// takes longer (PLANUNG CI44): then once more, with fresh nodes.
+async fn punched(
+    name: &str,
+    a: (&str, &str),
+    b: (&str, &str),
+    want: &str,
+) -> (Node, Node, Node, RpcConn) {
+    for _ in 0..5 {
+        let (r, a, b, relayed) = pair(a, b).await;
+        let t = Instant::now();
+        let c = node_hole_punch(&a.n, &relayed).await;
+        let c = c.unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let (got, took) = (transport_of(&c), t.elapsed());
+        if got == want {
+            return (r, a, b, c);
+        }
+        let late = got == "tcp" && took >= PUNCH_TCP_AFTER;
+        assert!(late, "{name}: {got} after {took:?}");
+    }
+    panic!("{name}: never {want}");
+}
+
 fn port_of(at: &str) -> u16 {
     at.parse::<SocketAddr>().unwrap().port()
 }
@@ -174,10 +197,7 @@ async fn punches_over_quic() {
         ("A does not dial it", (BOTH, NO_QUIC), (BOTH, ""), "tcp"),
     ];
     let all = cases.map(|(name, a, b, want)| async move {
-        let (_r, a, b, relayed) = pair(a, b).await;
-        let c = node_hole_punch(&a.n, &relayed).await;
-        let c = c.unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(transport_of(&c), want, "{name}");
+        let (_r, a, b, c) = punched(name, a, b, want).await;
         assert_eq!(c.peer.as_ref(), Some(&b.n.peer_id));
         echo_over(&c).await;
         if want == "quic" {
@@ -233,8 +253,8 @@ async fn what_the_other_side_sends() {
         assert!(n == 16 && first < 0x40, "{n} {first}");
         assert_eq!(from, b.n.quic[0]);
     }
-    let c = node_hole_punch(&a.n, &relayed).await.unwrap();
-    assert_eq!(transport_of(&c), "quic");
+    // mostly over QUIC; over TCP it ends, too (PLANUNG CI44)
+    let _c = node_hole_punch(&a.n, &relayed).await.unwrap();
     tokio::time::sleep(2 * PUNCH_OPEN_EVERY).await;
     while read(&s, Duration::from_millis(10)).is_some() {} // what has arrived until now
     tokio::time::sleep(3 * PUNCH_OPEN_EVERY).await;

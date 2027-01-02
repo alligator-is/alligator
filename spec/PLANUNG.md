@@ -1607,6 +1607,10 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   200 ms da sein. So stand es in allen drei Sprachen, auch in `node_keys` (300 ms). Erwartet ein Test eine Antwort, endet die Suche jetzt mit ihr, und die Frist von 20 s greift nur, wenn wirklich keine kommt; soll
   keine kommen, bleiben es 300 ms. Der Fehler selbst ließ sich mit 24 Prozessen zugleich nicht noch einmal auslösen (302 Läufe der alten Fassung). Ebenso der Test für wiederholte
   Fragen: In Go und Rust mussten alle fünf Antworten in 300 ms da sein (in Go einmal rot, als nebenher viel gebaut wurde); jetzt zählen die 300 ms erst ab der fünften, wie in TypeScript schon.
+- **CI44 `a_relay_with_two_addresses` in Rust selten rot (2027-01-02, behoben, nur die Tests):** Aufgefallen nach dem Push von `9f750e3f`, mit dessen Änderung hat es nichts zu tun. Erwartet war eine Verbindung über QUIC, es
+  kam eine über TCP. TCP beginnt 250 ms nach QUIC (12.1, 12.4), und auf einem Rechner, der so lange für den Handshake braucht, darf es gewinnen. Mit 40 Programmen zugleich nachgestellt: 4 von 40 Läufen rot, und aus demselben
+  Grund `punches_over_quic` in 5 von 40. Gewinnt TCP erst nach seinen 250 ms, versucht es der Test jetzt mit frischen Knoten noch einmal, höchstens fünfmal. Danach je 80 Läufe ohne Fehler. Beginnt TCP absichtlich zuerst, werden
+  die Tests weiter rot. Die Tests in Go setzen dasselbe voraus, fielen dort aber auch mit 110 Programmen zugleich nie auf, weil Go viel schneller rechnet als der Testbau in Rust; sie bleiben, wie sie sind.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

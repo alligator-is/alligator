@@ -131,6 +131,23 @@ async fn eventually(what: &str, mut cond: impl AsyncFnMut() -> bool) {
     panic!("{what}");
 }
 
+/// TCP begins 250 ms after QUIC (12.1) and may win on a computer so busy that QUIC takes longer (PLANUNG CI44). A test
+/// that needs QUIC tries so often, each time with a fresh node: the old one would begin with TCP now.
+const TRIES: u8 = 5;
+
+/// A fresh node that does not listen, and its connection to `a`, which listens over TCP and QUIC.
+async fn dials_over_quic(a: &Node, addrs: &[Vec<u8>]) -> (Node, RpcConn) {
+    for seed in 2..2 + TRIES {
+        let b = node(seed, "", "").await;
+        let (c, took) = connect_via(&b.n, &a.n.peer_id, addrs).await;
+        if transport_of(&c) == "quic" {
+            return (b, c);
+        }
+        assert!(took >= HAPPY_EYEBALLS_DELAY, "TCP began: {took:?}");
+    }
+    panic!("QUIC never wins");
+}
+
 /// Closes a connection of `n` and waits until nothing is left of it.
 async fn hang_up(n: &RunningNode, c: &RpcConn) {
     close_rpc(c);
@@ -143,12 +160,11 @@ async fn hang_up(n: &RunningNode, c: &RpcConn) {
 
 #[tokio::test]
 async fn nodes_talk_over_quic() {
-    let (a, b) = (node(1, BOTH, "").await, node(2, "", "").await);
-    assert_eq!((a.n.quic.len(), b.n.quic.len()), (1, 0));
+    let a = node(1, BOTH, "").await;
     // both ways to the same IP address: QUIC begins, whatever the order of the hints
     let addrs = [tcp_addr(&a.n), quic_addr(&a.n)];
-    let (c, _) = connect_via(&b.n, &a.n.peer_id, &addrs).await;
-    assert_eq!(transport_of(&c), "quic");
+    let (b, c) = dials_over_quic(&a, &addrs).await;
+    assert_eq!((a.n.quic.len(), b.n.quic.len()), (1, 0));
     echo_over(&c).await;
     let conns = node_conns(&a.n, &b.n.peer_id);
     assert_eq!(transport_of(&conns[0]), "quic");
@@ -160,7 +176,7 @@ async fn nodes_talk_over_quic() {
     // a node that dials keeps one port for it
     let first = remote_addr(&conns[0]).unwrap();
     hang_up(&b.n, &c).await;
-    let (c, _) = connect_via(&b.n, &a.n.peer_id, &addrs).await;
+    let (c, _) = connect_via(&b.n, &a.n.peer_id, &addrs[1..]).await;
     echo_over(&c).await;
     let now = node_conns(&a.n, &b.n.peer_id);
     assert!(now.iter().any(|c| remote_addr(c) == Some(first)));
@@ -411,37 +427,53 @@ async fn a_relay_with_two_addresses() {
     let (_silent, blocked) = silent_udp();
     for (seed, quic, want) in [(21, quic_addr(&r.n), "quic"), (31, blocked, "tcp")] {
         let addrs = [over(&tcp_addr(&r.n)), over(&quic)];
-        let [x, y] = addrs.each_ref().map(|a| multiaddr_text(a).unwrap());
-        let b = node(
-            seed,
-            "",
-            &format!(r#", "relay": {{"use": ["{x}", "{y}"]}}"#),
-        )
-        .await;
-        eventually("B is connected to the relay", async || {
-            !node_conns(&b.n, &r.n.peer_id).is_empty()
-        })
-        .await;
-        let to_relay = node_conns(&b.n, &r.n.peer_id);
-        assert_eq!(transport_of(&to_relay[0]), want);
-        let a = node(seed + 1, "", "").await;
-        // the reservation may take a moment
-        let mut c = None;
-        eventually("A reaches B", async || {
-            c = node_dial(&a.n, &b.n.peer_id, &addrs).await.ok();
-            c.is_some()
-        })
-        .await;
-        let c = c.unwrap();
-        assert_eq!(transport_of(&c), "relay");
-        echo_over(&c).await;
-        assert_eq!(transport_of(&node_conns(&a.n, &r.n.peer_id)[0]), want);
-        // one reservation, which nobody replaces
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let still = node_conns(&b.n, &r.n.peer_id);
-        assert!(still.len() == 1 && Arc::ptr_eq(&still[0], &to_relay[0]));
-        echo_over(&c).await;
+        let mut tries = 0;
+        while let Err(got) = one_reservation(&r, seed + 2 * tries, &addrs, want).await {
+            tries += 1;
+            assert!(got == "tcp" && tries < TRIES, "{got} instead of {want}");
+        }
     }
+}
+
+/// B has one reservation at the relay, and A reaches it there. `Err`: one of them has dialed the relay over this
+/// instead of `want`, and the rest was not looked at.
+async fn one_reservation(
+    r: &Node,
+    seed: u8,
+    addrs: &[Vec<u8>; 2],
+    want: &str,
+) -> Result<(), &'static str> {
+    let over_want = |n: &Node| match transport_of(&node_conns(&n.n, &r.n.peer_id)[0]) {
+        got if got == want => Ok(()),
+        got => Err(got),
+    };
+    let [x, y] = addrs.each_ref().map(|a| multiaddr_text(a).unwrap());
+    let more = format!(r#", "relay": {{"use": ["{x}", "{y}"]}}"#);
+    let b = node(seed, "", &more).await;
+    eventually("B is connected to the relay", async || {
+        !node_conns(&b.n, &r.n.peer_id).is_empty()
+    })
+    .await;
+    let to_relay = node_conns(&b.n, &r.n.peer_id);
+    over_want(&b)?;
+    let a = node(seed + 1, "", "").await;
+    // the reservation may take a moment
+    let mut c = None;
+    eventually("A reaches B", async || {
+        c = node_dial(&a.n, &b.n.peer_id, addrs).await.ok();
+        c.is_some()
+    })
+    .await;
+    let c = c.unwrap();
+    assert_eq!(transport_of(&c), "relay");
+    echo_over(&c).await;
+    over_want(&a)?;
+    // one reservation, which nobody replaces
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let still = node_conns(&b.n, &r.n.peer_id);
+    assert!(still.len() == 1 && Arc::ptr_eq(&still[0], &to_relay[0]));
+    echo_over(&c).await;
+    Ok(())
 }
 
 /// The limits of 9.2 count TCP and QUIC together.
