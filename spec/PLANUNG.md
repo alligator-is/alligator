@@ -1342,6 +1342,24 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
   gepackten Bibliotheken (`interop/new.ts --packed`) und die Probeläufe von `npm publish` und `cargo publish`.
 - **Werkzeuge (AV2):** wie bei der vierten, am selben Tag angesehen. Pakete: PK1, keines davon ist für diese Version nötig.
 
+#### Sechste Alpha (Auftrag des Nutzers, 2027-01-02)
+
+| Teil | Fünfte | Sechste | Tag |
+|---|---|---|---|
+| npm, crates.io | `2.0.0-alpha.5` | `2.0.0-alpha.6` | `v2.0.0-alpha.6` |
+| Go | `v0.1.0-alpha.5` | `v0.1.0-alpha.6` | `go/v0.1.0-alpha.6` |
+| App | `0.4.0` | bleibt | – |
+
+- **Warum:** Schnelle Streams halten auf einer langsamen Leitung eine Grenze ein (`streamPace`) und sagen der Anwendung, was die Leitung schafft und ob sie zu langsam ist (`streamLine`), über TCP, Relays und QUIC (FQ12 bis FQ32,
+  SPEC 0.215 bis 0.220). Nach dem Annehmen einer Einladung bleibt der erste Aufruf nicht mehr selten 10 s ohne Antwort (CI45, SPEC 0.221). In Rust ist der erste Kontakt über QUIC so schnell wie in Go (VA2).
+- **Mit alten Knoten:** Knoten der fünften Alpha und neue verstehen sich, ausprobiert in beiden Richtungen und beiden Profilen mit TypeScript und Go: Aufrufe, Streams, schnelle Daten, dazu Einladungen mit Gegen-Token in TypeScript. Über
+  QUIC gehen schnelle Streams mit einer `queue` über 16 erst dann über den Stream statt in Datagrammen, wenn beide neu sind.
+- **Die App bleibt bei `0.4.0`:** An ihr und am Befehl selbst ist nichts geändert. Ihre nächste Version nimmt die neue Bibliothek mit, und damit auch die Korrektur aus CI45.
+- **Nicht geprüft:** `streamPace` zwischen zwei Rechnern über ein echtes Mobilfunknetz; gemessen ist es mit nachgestellten Leitungen in Docker.
+- **Geprüft am 2027-01-02** mit den neuen Nummern: alle Tests in Rust, Go (auch mit `-race` unter Linux) und TypeScript, der Vergleich der drei Sprachen, das npm-Paket wie beim Benutzer, neue Services mit den
+  gepackten Bibliotheken, Einladungen über echte NATs in Docker (jede Sprache mit jeder, je dreimal) und die Probeläufe von `npm publish` und `cargo publish`. Einmal rot war nur ein zu knapper Test (CI46).
+- **Werkzeuge (AV2):** Rust 1.101.0, Go 1.27.5 und Node.js 26 sind die aktuellen, angesehen am selben Tag. Pakete: PK1, keines davon ist für diese Version nötig.
+
 **Am Tag der Veröffentlichung**, in dieser Reihenfolge, für die nächste mit den neuen Nummern. Gepusht wird nur auf das Wort des Nutzers; freigeben
 und die Entwürfe veröffentlichen kann nur der Nutzer selbst:
 

@@ -121,7 +121,7 @@ Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minute
 Shell:
 
 ```sh
-cargo install alligator-is-cli@2.0.0-alpha.5
+cargo install alligator-is-cli@2.0.0-alpha.6
 ```
 
 **Gut zu wissen:**
@@ -339,7 +339,7 @@ picture  source fast queue 32 unordered  a picture in pieces
 
 ### 8. Eine langsame Leitung bemerken
 
-Ist die Leitung langsamer als das, was du sendest, staut sich alles auf dem Weg, und jedes Item kommt später an als das vorige. Mit `streamPace` staut sich dort höchstens so viel, wie in der angegebenen Zeit durchgeht, hier 50 ms. Der Rest wartet bei dir, und über `queue` fällt das älteste weg. `streamLine` sagt, ob die Leitung gerade zu langsam ist und wie viele Bytes pro Sekunde sie schafft: Sende dann weniger, zum Beispiel ein kleineres Bild, bevor etwas fehlt. Zu langsam heißt: Items brauchen länger als im besten Fall, und bei dir wartet schon eines mindestens die halbe angegebene Zeit, hier 25 ms, oder es ist gerade eines weggefallen. Dass die Laufzeit über WLAN schwankt, genügt dafür nicht. Rufe `streamPace` vor dem ersten Item auf. Über QUIC gehen die Items bei einer `queue` über 16 dann über den Stream, und was unterwegs verloren geht, wird wiederholt. Beides gibt es in Versionen nach `2.0.0-alpha.5`.
+Ist die Leitung langsamer als das, was du sendest, staut sich alles auf dem Weg, und jedes Item kommt später an als das vorige. Mit `streamPace` staut sich dort höchstens so viel, wie in der angegebenen Zeit durchgeht, hier 50 ms. Der Rest wartet bei dir, und über `queue` fällt das älteste weg. `streamLine` sagt, ob die Leitung gerade zu langsam ist und wie viele Bytes pro Sekunde sie schafft: Sende dann weniger, zum Beispiel ein kleineres Bild, bevor etwas fehlt. Zu langsam heißt: Items brauchen länger als im besten Fall, und bei dir wartet schon eines mindestens die halbe angegebene Zeit, hier 25 ms, oder es ist gerade eines weggefallen. Dass die Laufzeit über WLAN schwankt, genügt dafür nicht. Rufe `streamPace` vor dem ersten Item auf. Über QUIC gehen die Items bei einer `queue` über 16 dann über den Stream, und was unterwegs verloren geht, wird wiederholt.
 
 `main.rs`:
 
