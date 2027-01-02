@@ -1157,3 +1157,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Eine Berechtigung zählt auf jeder Verbindung (CI45, 2027-01-02): Nahm ein Knoten über ein Relay eine Einladung an und entstand gleichzeitig die direkte Verbindung, kannte diese die neue Berechtigung selten nicht. Der erste
   Aufruf blieb dann 10 s ohne Antwort, und der Gastgeber trennte. Jetzt legt der Knoten sie auch dort vor, in Rust, Go und TypeScript. Dasselbe gilt für Berechtigungen, die jemand mit der Kennung ihres Ausstellers einträgt. Der
   Fehler steckte auch in den veröffentlichten Versionen. Alte und neue Knoten verstehen sich. SPEC 0.221.
+- Sechste Alpha veröffentlicht (2027-01-02): `2.0.0-alpha.6` auf crates.io und npm, `v0.1.0-alpha.6` für Go und der Befehl als fertiges Programm; die App bleibt bei `0.4.0`.
+  Neu sind eine Grenze für schnelle Streams auf langsamen Leitungen und die Meldung, dass eine Leitung zu langsam ist. Knoten der fünften Alpha und neue verstehen sich. SPEC 0.221.

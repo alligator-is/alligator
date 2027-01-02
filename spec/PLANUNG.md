@@ -1359,6 +1359,9 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
 - **Geprüft am 2027-01-02** mit den neuen Nummern: alle Tests in Rust, Go (auch mit `-race` unter Linux) und TypeScript, der Vergleich der drei Sprachen, das npm-Paket wie beim Benutzer, neue Services mit den
   gepackten Bibliotheken, Einladungen über echte NATs in Docker (jede Sprache mit jeder, je dreimal) und die Probeläufe von `npm publish` und `cargo publish`. Einmal rot war nur ein zu knapper Test (CI46).
 - **Werkzeuge (AV2):** Rust 1.101.0, Go 1.27.5 und Node.js 26 sind die aktuellen, angesehen am selben Tag. Pakete: PK1, keines davon ist für diese Version nötig.
+- **Veröffentlicht 2027-01-02**, alles aus Commit 77e79da9, SPEC 0.221. Aus leeren Ordnern nachgeprüft: npm mit Herkunftsnachweis, `cargo install`, Go über den Proxy, mit dem veröffentlichten Befehl
+  je ein Service in Rust, TypeScript und Go, deren Tests grün sind, und die fertigen Programme mit Prüfsummen (Windows, Linux x86_64 unter Alpine). Nicht ausprobiert: das Programm für ARM64
+  außerhalb des Laufs, `cargo binstall`. `latest` und `next` zeigen auf npm auf diese Version.
 
 **Am Tag der Veröffentlichung**, in dieser Reihenfolge, für die nächste mit den neuen Nummern. Gepusht wird nur auf das Wort des Nutzers; freigeben
 und die Entwürfe veröffentlichen kann nur der Nutzer selbst:
