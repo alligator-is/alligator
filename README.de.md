@@ -1154,3 +1154,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - „Zu langsam“ auch bei Datagrammen mit kurzer `queue` (FQ32, 2027-01-01): Über QUIC ohne `streamPace` blieb die Meldung in Go und Rust auf einer wirklich langsamen Leitung fast immer aus. Jetzt zählt auch, was QUIC selbst
   misst: Alles braucht länger, und ein Teil kommt nicht durch. Gemessen steht die Meldung auf langsamen Leitungen 72 bis 100 % der Zeit und auf freien, auch neben einem großen Upload, gar nicht. Sendet eine
   Anwendung deswegen gar nichts mehr, kann sie nach 0,3 s wieder anfangen. SPEC 0.220.
+- Eine Berechtigung zählt auf jeder Verbindung (CI45, 2027-01-02): Nahm ein Knoten über ein Relay eine Einladung an und entstand gleichzeitig die direkte Verbindung, kannte diese die neue Berechtigung selten nicht. Der erste
+  Aufruf blieb dann 10 s ohne Antwort, und der Gastgeber trennte. Jetzt legt der Knoten sie auch dort vor, in Rust, Go und TypeScript. Dasselbe gilt für Berechtigungen, die jemand mit der Kennung ihres Ausstellers einträgt. Der
+  Fehler steckte auch in den veröffentlichten Versionen. Alte und neue Knoten verstehen sich. SPEC 0.221.

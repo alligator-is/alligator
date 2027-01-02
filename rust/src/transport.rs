@@ -137,6 +137,8 @@ pub struct SecureConn {
     pub remote_peer_id: Option<PeerId>,
     /// At the accepting side: the features it has named in its own HELLO.
     pub named: u64,
+    /// The own token-refs in its own HELLO.
+    pub(crate) told: Vec<Vec<u8>>,
     pub level: u8,
     /// Of a node: did the connection come about with an `appKey` that had been replaced by then
     /// (2.6)?
@@ -310,6 +312,7 @@ pub async fn initiate_stream(
             remote_hello: None,
             remote_peer_id: None,
             named: 0,
+            told: Vec::new(),
             level: 0,
             old_key: false,
             failed: false,
@@ -364,6 +367,7 @@ where
             remote_hello: None,
             remote_peer_id: None,
             named: 0,
+            told: Vec::new(),
             level: 0,
             old_key: is_old_key(cfg.net, &app_key),
             failed: false,
@@ -638,6 +642,7 @@ where
             conn.level = applied_level(local.features, remote.features);
             conn.remote_hello = Some(remote);
             conn.remote_peer_id = cfg.remote.cloned();
+            conn.told = h.token_refs;
             Ok(conn)
         }
         Err(e) => {
@@ -704,7 +709,7 @@ pub async fn accept_hello_stream_for<F>(
 where
     F: FnOnce(&Hello) -> Result<(), ()>,
 {
-    let mut got: Option<(Hello, u8, u64)> = None;
+    let mut got: Option<(Hello, u8, u64, Vec<Vec<u8>>)> = None;
     let mut pq: PqResponse = None;
     let profile = cfg.profile;
     let mut conn = accept_stream(stream, remote_addr, cfg, opts, |hello_i, rs| {
@@ -734,8 +739,9 @@ where
             let mut rnd = kem_random(cfg);
             pq = pq_hello_r(cfg, &id, &h, &mut r, &mut rnd).map_err(|_| ())?;
         }
-        got = Some((h, level, r.features));
-        encode_hello(&r, false).map_err(|_| ())
+        let hello_r = encode_hello(&r, false).map_err(|_| ());
+        got = Some((h, level, r.features, r.token_refs));
+        hello_r
     })
     .await?;
     if profile == Profile::Pq {
@@ -746,11 +752,12 @@ where
         };
         rekey(&mut conn.transport, &mut ss_e, &mut ss_r, &mut ss_i);
     }
-    if let Some((h, level, named)) = got {
+    if let Some((h, level, named, told)) = got {
         conn.remote_peer_id = h.peer_id.clone();
         conn.remote_hello = Some(h);
         conn.level = level;
         conn.named = named;
+        conn.told = told;
     }
     Ok(conn)
 }

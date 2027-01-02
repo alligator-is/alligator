@@ -356,6 +356,8 @@ pub(crate) fn adopt_idle(
         });
     }
     track_conn(&p.admin, &conn, "out");
+    let invites = crate::invites::invite_shared(&p.setup);
+    crate::held_watch::present_late(&invites, &conn);
     close_excluded(&p.setup.keys, &conn);
     crate::connmgr::manager_add(&p.mgr, &conn);
     meet(&p.admin, &conn);
@@ -370,7 +372,6 @@ pub(crate) fn adopt_idle(
     });
     meet_keys(&p.share, &conn);
     sync_soon(p.setup.clone(), p.mgr.clone());
-    let invites = crate::invites::invite_shared(&p.setup);
     crate::invites::tell_changed(&invites, std::slice::from_ref(&conn));
     conn
 }
@@ -730,11 +731,12 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         let share = keys.share.clone();
         Arc::new(move |conn: RpcConn| {
             track_conn(&admin, &conn, "in");
+            let invites = crate::invites::invite_shared(&setup);
+            crate::held_watch::present_late(&invites, &conn);
             close_excluded(&setup.keys, &conn);
             manager_add(&mgr, &conn);
             meet_keys(&share, &conn);
             sync_soon(setup.clone(), mgr.clone());
-            let invites = crate::invites::invite_shared(&setup);
             crate::invites::tell_changed(&invites, std::slice::from_ref(&conn));
             meet(&admin, &conn);
         }) as Arc<dyn Fn(RpcConn) + Send + Sync>

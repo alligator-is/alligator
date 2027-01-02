@@ -802,7 +802,10 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 					}
 					const r = checkForeignToken(az, rootId, n.identity.peerId, b);
 					if (r !== "ok") throw bad(`token rejected: ${r}`);
-					return keepForeignToken(n, rootId, b);
+					const had = n.held.length;
+					const ref = keepForeignToken(n, rootId, b);
+					if (n.held.length > had) presentHeld(n, opts.conns?.() ?? [], b);
+					return ref;
 				}
 				const r = checkToken(az, n.identity.peerId, b);
 				if (r !== "ok") throw bad(`token rejected: ${r}`);

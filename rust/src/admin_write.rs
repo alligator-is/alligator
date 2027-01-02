@@ -748,8 +748,12 @@ fn tokens_put(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
         if r != AddResult::Ok {
             return Err(bad(&format!("token rejected: {}", r.code())));
         }
+        let had = n.held.len();
         let tref = crate::node::keep_foreign_token(&x.path, n, &root_id, &b)
             .map_err(|e| internal(&e.to_string()))?;
+        if n.held.len() > had {
+            crate::held_watch::present_held(&x.path, n, &b, None);
+        }
         return Ok(Value::Bytes(tref));
     }
     let r = check_token(&x.access.authorizer.lock().unwrap(), &x.peer, &b);
@@ -760,7 +764,7 @@ fn tokens_put(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     if !n.held.iter().any(|h| token_ref(&h.token) == tref) {
         save_held(&held_dir(&x.path), &b).map_err(|e| internal(&e.to_string()))?;
         n.held.push(b.clone());
-        crate::held_watch::present_held(&x.path, n, &b);
+        crate::held_watch::present_held(&x.path, n, &b, None);
     }
     Ok(Value::Bytes(tref))
 }

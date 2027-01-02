@@ -284,7 +284,7 @@ async fn renew_held_at(
     };
     if kept.is_ok() {
         refresh_known_peers(x);
-        crate::held_watch::present_held(&x.path, &x.node.lock().unwrap(), &nb);
+        crate::held_watch::present_held(&x.path, &x.node.lock().unwrap(), &nb, Some(conn));
     }
     kept.is_ok()
 }

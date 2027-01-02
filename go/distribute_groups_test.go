@@ -158,16 +158,23 @@ func TestGroupsAfterTokensPut(t *testing.T) {
 	if g, _ := st["groups"].([]any); len(g) != 1 || g[0] != "zone:late" {
 		t.Fatal("admin.status groups", st["groups"])
 	}
-	var v any
-	for i := 0; i < 50 && v != "late"; i++ {
-		v, _ = BalancedCall(ctx, b, "work", nil, o)
+	counts := func(what string, o BalanceOptions) {
+		t.Helper()
+		var v any
+		for i := 0; i < 50 && v != "late"; i++ {
+			v, _ = BalancedCall(ctx, b, "work", nil, o)
+			if v != "late" {
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
 		if v != "late" {
-			time.Sleep(20 * time.Millisecond)
+			t.Fatal(what, v)
 		}
 	}
-	if v != "late" {
-		t.Fatal("after tokens.put", v)
-	}
+	counts("after tokens.put", o)
+	// with a root ID as well (PLANUNG CI45)
+	must(t, admin, "admin.tokens.put", TokenText(nodeToken(t, seedOf(7), peerOf(35), `group("zone:later");`)), root)
+	counts("after tokens.put with a root", mustGroups([]string{"zone:later"}))
 }
 
 func TestHeldGroups(t *testing.T) {

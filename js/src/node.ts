@@ -66,6 +66,8 @@ export type NodeSetup = {
 	onLost?: (peer: Uint8Array, reported: boolean) => boolean;
 	/** Of a running node: it has accepted an invitation over this connection, and asks there for the network key (2.6). */
 	onAccepted?: (conn: RpcConn) => void;
+	/** Of a running node: its open connections. */
+	conns?: () => Iterable<RpcConn>;
 	/** Redemptions waiting for confirmation (EL14); the hook and the admin API share them. */
 	inviteWaiting: InviteWaiting;
 	/** Brake of `$invite` (EL11); a running node removes from it what is over (13.3). */

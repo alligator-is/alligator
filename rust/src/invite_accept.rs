@@ -385,6 +385,15 @@ pub async fn accept_invite_with(
     let got = answer_of(&x, &answer?)?;
     let token_ref = keep_answer(n, &x, &inv, &got, first, follow)?;
     unkept.record = None;
+    // other connections to A may be there already, e.g. a direct one (PLANUNG CI45)
+    let others: Vec<RpcConn> = {
+        let node = x.node.lock().unwrap();
+        crate::held_watch::present_held(&x.path, &node, &got.bundle, Some(&conn));
+        let open = node.conns.as_ref().map(|conns| conns()).unwrap_or_default();
+        open.into_iter()
+            .filter(|c| c.peer.as_ref() == Some(&inv.peer_id))
+            .collect()
+    };
     if let Some(b) = &back {
         // A may call at once: the counter-token counts as presented by A (EL15, IC4)
         let added = add_token(&mut x.access.authorizer.lock().unwrap(), &inv.peer_id.0, b);
@@ -392,6 +401,7 @@ pub async fn accept_invite_with(
             let _ = store_put(&mut x.access.store.lock().unwrap(), b);
         }
         admit_if_tokens(&conn);
+        others.iter().for_each(admit_if_tokens);
     }
     let c = conn.clone();
     tokio::spawn(async move { fetch_tokens(&c).await }); // it shows its own only now

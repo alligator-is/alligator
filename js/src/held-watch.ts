@@ -104,6 +104,20 @@ export function presentHeld(n: NodeSetup, conns: Iterable<RpcConn>, b: TokenBund
 	for (const conn of conns) if (!conn.closed && conn.peer && chosen(conn.peer) && showsTokens(conn)) void presentTokens(conn, [b]).catch(() => {});
 }
 
+/**
+ * Presents on a connection that has just joined the open ones the own tokens for its peer that came while it
+ * was being made (PLANUNG CI45): its HELLO does not name them, and `presentHeld` did not see it yet. Mostly
+ * there are none, and nothing goes out.
+ */
+export function presentLate(n: NodeSetup, conn: RpcConn): void {
+	// what the HELLO named, not `conn.own`: that is chosen only after the handshake
+	const named = new Set([...(conn.sc.told ?? []).map(toHex), ...conn.shown]);
+	const unnamed = (b: TokenBundle) => !named.has(toHex(tokenRef(b.token)));
+	if (!conn.peer || !n.held.some(unnamed)) return;
+	const late = heldFor(n, conn.peer).filter(unnamed);
+	if (late.length > 0 && showsTokens(conn)) void presentTokens(conn, late).catch(() => {});
+}
+
 /** When an own token ends (s); undefined without an end or if no known root has signed it. */
 async function heldUntil(n: NodeSetup, b: TokenBundle): Promise<number | undefined> {
 	const own = loadHeldRoot(heldDir(n.path), tokenRef(b.token));

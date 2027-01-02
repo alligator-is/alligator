@@ -124,7 +124,12 @@ async fn a_pace_without_a_queue() {
         let l = stream_line(&up);
         assert!(!l.slow, "{way:?} {l:?}");
         let end = Instant::now() + SECOND;
-        while !stream_line(&up).slow {
+        // on a busy computer one item may wait long enough before the next one drops it (PLANUNG CI46)
+        let enough = || {
+            let l = stream_line(&up);
+            l.slow && l.dropped > 0
+        };
+        while !enough() {
             assert!(Instant::now() < end, "{way:?}: not slow");
             stream_send(&up, int(299)).await.unwrap();
             sleep(Duration::from_millis(1)).await;

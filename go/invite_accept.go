@@ -256,6 +256,9 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		err = addDevice(n, inv.PeerID, rootID, b.RootPQKey)
 	}
 	refreshKnownPeers(n)
+	if err == nil {
+		presentHeld(n, b, conn) // another connection to A may be there already, e.g. a direct one (PLANUNG CI45)
+	}
 	n.mu.Unlock()
 	if err != nil {
 		return failed(err)
@@ -267,6 +270,13 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 			_ = StorePut(n.RPC.Access.Store, bb)
 		}
 		admitIfTokens(conn)
+		if n.Conns != nil { // and on the others to A, which wait for a token as well (PLANUNG CI45)
+			for _, c := range n.Conns() {
+				if c.Peer == inv.PeerID {
+					admitIfTokens(c)
+				}
+			}
+		}
 	}
 	go fetchTokens(conn) // it shows its own only now
 	if n.OnAccepted != nil {

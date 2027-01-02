@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.220)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.221)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -449,7 +449,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     dem Ausstellen in `held/` mit `.root`. Ohne das Bit übergeht A `back`, und B schickt
     keines. Scheitert das Einlösen, auch an einer ungültigen Antwort (seit 0.162), widerruft B ein neu ausgestelltes Gegen-Token sofort;
     nach Erfolg nimmt B es für A in Authorizer und Speicher auf, A ist auf der Verbindung
-    sofort zugelassen und darf die Gruppen bei B aufrufen.
+    und auf jeder anderen offenen mit B (seit 0.221) sofort zugelassen und darf die Gruppen bei B aufrufen.
     A behält **ein** Gegen-Token je Einlösung (seit 0.162): Löst B noch einmal ein, ersetzt das neue das alte. In `held/<ref>.from` steht
     die Zeile `back <id>` (11.4). Damit zeigt A es nur B, bei einem eigenen Gerät allen, und A erneuert es bei B wie jedes andere. Vorher konnte ein Gast beliebig viele
     ablegen und die Tokens anderer verdrängen (8.7: höchstens 8 je Verbindung), und nach 90 Tagen war es weg. Hat A dasselbe Token schon aus einem anderen Grund, bleibt es, wie es ist.
@@ -3236,7 +3236,10 @@ spätere Version geplant.
 - **Beide Seiten legen vor** (0.95): Ein Knoten setzt die Referenzen seiner eigenen Tokens
   (`held/`, 11.4) als Initiator ins HELLO_I und als Responder ins HELLO_R, je Verbindung
   neu; ein Token, das mit `admin.tokens.put` dazukommt, legt er auf offenen Verbindungen
-  mit `$present` vor (11.1), wo es zur Auswahl gehört (nächster Punkt). So kann auch der Initiator die Tokens des Responders prüfen,
+  mit `$present` vor (11.1), wo es zur Auswahl gehört (nächster Punkt). Seit 0.221 (PLANUNG CI45) gilt das
+  auch mit Root-ID und für das Token einer angenommenen Einladung, dort auf allen außer der, über die es kam. Und
+  entsteht eine Verbindung, während ein Token dazukommt, steht es nicht in ihrem HELLO: Der Knoten legt es vor, sobald sie offen ist. Sonst
+  wiese die Gegenstelle ihn dort nach der Frist ab (8.10). So kann auch der Initiator die Tokens des Responders prüfen,
   z. B. die Gruppen eines Anbieters bei der Lastverteilung (12.5).
 - **Auswahl je Gegenstelle** (seit 0.97, PLANUNG EL26): Ein Knoten nennt einer Gegenstelle
   P nur die eigenen Tokens, die bei P gelten können: zuerst die einer Einladung, deren

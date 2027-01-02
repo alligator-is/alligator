@@ -143,7 +143,9 @@ func TestPaceWithoutAQueue(t *testing.T) {
 		if l := StreamLine(up); l.Slow {
 			t.Errorf("%+v", l)
 		}
-		for end := time.Now().Add(5 * time.Second); !StreamLine(up).Slow; send(299) {
+		// on a busy computer one item may wait long enough before the next one drops it (PLANUNG CI46)
+		enough := func() bool { l := StreamLine(up); return l.Slow && l.Dropped > 0 }
+		for end := time.Now().Add(5 * time.Second); !enough(); send(299) {
 			if time.Now().After(end) {
 				t.Fatal("not slow")
 			}

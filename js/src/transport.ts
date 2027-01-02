@@ -173,6 +173,7 @@ export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Om
 	let remote: Hello | undefined;
 	let level = 0;
 	let named = 0n;
+	let told: Uint8Array[] = [];
 	let pq: PqResponse;
 	const cfg = opts.handshake;
 	const conn = await accept(socket, opts, (helloI, rs) => {
@@ -186,6 +187,7 @@ export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Om
 		// the own token-refs for this peer (8.7, PLANUNG EL26): known only after HELLO_I
 		const r: Hello = { ...local, ...(refsFor ? { tokenRefs: refsFor(h.peerId!) } : {}), features: withMetadataLevel(local.features, level) };
 		named = r.features;
+		told = r.tokenRefs;
 		if (cfg.profile === "pq") pq = pqHelloR(cfg, createIdentity(cfg.seed, "pq"), h, r, kemRandom(cfg));
 		return encodeHello(r, false);
 	});
@@ -201,5 +203,6 @@ export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Om
 	conn.remotePeerId = remote?.peerId;
 	conn.level = level;
 	conn.named = named;
+	conn.told = told;
 	return conn;
 }

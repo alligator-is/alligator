@@ -345,6 +345,8 @@ pub struct RpcInner {
     pub initiator: bool,
     /// At the accepting side: the features it has named in its own HELLO.
     pub(crate) named: u64,
+    /// The own token-refs in its own HELLO.
+    pub(crate) told: Vec<Vec<u8>>,
     /// when it was set up (for 5.2)
     pub(crate) opened: Instant,
     /// the running calls of `node.relay.accept`, at a node that holds a reservation there (RL4)
@@ -457,6 +459,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         away: watch::Sender::new(false),
         initiator: conn.initiator,
         named: conn.named,
+        told: conn.told,
         opened: Instant::now(),
         rejected: Default::default(),
         remote_hello: conn.remote_hello,

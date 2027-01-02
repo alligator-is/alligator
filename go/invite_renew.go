@@ -315,7 +315,7 @@ func renewHeldAt(ctx context.Context, n *NodeSetup, c *RPCConn, ref, rootID []by
 	}
 	removeHeld(n, ref)
 	refreshKnownPeers(n)
-	presentHeld(n, nb)
+	presentHeld(n, nb, c)
 	return true
 }
 

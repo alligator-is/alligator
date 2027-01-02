@@ -653,7 +653,15 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 				if r := CheckForeignToken(az, rootID, []byte(n.Identity.PeerID), b); r != "ok" {
 					return nil, badRequest("token rejected: %s", r)
 				}
-				return keepForeignToken(n, rootID, b)
+				had := len(n.held)
+				ref, err := keepForeignToken(n, rootID, b)
+				if err != nil {
+					return nil, err
+				}
+				if len(n.held) > had {
+					presentHeld(n, b, nil)
+				}
+				return ref, nil
 			}
 			if r := CheckToken(az, []byte(n.Identity.PeerID), b); r != "ok" {
 				return nil, badRequest("token rejected: %s", r)
@@ -664,7 +672,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 					return nil, err
 				}
 				n.held = append(n.held, b)
-				presentHeld(n, b)
+				presentHeld(n, b, nil)
 			}
 			return ref, nil
 		}),

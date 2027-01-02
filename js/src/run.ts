@@ -65,7 +65,7 @@ import { reachHeard, reachRecord, startReach, type Heard } from "./reach.ts";
 import { publishRecord, relayUses, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, refreshKnownPeers, renewHeldInvites, sweepInviteBrake, tellChanged, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
-import { createHeldWatch, endingTokens, heldWatchTick, missingToken, type TokenEnd } from "./held-watch.ts";
+import { createHeldWatch, endingTokens, heldWatchTick, missingToken, presentLate, type TokenEnd } from "./held-watch.ts";
 import { createNodeSlot, methodWithNode } from "./call-node.ts";
 import { closeRpc, createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
@@ -446,6 +446,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	});
 	setup.onLost = (peer, reported) => deviceLost(renewer, peer, reported);
 	setup.onAccepted = (conn) => void syncKeys(share, conn);
+	setup.conns = () => admin.conns.keys();
 	// asked again after the handshake: the node may have learned of it meanwhile
 	const closeExcluded = (conn: RpcConn) => {
 		if (conn.peer && isExcluded(setup.keys.ring, conn.peer)) closeRpc(conn);
@@ -538,6 +539,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		gate,
 		onConn: (conn: RpcConn) => {
 			trackConn(admin, conn, "in");
+			presentLate(setup, conn);
 			closeExcluded(conn);
 			managerAdd(mgr, conn);
 			netConn(conn);
@@ -608,6 +610,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const conn = serveRpc(sc, service, idleMs === undefined ? nodeCfg.rpc : { ...nodeCfg.rpc, idleTimeoutMs: idleMs });
 			if (conn.peer) void conn.done.then(countOwnConn(gate, conn.peer));
 			trackConn(admin, conn, "out");
+			presentLate(setup, conn);
 			closeExcluded(conn);
 			managerAdd(mgr, conn);
 			netConn(conn);

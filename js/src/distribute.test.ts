@@ -293,12 +293,18 @@ test("groups (4e.6): a token put with admin.tokens.put counts on open connection
 	const admin = await connect(t, p, 6, undefined, { prefixes: ["admin."], rights: ["admin.tokens.put", "admin.status"] });
 	await invokeName(admin, "admin.tokens.put", [tokenText(await zoneToken(35, ["zone:late"]))]);
 	assert.deepEqual(((await invokeName(admin, "admin.status", [])) as { groups?: Value }).groups, ["zone:late"]);
-	let got: unknown = 0;
-	for (let i = 0; i < 50 && got !== "late"; i++) {
-		got = await balancedCall(b, "work", [], must).catch(() => 0);
-		if (got !== "late") await new Promise((r) => setTimeout(r, 20));
-	}
-	assert.equal(got, "late");
+	const counts = async (group: string) => {
+		let got: unknown = 0;
+		for (let i = 0; i < 50 && got !== "late"; i++) {
+			got = await balancedCall(b, "work", [], { needs: { must: { groups: [[group]] } } }).catch(() => 0);
+			if (got !== "late") await new Promise((r) => setTimeout(r, 20));
+		}
+		assert.equal(got, "late", group);
+	};
+	await counts("zone:late");
+	// with a root ID as well (PLANUNG CI45)
+	await invokeName(admin, "admin.tokens.put", [tokenText(await zoneToken(35, ["zone:later"])), root.rootId]);
+	await counts("zone:later");
 });
 
 test("groups of the own tokens for admin.status (4e.6)", async () => {

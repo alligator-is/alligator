@@ -324,9 +324,19 @@ async fn token_put_counts_on_open_connections() {
         .find(|(k, _)| *k == Value::Text("groups".into()))
         .map(|(_, v)| v.clone());
     assert_eq!(g, Some(Value::Array(vec![Value::Text("zone:late".into())])));
+    counts(&b, &o).await;
+    // with a root ID as well (PLANUNG CI45)
+    let later = token_text(&token(7, 35, r#"group("zone:later");"#));
+    let args = vec![Value::Text(later), Value::Bytes(root_of(7))];
+    invoke_name(&admin, "admin.tokens.put", args).await.unwrap();
+    counts(&b, &must(&[&["zone:later"]])).await;
+}
+
+/// The provider "late" soon has what `o` asks for.
+async fn counts(b: &Balancer, o: &BalanceOptions) {
     let mut got = String::new();
     for _ in 0..50 {
-        got = work(&b, &o).await.unwrap_or_default();
+        got = work(b, o).await.unwrap_or_default();
         if got == "late" {
             break;
         }

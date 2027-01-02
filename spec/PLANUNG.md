@@ -1611,6 +1611,18 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   kam eine über TCP. TCP beginnt 250 ms nach QUIC (12.1, 12.4), und auf einem Rechner, der so lange für den Handshake braucht, darf es gewinnen. Mit 40 Programmen zugleich nachgestellt: 4 von 40 Läufen rot, und aus demselben
   Grund `punches_over_quic` in 5 von 40. Gewinnt TCP erst nach seinen 250 ms, versucht es der Test jetzt mit frischen Knoten noch einmal, höchstens fünfmal. Danach je 80 Läufe ohne Fehler. Beginnt TCP absichtlich zuerst, werden
   die Tests weiter rot. Die Tests in Go setzen dasselbe voraus, fielen dort aber auch mit 110 Programmen zugleich nie auf, weil Go viel schneller rechnet als der Testbau in Rust; sie bleiben, wie sie sind.
+- **CI45 Ein Token, das beim Verbinden dazukommt, zählte auf der neuen Verbindung nicht (2027-01-02, behoben, SPEC 0.221):** Im nächtlichen Lauf vom 2027-01-01 war `redeem pq: host go, guest go, relay go` einmal rot: Nach dem
+  Einlösen einer Einladung über ein Relay bekam der erste Aufruf über die direkte Verbindung 10 s keine Antwort, dann `502`. 64 Wiederholungen blieben grün. Nachgestellt mit kleinen Wartezeiten an zwei Stellen, dann jedes Mal:
+  Der Gast beginnt das Hole Punching, bevor er das neue Token abgelegt hat, also fehlt es im HELLO der direkten Verbindung. Sobald sie steht, endet die über das Relay. Zählt der Gastgeber die neue erst danach, war es für ihn die
+  letzte, und er vergisst die Tokens des Gastes (8.5). Auf der neuen kennt er keines, und nach der Frist trennt er (8.10). Vorgelegt wurde ein neues Token bisher nur nach `admin.tokens.put` und dem Erneuern.
+  - **Jetzt** legt ein Knoten es auch nach dem Annehmen einer Einladung auf allen offenen Verbindungen vor, und auf jeder neuen, was nicht in ihrem HELLO stand (`presentLate`). Dafür merken sich Rust und TypeScript, was das HELLO nannte:
+    Ihre Liste der eigenen Tokens entsteht erst nach dem Handshake und enthielt das neue schon. Ein Gegen-Token lässt die Gegenstelle auf allen Verbindungen zu, nicht nur auf der einen.
+  - **Nebenbei gefunden:** `admin.tokens.put` mit Root-ID legte das Token gar nicht vor, entgegen 8.7.
+  - **Sicherheit:** Es sieht niemand mehr als vorher: dieselbe Auswahl je Gegenstelle wie im HELLO (EL26), und Fremde bekommen nichts (GZ14). Meist fehlt nichts, dann geht auch nichts hinaus.
+  - **Tests** in allen drei Sprachen, ohne die Änderung rot: ein Token, das während des Verbindens kommt; eine zweite Verbindung, während der Gastgeber noch bestätigt, in beiden Richtungen; `admin.tokens.put` mit Root-ID.
+- **CI46 Der Test zu „zu langsam“ ohne `queue` war knapp bemessen (2027-01-02, behoben, nur die Tests):** `paced items all arrive over TCP …` in `js/src/fast-pace.test.ts` war in 2 von 6 Läufen rot, während nebenher gebaut wurde. Er
+  sendet, bis „zu langsam“ gemeldet ist, und erwartet dann ein verworfenes Item. Auf einem beschäftigten Rechner wartet aber schon das erste lange genug dafür. Jetzt sendet er, bis beides da ist; danach 96 Läufe ohne Fehler, bis zu
+  12 zugleich. Dieselbe Stelle in Go und Rust ist ebenso geändert.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

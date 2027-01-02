@@ -18,6 +18,7 @@ use crate::node::{
     NodeAdmin, NodeSetup, held_dir, held_names, hex, is_holder, load_held_from, load_held_root,
     read_held,
 };
+use crate::rpc::RpcConn;
 
 /// An own token that ends within this time is reported.
 pub const TOKEN_ENDS_SOON: Duration = Duration::from_secs(14 * 86_400);
@@ -190,7 +191,7 @@ pub(crate) fn reread_held(x: &InviteShared) -> bool {
     refresh_known_peers(x);
     let n = x.node.lock().unwrap();
     for b in added {
-        present_held(&x.path, &n, &b);
+        present_held(&x.path, &n, &b, None);
     }
     true
 }
@@ -198,25 +199,59 @@ pub(crate) fn reread_held(x: &InviteShared) -> bool {
 /// Presents a new own token at once on the open connections, not only on the next one (PLANUNG
 /// 4e.6): only where it is among the tokens for that peer (8.7, PLANUNG EL26), and not to strangers
 /// (GZ14). Outside a tokio runtime nothing happens.
-pub(crate) fn present_held(path: &Path, n: &NodeAdmin, b: &TokenBundle) {
-    let (Some(conns), Ok(rt)) = (&n.conns, tokio::runtime::Handle::try_current()) else {
+/// Not on `but`, where the peer has just handed it out.
+pub(crate) fn present_held(path: &Path, n: &NodeAdmin, b: &TokenBundle, but: Option<&RpcConn>) {
+    let Some(conns) = &n.conns else {
         return;
     };
     let r = token_ref(&b.token);
     let chosen =
         |peer: &PeerId| (held_for_in(path, &n.held, peer).iter()).any(|h| token_ref(&h.token) == r);
     for conn in conns() {
-        if !conn.peer.as_ref().is_some_and(chosen) {
-            continue;
+        let same = but.is_some_and(|c| Arc::ptr_eq(c, &conn));
+        if !same && conn.peer.as_ref().is_some_and(chosen) {
+            present_on(conn, vec![b.clone()]);
         }
-        let b = b.clone();
-        rt.spawn(async move {
-            if crate::rpc::shows_tokens(&conn) {
-                let present = crate::rpc::present_tokens(&conn, std::slice::from_ref(&b));
-                let _ = tokio::time::timeout(Duration::from_secs(10), present).await;
-            }
-        });
     }
+}
+
+/// Presents on a connection that has just joined the open ones the own tokens for its peer that came
+/// while it was being made (PLANUNG CI45): its HELLO does not name them, and `present_held` did not see
+/// it yet. Mostly there are none, and nothing goes out.
+pub(crate) fn present_late(x: &InviteShared, conn: &RpcConn) {
+    let Some(peer) = &conn.peer else {
+        return;
+    };
+    // what the HELLO named, not `conn.own`: that is chosen only after the handshake
+    let shown = conn.shown.lock().unwrap().clone();
+    let unnamed = |b: &TokenBundle| {
+        let r = token_ref(&b.token);
+        !conn.told.contains(&r) && !shown.contains(&r)
+    };
+    let mut late = {
+        let n = x.node.lock().unwrap();
+        if !n.held.iter().any(unnamed) {
+            return;
+        }
+        held_for_in(&x.path, &n.held, peer)
+    };
+    late.retain(unnamed);
+    if !late.is_empty() {
+        present_on(conn.clone(), late);
+    }
+}
+
+/// Presents these own tokens, unless the peer is a stranger. Outside a tokio runtime nothing happens.
+fn present_on(conn: RpcConn, bundles: Vec<TokenBundle>) {
+    let Ok(rt) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    rt.spawn(async move {
+        if crate::rpc::shows_tokens(&conn) {
+            let present = crate::rpc::present_tokens(&conn, &bundles);
+            let _ = tokio::time::timeout(Duration::from_secs(10), present).await;
+        }
+    });
 }
 
 /// When an own token ends (s); `None` without an end or if no known root has signed it.

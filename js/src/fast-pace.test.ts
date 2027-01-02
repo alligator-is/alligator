@@ -328,11 +328,12 @@ test("paced items all arrive over TCP, in both directions", async (t) => {
 	}
 	assert.ok(!streamLine(newest).slow);
 	free = new Promise((r) => (goOn = r));
-	for (const end = Date.now() + 5000; !streamLine(newest).slow; await sleep(1)) {
+	// on a busy computer one item may wait long enough before the next one drops it (PLANUNG CI46)
+	for (const end = Date.now() + 5000; !(streamLine(newest).slow && streamLine(newest).dropped > 0); await sleep(1)) {
 		assert.ok(Date.now() < end, "not slow without `queue`");
 		await streamSend(newest, 500);
 	}
-	assert.ok(streamLine(newest).dropped > 0 && newest.entry.pace!.droppedAt > 0);
+	assert.ok(newest.entry.pace!.droppedAt > 0);
 	goOn();
 	await until("slow for ever", () => !streamLine(newest).slow);
 });

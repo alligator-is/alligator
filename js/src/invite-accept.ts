@@ -12,6 +12,7 @@ import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { relayReason } from "./guests.ts";
 import type { PeerId } from "./identity.ts";
+import { presentHeld } from "./held-watch.ts";
 import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
 import { saveKeyTodo } from "./key-todo.ts";
 import { followOnly, followsAnother, followsInviter, goneInviters, isOrphan, noteRole } from "./key-trust.ts";
@@ -192,11 +193,14 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	}
 	const { rootId, bundle, devices } = got;
 	refreshKnownPeers(n);
+	// other connections to A may be there already, e.g. a direct one (PLANUNG CI45)
+	const others = [...(n.conns?.() ?? [])].filter((c) => c !== conn && c.peer && equalBytes(c.peer, inv.peerId));
+	presentHeld(n, others, bundle);
 	if (back) {
 		// A may call at once: the counter-token counts as presented by A (EL15, IC4)
 		const b = backBundle(back.r);
 		if (addToken(n.authorizer, inv.peerId, b) === "ok" && n.rpc.access) storePut(n.rpc.access.store, b);
-		admitIfTokens(conn);
+		for (const c of [conn, ...others]) admitIfTokens(c);
 	}
 	void fetchTokens(conn).catch(() => {}); // it shows its own only now
 	// only now does this node follow the one that invited it (2.6)

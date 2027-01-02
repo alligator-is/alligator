@@ -727,6 +727,7 @@ func trackRunConn(n *RunningNode, conn *RPCConn) { trackRunConnDir(n, conn, "in"
 
 func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	TrackConn(n.Admin, conn, direction)
+	presentLate(n.Setup, conn)
 	managerAdd(n.mgr, conn)
 	closeExcluded(n, conn) // perhaps the node has learned of it since the handshake
 	// direct connections for the network watch (VM14)

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -178,32 +179,57 @@ func rereadHeld(n *NodeSetup) bool {
 	n.held = append(kept, added...)
 	refreshKnownPeers(n)
 	for _, b := range added {
-		presentHeld(n, b)
+		presentHeld(n, b, nil)
 	}
 	return true
 }
 
 // presentHeld presents a new own token at once on the open connections, not only on the next one
 // (PLANUNG 4e.6): only where it is among the tokens for that peer (HeldFor, PLANUNG EL26), and not to
-// strangers (GZ14). Under n.mu.
-func presentHeld(n *NodeSetup, b TokenBundle) {
+// strangers (GZ14). Not on but, where the peer has just handed it out. Under n.mu.
+func presentHeld(n *NodeSetup, b TokenBundle, but *RPCConn) {
 	if n.Conns == nil {
 		return
 	}
 	ref := TokenRef(b.Token)
 	for _, c := range n.Conns() {
-		if !slices.ContainsFunc(heldFor(n, c.Peer), func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }) {
+		if c == but || !slices.ContainsFunc(heldFor(n, c.Peer), func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }) {
 			continue
 		}
-		go func() {
-			if !showsTokens(c) {
-				return
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = PresentTokens(ctx, c, []TokenBundle{b})
-		}()
+		go presentOn(c, []TokenBundle{b})
 	}
+}
+
+// presentLate presents on a connection that has just joined the open ones the own tokens for its peer that
+// came while it was being made (PLANUNG CI45): its HELLO does not name them, and presentHeld did not see it
+// yet. Mostly there are none, and nothing goes out.
+func presentLate(n *NodeSetup, c *RPCConn) {
+	if c.Peer == "" {
+		return
+	}
+	c.mu.Lock()
+	named := maps.Clone(c.own)
+	c.mu.Unlock()
+	isNamed := func(b TokenBundle) bool { _, ok := named[string(TokenRef(b.Token))]; return ok }
+	n.mu.Lock()
+	var late []TokenBundle
+	if slices.ContainsFunc(n.held, func(b TokenBundle) bool { return !isNamed(b) }) {
+		late = slices.DeleteFunc(heldFor(n, c.Peer), isNamed)
+	}
+	n.mu.Unlock()
+	if len(late) > 0 {
+		go presentOn(c, late)
+	}
+}
+
+// presentOn presents these own tokens, unless the peer is a stranger.
+func presentOn(c *RPCConn, bundles []TokenBundle) {
+	if !showsTokens(c) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = PresentTokens(ctx, c, bundles)
 }
 
 // missingToken: why a peer may have refused a call or ended the connection without an answer, as far as

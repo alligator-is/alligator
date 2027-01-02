@@ -59,6 +59,8 @@ export type SecureConn = {
 	remotePeerId?: PeerId;
 	/** At the accepting side: the features it has named in its own HELLO. */
 	named?: bigint;
+	/** The own token-refs in its own HELLO. */
+	told?: Uint8Array[];
 	level: number;
 	/** Of a node: did it come about with an `appKey` that has been replaced by now (2.6)? */
 	oldKey?: boolean;
@@ -309,6 +311,7 @@ export async function connectHelloOnceVia(dial: Dial, cfg: HandshakeConfig, loca
 		if (pq) pqFinishInitiator(cfg, id, pq, remote, conn.transport);
 		conn.remoteHello = remote;
 		conn.remotePeerId = cfg.remote;
+		conn.told = h.tokenRefs;
 		conn.level = appliedLevel(local.features, remote.features);
 		return conn;
 	} catch (e) {
