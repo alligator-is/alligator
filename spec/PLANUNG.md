@@ -1363,6 +1363,19 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
   je ein Service in Rust, TypeScript und Go, deren Tests grün sind, und die fertigen Programme mit Prüfsummen (Windows, Linux x86_64 unter Alpine). Nicht ausprobiert: das Programm für ARM64
   außerhalb des Laufs, `cargo binstall`. `latest` und `next` zeigen auf npm auf diese Version.
 
+#### App 0.5.0 (vorbereitet 2027-01-02)
+
+| Teil | Bisher | Neu | Tag |
+|---|---|---|---|
+| App | `0.4.0` | `0.5.0` | `app/v0.5.0` |
+
+- **Warum:** An der App selbst ist nichts geändert. Sie bekommt die Bibliothek der sechsten Alpha und damit die Korrektur für Einladungen (CI45), die Grenze für schnelle Streams (FQ8 bis FQ32) und den schnelleren ersten Kontakt
+  über QUIC (VA2), dazu die Grenzen aus FQ33 (SPEC 0.222). In den Installern liegt der Befehl `alligator` mit der Nummer `2.0.0-alpha.6`, ebenfalls mit diesen Grenzen. npm, crates.io und Go bekommen keine neue Version.
+- **Mit alten Knoten:** Alte und neue verstehen sich, wie bei der fünften und sechsten Alpha.
+- **Pakete (PK1):** Keines ist dafür nötig. `tao` 0.38.1 und `wry` 0.58.3 bringen für macOS ein neues Paket mit (`objc2-core-video`), deshalb erst nach Rückfrage.
+- **Geprüft am 2027-01-02** mit der neuen Nummer: alle Tests in Rust, Go und TypeScript, der Vergleich der drei Sprachen, die Abnahme der App in beiden Profilen (90 Schritte) und die der Einladungen (13 Schritte).
+- **Ablauf:** Punkte 1, 4 und 5 der Liste unten. Bis zur Veröffentlichung nennen Website und `docs/` weiter `0.4.0`.
+
 **Am Tag der Veröffentlichung**, in dieser Reihenfolge, für die nächste mit den neuen Nummern. Gepusht wird nur auf das Wort des Nutzers; freigeben
 und die Entwürfe veröffentlichen kann nur der Nutzer selbst:
 

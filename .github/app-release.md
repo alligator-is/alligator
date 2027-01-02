@@ -12,34 +12,24 @@ The command `alligator` is in every installer and also here as a single file.
 
 There is none for macOS yet; the command can be built there with `cargo install`.
 
-**New since 0.3.0**
+**New since 0.4.0**
 
-- **Please change all your nodes.** Many mistakes are fixed in how rights end, in relays and in QUIC, for example:
-  - A running stream now ends when its permission expires or is revoked, and an expired permission admits nobody.
-  - Your contacts now hear for sure that one of your devices is lost. Before, the message could get lost, and they went
-    on trusting the device.
-  - One other node alone can no longer hold back revocations, and one alone can no longer use up a relay for the others.
-  - A peer that opens many streams over QUIC and sends nothing costs far less memory.
-- **Partners:** with a mandate, a partner can give their own people access themselves, within limits you set and for at
-  most a year. You can take it back at any time: `alligator partner`, or in the app under Access.
-- **App:** Access is simpler. Devices, invitations and groups come first, everything technical is under "Advanced". The
-  app renews a permission before it ends, changes the groups of a single device, and is dark by default.
-- **Renaming methods:** a service can offer a method under its old name for a while. The command, the app and the files
-  of `alligator types` say what it is called now.
-- **Fast data:** `"queue"` in the description of a method lets several items wait, for example the pieces of a picture,
-  and `"ordered": false` also takes items that were overtaken.
-- **`alligator dev`** starts the apps of a project too. The functions of `alligator types` take the name of a service.
-- **Direct again sooner** after a change of the network, and a relay names the current addresses of a node at once.
-- **Limits:** a node can say that the permissions of a root must end within so many days (`--max-days`).
+- **Invitations:** after you accept an invitation, the first call now works at once. Before, it could rarely happen that
+  it waited ten seconds and then failed, when a connection was being made at that very moment.
+- **Fast data on a slow line:** streams of fast data, for example the pieces of a picture, keep to what the line can
+  take, and a program can ask how much that is and whether the line is too slow. Items no longer get lost only because
+  the way is long.
+- **A first connection over QUIC** is made sooner.
+- **Two more limits** for streams of fast data: wrong confirmations from the other side can no longer make this side
+  use much memory, and a repeated announcement costs no more time.
+- **The command `alligator`** in the installers is `2.0.0-alpha.6` with these limits.
 
-**Together with the third alpha** (`0.3.0`, `2.0.0-alpha.3`)
+The app itself looks and works as before.
 
-Old and new nodes connect and call each other. Three things to know:
+**Together with older alphas** (app `0.4.0`, `2.0.0-alpha.4` and `2.0.0-alpha.5`)
 
-- An old node refuses the permissions that a partner has issued. Change the nodes that partners call first.
-- An old node does not start with `maxDays` in its `node.json`.
-- In the libraries, a few functions for revocations have other parameters. Programs that only offer and call methods do
-  not use them.
+Old and new nodes connect and call each other. The correction for invitations is in the library, so nodes that run
+elsewhere get it with `2.0.0-alpha.6`.
 
 **Windows warns:** the installer has no paid signature, so SmartScreen shows a blue window. Compare the
 checksum first; then "More info" and "Run anyway" starts it.
